@@ -189,6 +189,7 @@ export function grass(shell: Shell): Program {
   /**
    * What each pressing hand is doing: playing a note, drawing a trail, or moving one.
    * With Trail on, a press starts as a note and holds for as long as it stays put; moving off turns it into a line.
+   * A note that was held stays as a trail too, all in one place.
    */
   type Hand = { kind: 'play'; line?: { points: Point[]; from: number } } | { kind: 'draw'; points: Point[]; from: number; held: number; last: Field['tufts'][number] } | { kind: 'move'; trail: Trail; x: number; y: number };
   const hands = new Map<number, Hand>();
@@ -306,7 +307,10 @@ export function grass(shell: Shell): Program {
   const lift = (e: PointerEvent) => {
     const hand = hands.get(e.pointerId);
     hands.delete(e.pointerId);
-    if (hand?.kind === 'play') player.lift(`hand-${e.pointerId}`, clock());
+    if (hand?.kind === 'play') {
+      player.lift(`hand-${e.pointerId}`, clock());
+      if (hand.line && synth.running) trails.hold(hand.line.points[0], synth.time, clock() - hand.line.from);
+    }
     if (hand?.kind === 'draw') {
       // Too short to be a trail: let the grass up again.
       if (!synth.running || !trails.add(hand.points, synth.time, hand.held)) trailsChanged = true;

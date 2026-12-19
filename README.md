@@ -13,7 +13,7 @@ A field. The grass is the keyboard, and it has two dimensions.
 | Do this | and |
 | --- | --- |
 | Press and move | draws a trail, a line that keeps playing in time. Drag it to shift its notes |
-| Press and stay put | holds a note, which keeps evolving. Move off whenever you like and it becomes a trail that begins with that note, held as long |
+| Press and stay put | holds a note, which keeps evolving, and leaves it as a trail when you let go. Move off first and the trail is a line that begins with that note, held as long |
 | Move the mouse without pressing | plays every clump you pass (turn it off with Hover) |
 | Turn Trail off, or hold Shift | dragging plays each clump you cross and keeps nothing. Letting go while moving fast throws a gust that plays a few more |
 | Hold notes with Wind on | the wind arpeggiates them |

@@ -360,3 +360,26 @@ test('a trail begins with the note that was pressed, and holds it for as long as
   // A quick press is in it too, as a pluck.
   expect(trails.add(line.slice(1).map((p) => ({ ...p, t: p.t - 3 })), 0, 0.05)!.notes[0]).toMatchObject({ beat: 0, tuft: a });
 });
+
+test('a note held in one place stays as a trail, as long as it was held, and a tap leaves none', () => {
+  const sent: SynthEvent[] = [];
+  const trails = new Trails(field, new Tempo(60), (e) => sent.push(e));
+  const p = field.at(3, 2)!;
+  expect(trails.hold(p, 0, 0.3)).toBe(null);
+  const trail = trails.hold(p, 0, 9.5)!;
+  expect(trail.beats).toBe(10);
+  for (let now = 0; now < 22; now += 0.025) trails.tick(now, now + 0.15);
+  const notes = ons(sent);
+  expect(notes.map((e) => [e.kind, e.pitch])).toEqual(notes.map(() => ['hold', p.pitch]));
+  expect(notes[1].at! - notes[0].at!).toBeCloseTo(10, 5);
+  expect((sent.find((o) => o.type === 'off' && o.id === notes[0].id) as { at: number }).at - notes[0].at!).toBeCloseTo(9.5, 5);
+  // It can be found, moved and drawn like any other.
+  expect(trails.at(p)).toBe(trail);
+  expect(trails.heads(5).every((h) => [h.x, h.y, h.vx, h.vy].every(Number.isFinite))).toBe(true);
+  const sway = new Sway();
+  sway.tread([trail.points]);
+  for (let i = 0; i < 30; i++) sway.update(1 / 60, []);
+  expect(sway.state.every(Number.isFinite)).toBe(true);
+  // Held for minutes, it is cut to the longest a trail can be.
+  expect(trails.hold(p, 0, 200)!.notes[0].long).toBeCloseTo(32, 5);
+});

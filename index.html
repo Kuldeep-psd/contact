@@ -27,7 +27,7 @@
       <output id="readout" aria-live="off"></output>
       <nav>
         <button id="hover" data-for="grass" class="switch" type="button" aria-pressed="true" title="On: moving over the grass plays it. Off: only pressing does.">Hover</button>
-        <button id="trail" data-for="grass" class="switch" type="button" aria-pressed="true" title="On: dragging leaves a trail that keeps playing. Off: dragging just plays what you cross. Hold Shift for the other.">Trail</button>
+        <button id="trail" data-for="grass" class="switch" type="button" aria-pressed="true" title="On: dragging or holding leaves a trail that keeps playing. Off: nothing is left behind. Hold Shift for the other.">Trail</button>
         <button id="wind" data-for="grass" class="switch" type="button" aria-pressed="true" title="Let the wind play the field">Wind</button>
         <button id="swell" data-for="ice" hidden class="switch" type="button" aria-pressed="true" title="On: the sheet you played last keeps sending waves">Swell</button>
         <button id="tidy" data-for="ice" hidden type="button" title="Put the sheets back in order">Tidy</button>
@@ -49,7 +49,7 @@
         <legend>Playing</legend>
         <div data-for="grass">
           <p class="mouse">With Hover on, moving over the grass plays it. With it off, only pressing does.</p>
-          <p>With Trail on, dragging leaves a line that keeps playing. Drag a trail to shift its notes. Press and stay put to hold a note, then drag if you want a trail from it.</p>
+          <p>With Trail on, dragging leaves a line that keeps playing. Drag a trail to shift its notes. Hold a note and it stays as a trail too, as long as you held it; hold and then drag, and the line begins with it.</p>
           <p>With Trail off, dragging plays each clump you cross and keeps nothing. To bend the note instead, choose that under Dragging a held note. Let go while moving fast to throw a gust. Hold <kbd>Shift</kbd> for the other one.</p>
           <p>The keys from <kbd>Z</kbd>, <kbd>A</kbd>, <kbd>Q</kbd> and <kbd>1</kbd> are rows of the field, and the arrows move them. <kbd>Space</kbd> sustains, <kbd>Esc</kbd> stops everything.</p>
         </div>

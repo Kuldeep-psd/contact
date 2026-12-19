@@ -29,8 +29,8 @@ export interface Trail {
 }
 
 const MOST = SOURCES - 2;
-/** A press shorter than this, in seconds, is heard as a pluck. */
-const TAP = 0.25;
+/** A press shorter than this, in seconds, is a tap: a trail plucks it, and it leaves no trail of its own. */
+const TAP = 0.4;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** Every tuft whose heart a path passes over, in order. */
@@ -62,6 +62,13 @@ export class Trails {
     this.list.forEach((t) => this.score(t));
   }
 
+  /** Keeps a note that was held in one place. It comes round on the next whole beat after you let go. */
+  hold(p: { x: number; y: number }, now: number, held: number) {
+    const beat = 60 / this.tempo.bpm;
+    const seconds = Math.min(32, Math.max(2, Math.ceil(held / beat - 0.1))) * beat;
+    return this.add([{ ...p, t: 0 }, { ...p, t: seconds }], now, Math.min(held, seconds));
+  }
+
   /** Keeps a drawn line, or returns null if it was too short to be one. */
   add(points: Point[], now: number, held = 0): Trail | null {
     if (points.length < 2) return null;
@@ -69,7 +76,7 @@ export class Trails {
     const beats = Math.min(32, Math.max(2, Math.round((seconds * this.tempo.bpm) / 60)));
     const trail: Trail = { slot: 0, mute: false, solo: false, points, beats, start: 0, done: 0, seg: 1, held, notes: [] };
     this.score(trail);
-    if (trail.notes.length < 2) return null;
+    if (trail.notes.length < 2 && held <= TAP) return null;
     // Passes line up on one shared beat, however late the line was finished.
     trail.start = trail.done = Math.ceil(this.tempo.beatAt(now + 0.06));
     if (this.list.length === MOST) this.send({ type: 'drop', source: 2 + this.list.shift()!.slot });
