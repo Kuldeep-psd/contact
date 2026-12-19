@@ -94,6 +94,7 @@ export class Synth {
       setTimeout(() => this.node !== left && fader.disconnect(), 500);
     }
     this.voices = [];
+    this.detail = undefined;
     this.inside = {};
     this.pending.length = 0;
     this.wanted = program;

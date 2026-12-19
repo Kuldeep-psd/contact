@@ -35,7 +35,7 @@ export class Timeline {
   private heard = new Set<number>();
   private last = Infinity;
 
-  constructor(readonly tempo: Tempo, private readonly noteName: (pitch: number) => string) {}
+  constructor(readonly tempo: Tempo, private readonly noteName: (pitch: number, id: number) => string) {}
 
   /** Takes one report from the engine. Beats are kept as times, so a change of tempo leaves the past where it was. */
   record(time: number, peaks: Float32Array, voices: Sounding[], trails: Loop[]) {
@@ -43,7 +43,7 @@ export class Timeline {
     this.peaks.forEach((p, i) => (p[this.at] = peaks[i]));
     this.at = (this.at + 1) % COLUMNS;
 
-    for (const v of voices) if (!this.heard.has(v.id)) this.notes.push({ source: v.source, time, name: this.noteName(v.pitch) });
+    for (const v of voices) if (!this.heard.has(v.id)) this.notes.push({ source: v.source, time, name: this.noteName(v.pitch, v.id) });
     this.heard = new Set(voices.map((v) => v.id));
 
     const { tempo } = this;

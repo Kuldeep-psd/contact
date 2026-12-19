@@ -1,0 +1,466 @@
+import { calm, narrow } from '../device';
+import type { Program, Shell } from '../program';
+import { Scope, TRAIL_COLOURS } from '../scope';
+import { load, save } from '../settings';
+import { SOURCES } from '../synth/instrument';
+import { Timeline } from '../timeline';
+import { Tuning } from '../tuning';
+import { bands, chord, VOICINGS } from './chords';
+import { Cloth, type Hold } from './cloth';
+import { GROUPS as CHORDS, type SilkEvent } from './events';
+import { Pins, type Pin } from './pins';
+import { Scene, type Light } from './scene';
+import { DEFAULTS, GROUPS, STORE } from './settings';
+import { LIGHTS } from './shaders';
+
+const canvas = document.querySelector<HTMLCanvasElement>('#silk canvas')!;
+const labels = document.querySelector<HTMLElement>('#silk .names')!;
+const pinsEl = document.getElementById('pins')!;
+
+/** Fingers closed on the cloth. */
+interface Hand {
+  group: number;
+  id: number;
+  u: number;
+  v: number;
+  /** Where they closed, and where they have the cloth now, in pixels. The pointer can be further on, as silk does not stretch. */
+  from: { x: number; y: number };
+  x: number;
+  y: number;
+  /** From the pointer to where the hand would be, for a pin taken hold of again. */
+  off: { x: number; y: number };
+  at: number;
+  pull: number;
+  open: number;
+  pitches: number[];
+  /** The pin they took hold of, if they did. */
+  pin?: Pin;
+  keep: boolean;
+}
+
+/** Seconds after which a press is a hold and no longer a tap. */
+const HOLD = 0.35;
+/** How far the cloth must be drawn for a fold to stay, as a part of the whole way. */
+const FOLD = 0.14;
+/** Pixels at the bottom that belong to buttons. */
+const BELOW = narrow ? 130 : 48;
+/** Pixels around a pin that are the pin. */
+const NEAR = 34;
+const clamp = (x: number) => Math.max(0, Math.min(1, x));
+
+/** A hanging sheet of silk. Pulling it opens a chord, and a fold that is pinned goes on sounding. */
+export function silk(shell: Shell): Program {
+  const { synth, tempo, clock } = shell;
+  const settings = load(STORE, DEFAULTS);
+  const scene = new Scene(canvas);
+  const cloth = new Cloth();
+  const pins = new Pins(tempo);
+  const hands = new Map<number, Hand>();
+  let size = { width: 1, height: 1 };
+
+  let tuning: Tuning;
+  /** The chord of every band, in its lowest voicing. */
+  let dyed: ReturnType<typeof chord>[] = [];
+  let marks: HTMLElement[] = [];
+  const tune = () => {
+    try {
+      tuning = new Tuning(settings);
+    } catch {
+      Object.assign(settings, { key: DEFAULTS.key, scale: DEFAULTS.scale });
+      tuning = new Tuning(settings);
+    }
+    dyed = Array.from({ length: bands(tuning.size, narrow) }, (_, i) => chord(tuning, i, 0));
+    marks = settings.names === 'none' ? [] : dyed.map(({ name, tonic }) => Object.assign(document.createElement('span'), { textContent: name, className: tonic ? 'tonic' : '' }));
+    labels.replaceChildren(...marks);
+  };
+  const bandAt = (u: number) => Math.min(dyed.length - 1, Math.floor(clamp(u) * dyed.length));
+  const chordAt = (u: number, v: number) => chord(tuning, bandAt(u), Math.min(VOICINGS - 1, Math.floor((1 - clamp(v)) * VOICINGS)));
+
+  // ---- Sound ----
+
+  /** Before the sound has started, only the press that is starting it may play. */
+  const early = () => !synth.running && clock() - shell.woken() > 1;
+  const send = (e: SilkEvent) => {
+    if (!early()) synth.send(e);
+  };
+  let ids = 0;
+  /** What each of the engine's chords is called, for the timeline. Only lately used ones are looked up. */
+  const called = new Map<number, string>();
+  const naming = (name: string) => {
+    called.set(++ids, name);
+    if (!pins.list.some((p) => p.id === ids - 400)) called.delete(ids - 400);
+    return ids;
+  };
+  /** Where each of the engine's chords lights the cloth, for as long as it can be heard. */
+  const lit = Array.from({ length: CHORDS }, () => ({ u: 0, v: 0, open: 0 }));
+  /** When each of the engine's chords was let go, or Infinity while something holds it. */
+  const freed = new Float64Array(CHORDS);
+  function take() {
+    let group = 0;
+    // With the pedal down notes pile up. The oldest of those makes way, never a pin.
+    if (sustained.size && freed.every((t) => t === Infinity)) {
+      const [oldest] = sustained;
+      sustained.delete(oldest);
+      release(oldest);
+    }
+    for (let i = 1; i < CHORDS; i++) if (freed[i] < freed[group]) group = i;
+    freed[group] = Infinity;
+    return group;
+  }
+  const release = (group: number) => {
+    // Said even when a press would not be, so that nothing is left sounding.
+    synth.send({ type: 'let', group });
+    freed[group] = clock();
+  };
+
+  let wheel = 0;
+  const pushSound = () => {
+    const { tone, swell, space, volume, a4, bpm } = settings;
+    synth.send({ type: 'params', values: { tone, swell, space, volume, bend: wheel + 12 * Math.log2(a4 / 440) } });
+    tempo.set(bpm, synth.time);
+  };
+
+  const timeline = new Timeline(tempo, (pitch, id) => called.get(id) ?? tuning.describe(pitch).name);
+  const scope = new Scope<Pin>(synth, timeline, {
+    layers: ['Low', 'Middle', 'Top', 'Room'],
+    values: (s) => [s.low ? `${Math.round(s.low)} Hz` : 'silent', `${s.notes} ${s.notes === 1 ? 'chord' : 'chords'}`, `${Math.round(s.open * 100)}% open`, `${s.reverb.toFixed(1)} s`],
+    other: 'Breeze', kept: 'Pin',
+    wave: '#d99a86', whole: '#f3c99a', panel: '#1d0a18', grid: '#3a1a30', bars: '#5e2c48', faint: '#b48b98', text: '#f8e9e2',
+  });
+
+  // ---- What is pinned ----
+
+  /** Who gets through: those soloed if there are any, otherwise those not muted. You always do. */
+  const gains = Array<number>(SOURCES).fill(1);
+  const signs = new Map<Pin, HTMLButtonElement>();
+  let pointed: Pin | undefined;
+  function show() {
+    const soloing = pins.list.some((p) => p.solo);
+    for (const p of pins.list) gains[p.slot + 2] = +(soloing ? p.solo : !p.mute);
+    for (const [p, sign] of signs)
+      if (!pins.list.includes(p)) {
+        sign.remove();
+        signs.delete(p);
+        if (pointed === p) pointed = undefined;
+      }
+    for (const p of pins.list) {
+      if (signs.has(p)) continue;
+      const sign = Object.assign(document.createElement('button'), { type: 'button', title: `Take pin ${p.slot + 1} out`, ariaLabel: `Take pin ${p.slot + 1} out` });
+      sign.append(String(p.slot + 1), Object.assign(document.createElement('span'), { textContent: '×' }));
+      sign.style.setProperty('--trail', TRAIL_COLOURS[p.slot]);
+      sign.onclick = () => unpin(p);
+      sign.onpointerenter = () => (pointed = p);
+      sign.onpointerleave = () => (pointed = undefined);
+      signs.set(p, sign);
+      pinsEl.append(sign);
+    }
+    scope.show(pins.list, null, gains);
+  }
+  /** Its chord fades, and a hand that still has it is left with nothing. */
+  function drop(p: Pin) {
+    for (const [id, h] of hands) if (h.pin === p) hands.delete(id);
+    release(p.group);
+  }
+  function unpin(p: Pin) {
+    drop(p);
+    pins.remove(p);
+    show();
+  }
+  scope.onMix = (what, p) => {
+    if (!p) return;
+    const on = !p[what];
+    p.mute = p.solo = false;
+    p[what] = on;
+    show();
+  };
+  scope.onPoint = (p) => (pointed = p);
+
+  const held = (p: Pin) => [...hands.values()].some((h) => h.pin === p);
+  /** What was last said of each pin's loudness, so the engine is only told of changes. */
+  const said = new Map<Pin, number>();
+  /** How loud a pin is let through now. The more there are, the softer each, so that a full cloth is no louder than a few. */
+  function loud(p: Pin, time: number) {
+    if (held(p)) return 1;
+    const sway = settings.breezeOn ? settings.breeze : 0;
+    return (gains[p.slot + 2] * pins.swell(p, pins.front(time, settings.bars), sway)) / Math.sqrt(1 + 0.22 * (pins.list.length - 1));
+  }
+
+  // ---- Hands ----
+
+  /** The chord is at its fullest when the cloth is taut. */
+  const pulled = (from: { x: number; y: number }, x: number, y: number) => clamp(Math.hypot(x - from.x, y - from.y) / (cloth.slack * 0.94));
+  /** Upwards is "ah", downwards "oo". */
+  const opening = (from: { y: number }, y: number) => clamp(0.4 + (0.6 * (from.y - y)) / cloth.slack);
+  /** Everything that holds the cloth: hands, and the pins no hand has. */
+  const holding = (): (Hold & { of: Hand | Pin })[] => [
+    ...[...hands.values()].map((h) => ({ u: h.u, v: h.v, x: h.x, y: h.y, lift: 1, of: h })),
+    ...pins.list.filter((p) => !held(p)).map((p) => ({ u: p.u, v: p.v, ...place(p), lift: 0.8, of: p })),
+  ];
+  let hover: { u: number; v: number } | undefined;
+  let overPin = false;
+  /** A place as a part of the screen. A hand can go past its edges. */
+  const part = (p: { x: number; y: number }) => ({ x: clamp(p.x / size.width), y: clamp(p.y / size.height) });
+  /** Where a pin is. It always stays clear of the buttons, so that you can take hold of it again. */
+  const place = (p: Pin) => ({
+    x: Math.max(30, Math.min(size.width - 30, p.to.x * size.width)),
+    y: Math.max(76, Math.min(size.height - BELOW, p.to.y * size.height)),
+  });
+  const spoken = ({ group, id, pitches, x, pull, open }: Hand): SilkEvent => ({ type: 'chord', group, id, pitches, x: x / size.width, pull, open });
+  /** Says all of a pin's chord to the engine, which begins it or, if it sounds already, only moves it. */
+  const sing = (p: Pin) => {
+    lit[p.group] = { u: p.u, v: p.v, open: p.open };
+    synth.send({ type: 'chord', group: p.group, id: p.id, pitches: p.pitches, source: p.slot + 2, x: p.to.x, pull: p.pull, open: p.open, level: loud(p, synth.time) });
+  };
+  /** Pinned chords move to the key and scale there are now. */
+  function retune() {
+    for (const p of pins.list) {
+      const { pitches, name } = chordAt(p.u, p.v);
+      if (pitches.every((pitch, i) => pitch === p.pitches[i])) continue;
+      Object.assign(p, { pitches, id: naming(name) });
+      for (const h of hands.values()) if (h.pin === p) Object.assign(h, { pitches, id: p.id });
+      sing(p);
+    }
+  }
+  const pinAt = (x: number, y: number) =>
+    pins.list.filter((p) => !held(p)).map((p) => ({ p, far: Math.hypot(place(p).x - x, place(p).y - y) })).filter(({ far }) => far < NEAR).sort((a, b) => a.far - b.far)[0]?.p;
+  const showCursor = () => (canvas.dataset.cursor = hands.size ? 'pull' : overPin ? 'pin' : 'open');
+
+  canvas.onpointerdown = (e) => {
+    if (e.button !== 0 || early()) return;
+    canvas.setPointerCapture(e.pointerId);
+    const [x, y] = [e.clientX, e.clientY];
+    const keep = settings.pinOn !== e.shiftKey;
+    const pin = pinAt(x, y);
+    if (pin) {
+      const from = { x: pin.from.x * size.width, y: pin.from.y * size.height };
+      const at = place(pin);
+      const come = Math.hypot(at.x - from.x, at.y - from.y) || 1;
+      const more = cloth.given(come) / come;
+      const off = { x: from.x + (at.x - from.x) * more - x, y: from.y + (at.y - from.y) * more - y };
+      hands.set(e.pointerId, { group: pin.group, id: pin.id, u: pin.u, v: pin.v, from, ...at, off, at: clock(), pull: pin.pull, open: pin.open, pitches: pin.pitches, pin, keep: true });
+    } else {
+      const { u, v } = cloth.under(x, y);
+      const { pitches, name } = chordAt(u, v);
+      const h: Hand = { group: take(), id: naming(name), u, v, from: { x, y }, x, y, off: { x: 0, y: 0 }, at: clock(), pull: 0, open: 0.4, pitches, keep };
+      hands.set(e.pointerId, h);
+      lit[h.group] = { u, v, open: 0.5 };
+      send(spoken(h));
+      cloth.poke(u, v, 1);
+    }
+    hover = undefined;
+    showCursor();
+    shell.touched();
+  };
+  canvas.onpointermove = (e) => {
+    const h = hands.get(e.pointerId);
+    if (!h) {
+      hover = e.pointerType === 'touch' ? undefined : cloth.under(e.clientX, e.clientY);
+      overPin = e.pointerType !== 'touch' && !!pinAt(e.clientX, e.clientY);
+      showCursor();
+      return;
+    }
+    const others = holding().filter((o) => o.of !== h && o.of !== h.pin);
+    Object.assign(h, cloth.reach(h, h.from, { x: e.clientX + h.off.x, y: e.clientY + h.off.y }, others));
+    shape(h);
+  };
+  function shape(h: Hand) {
+    h.pull = pulled(h.from, h.x, h.y);
+    h.open = opening(h.from, h.y);
+    const { pull, open } = h;
+    if (h.pin) Object.assign(h.pin, { pull, open, to: part(h) });
+    send({ type: 'pull', group: h.group, pull, open, x: h.x / size.width });
+  }
+  const lift = (e: PointerEvent) => {
+    const h = hands.get(e.pointerId);
+    if (!h) return;
+    hands.delete(e.pointerId);
+    hover = e.pointerType === 'touch' ? undefined : cloth.under(h.x, h.y);
+    if (h.pin) {
+      // Taken back to where it came from, it slips out.
+      if (h.pull < FOLD) unpin(h.pin);
+      else pins.time(settings.bars, synth.time);
+    } else if (h.keep && !early() && (h.pull >= FOLD || clock() - h.at > HOLD)) pin(h);
+    else release(h.group);
+    showCursor();
+  };
+  function pin(h: Hand) {
+    const { group, id, u, v, pitches, pull, open } = h;
+    const { pin: p, gone } = pins.add({ group, id, u, v, from: part(h.from), to: part(h), pitches, pull, open }, settings.bars, synth.time);
+    if (gone) drop(gone);
+    show();
+    sing(p);
+  }
+  canvas.onpointerup = lift;
+  canvas.onpointercancel = lift;
+  canvas.onpointerleave = () => {
+    hover = undefined;
+    overPin = false;
+  };
+  canvas.oncontextmenu = (e) => e.preventDefault();
+
+  // ---- Keys ----
+
+  /** Keys held, each a note of its own over the chords. */
+  interface Note { group: number; id: number; pitch: number; u: number; vel: number; pull: number; open: number }
+  const keys = new Map<string, Note>();
+  const struck = ({ group, id, pitch, u, pull, open }: Note): SilkEvent => ({ type: 'chord', group, id, pitches: [pitch], x: u, pull, open });
+  const sustained = new Set<number>();
+  let pedal = false;
+  const shift = { col: 0, row: 0 };
+  function play(key: string, pitch: number, vel: number, u: number) {
+    const old = keys.get(key);
+    if (old) release(old.group);
+    const group = take();
+    const note = { group, id: naming(tuning.describe(pitch).name), pitch, u, vel, pull: vel, open: 0.45 };
+    keys.set(key, note);
+    lit[group] = { u, v: 0.55, open: 0.8 };
+    send(struck(note));
+    cloth.poke(u, 0.55, 0.4 + vel);
+  }
+
+  const pinButton = document.getElementById('pin')!;
+  const breezeButton = document.getElementById('breeze')!;
+  const syncButtons = () => {
+    pinButton.setAttribute('aria-pressed', String(settings.pinOn));
+    breezeButton.setAttribute('aria-pressed', String(settings.breezeOn));
+  };
+  const flip = (button: HTMLElement, what: 'pinOn' | 'breezeOn') =>
+    (button.onclick = () => {
+      settings[what] = !settings[what];
+      save(STORE, settings);
+      syncButtons();
+    });
+  flip(pinButton, 'pinOn');
+  flip(breezeButton, 'breezeOn');
+
+  return {
+    settings, store: STORE, groups: GROUPS, scope,
+    changed(which) {
+      if (!which || ['key', 'scale', 'octave', 'temperament', 'names'].includes(which)) {
+        tune();
+        retune();
+      }
+      if (!which || which === 'bars') pins.time(settings.bars, synth.time);
+      syncButtons();
+      pushSound();
+    },
+    hint: () => ({ mouse: 'Pull the silk to open a chord. Let go and it stays.', touch: 'Pull the silk to open a chord. Let go and it stays.' }),
+    reset() {
+      Object.assign(settings, DEFAULTS);
+      Object.assign(shift, { col: 0, row: 0 });
+    },
+    wake() {
+      pushSound();
+      said.clear();
+      show();
+      pins.list.forEach(sing);
+      // What was taken hold of before there was a sound to make begins now.
+      for (const h of hands.values()) if (!h.pin) synth.send(spoken(h));
+      for (const n of keys.values()) synth.send(struck(n));
+    },
+    layout(width, height) {
+      size = { width, height };
+      scene.resize(width, height);
+      cloth.resize(width, height, narrow ? 56 : 72);
+    },
+    play() {
+      for (const p of said.keys()) if (!pins.list.includes(p)) said.delete(p);
+      for (const p of pins.list) {
+        const level = loud(p, synth.time);
+        if (Math.abs(level - (said.get(p) ?? -1)) < 0.004) continue;
+        said.set(p, level);
+        send({ type: 'level', group: p.group, level });
+      }
+    },
+    keys: {
+      note: (key, midi, vel) => play(key, tuning.tune(midi), vel, clamp((midi - 30) / 66)),
+      place(key, col, row, vel) {
+        const i = Math.max(0, col + shift.col + (row + shift.row) * tuning.size);
+        play(key, tuning.note(i).pitch, vel, clamp(((i % dyed.length) + 0.5) / dyed.length));
+      },
+      shift(cols, rows) {
+        shift.col = Math.max(0, Math.min(tuning.size - 1, shift.col + cols));
+        shift.row = Math.max(0, Math.min(4, shift.row + rows));
+      },
+      up(key) {
+        const note = keys.get(key);
+        if (!note) return;
+        keys.delete(key);
+        if (pedal) sustained.add(note.group);
+        else release(note.group);
+      },
+      shape(key, { timbre, press }) {
+        const note = keys.get(key);
+        if (!note) return;
+        if (timbre !== undefined) note.open = timbre;
+        if (press !== undefined) note.pull = Math.max(note.vel, press);
+        send({ type: 'pull', group: note.group, pull: note.pull, open: note.open, x: note.u });
+      },
+      bend(semitones) {
+        wheel = semitones;
+        pushSound();
+      },
+      setPedal(on) {
+        pedal = on;
+        if (on) return;
+        for (const group of sustained) release(group);
+        sustained.clear();
+      },
+      silence() {
+        for (const { group } of keys.values()) release(group);
+        for (const group of sustained) release(group);
+        keys.clear();
+        sustained.clear();
+        for (const h of hands.values()) if (!h.pin) release(h.group);
+        hands.clear();
+      },
+      release(which = () => true) {
+        for (const key of [...keys.keys()]) if (which(key)) this.up(key);
+        if (which('pedal')) this.setPedal(false);
+      },
+    },
+    draw(dt, now) {
+      const heard = synth.time - synth.latency;
+      const front = pins.front(heard, settings.bars);
+      const gust = calm ? 0 : settings.breezeOn ? 1 : 0.25;
+      cloth.move(dt, holding(), settings.breezeOn ? front : -1, gust);
+
+      const lights: Light[] = lit.map((l, group) => ({ ...l, level: (synth.detail?.[group] ?? 0) + (group === pointed?.group ? 0.5 : 0) }));
+      lights.sort((a, b) => b.level - a.level);
+      scene.draw(dt, now, cloth, lights.slice(0, LIGHTS), dyed.map((c) => c.tonic), front, settings.breezeOn && pins.list.length ? 1 : 0, hands.size || !hover ? undefined : bandAt(hover.u));
+
+      for (const [p, sign] of signs) {
+        const { x, y } = place(p);
+        // Below the fold, or above it near the bottom.
+        const at = y > size.height - BELOW - 40 ? y - 42 : y + 14;
+        sign.style.translate = `${x.toFixed(1)}px ${at.toFixed(1)}px`;
+        sign.classList.toggle('off', !gains[p.slot + 2]);
+      }
+      marks.forEach((m, i) => {
+        const { x, y } = cloth.where((i + 0.5) / marks.length, 0.86);
+        m.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+      });
+    },
+    readout() {
+      const h = [...hands.values()].at(-1);
+      if (h) return called.get(h.id) ?? '';
+      const key = [...keys.values()].at(-1);
+      if (key) return tuning.spell(key.pitch);
+      return hover ? chordAt(hover.u, hover.v).name : '';
+    },
+    letGo() {
+      for (const h of hands.values()) if (!h.pin) release(h.group);
+      hands.clear();
+      hover = undefined;
+      showCursor();
+    },
+    stop() {
+      this.keys.silence();
+      pins.list.length = 0;
+      freed.fill(0);
+      show();
+      synth.send({ type: 'panic' });
+      showCursor();
+    },
+  };
+}

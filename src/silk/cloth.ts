@@ -1,0 +1,268 @@
+/** Where the cloth is held. `u` and `v` are the place on the cloth, `x` and `y` where that has been taken, in pixels. */
+export interface Hold { u: number; v: number; x: number; y: number; lift: number }
+
+/** How much more cloth there is than room for it: across, so that it hangs in folds, and down. */
+const SLACK_X = 1.1;
+const SLACK_Y = 1.025;
+/** Cloth past each edge of the screen, as a part of the screen. */
+const MARGIN = 0.1;
+const STEP = 1 / 60;
+const ROUNDS = 5;
+
+/** A hanging sheet: points joined by threads. Positions are in pixels, `z` towards you. Places on it run 0..1 over the screen. */
+export class Cloth {
+  cols = 0;
+  rows = 0;
+  /** x, y, z and a spare for each point, row by row: the shape the picture reads. */
+  at = new Float32Array(0);
+  private was = new Float32Array(0);
+  private home = new Float32Array(0);
+  /** Where each point is drawn to, x and y, and how firmly: home, unless cloth near it is pulled. */
+  private rest = new Float32Array(0);
+  /** Pixels from one point to the next. */
+  cell = 1;
+  readonly margin = MARGIN;
+  private width = 1;
+  private height = 1;
+  private left = 0;
+  private time = 0;
+
+  /** Returns whether it is a new sheet. */
+  resize(width: number, height: number, across: number) {
+    if (width === this.width && height === this.height) return false;
+    const [w, h] = [this.width, this.height];
+    this.width = width;
+    this.height = height;
+    this.cell = Math.max(width, height) / across;
+    const [cols, rows] = [width, height].map((s) => Math.ceil((s * (1 + 2 * MARGIN)) / this.cell) + 1);
+    const old = this.cols === cols && this.rows === rows ? this.at : undefined;
+    this.cols = cols;
+    this.rows = rows;
+    const n = cols * rows;
+    this.at = new Float32Array(n * 4);
+    this.home = new Float32Array(n * 2);
+    this.rest = new Float32Array(n * 3);
+    const [gx, gy] = [(width * (1 + 2 * MARGIN)) / (cols - 1), (height * (1 + 2 * MARGIN)) / (rows - 1)];
+    for (let j = 0, i = 0; j < rows; j++)
+      for (let k = 0; k < cols; k++, i++) {
+        const [x, y] = [k * gx - width * MARGIN, j * gy - height * MARGIN];
+        this.home[i * 2] = x;
+        this.home[i * 2 + 1] = y;
+        this.at.set(old ? [(old[i * 4] * width) / w, (old[i * 4 + 1] * height) / h, old[i * 4 + 2]] : [x, y, 0], i * 4);
+        // Folds have to begin somewhere: tall ones, a little uneven.
+        if (!old) this.at[i * 4 + 2] = this.cell * (1.3 * Math.sin(k * 0.95 + 1.1 * Math.sin(j * 0.07) + 0.6 * Math.sin(k * 0.31)) + 0.6 * Math.sin(k * 0.43 + j * 0.05));
+      }
+    this.was = this.at.slice();
+    this.left = 0;
+    this.follow([]);
+    if (!old) for (let i = 0; i < 50; i++) this.step([], 0, 0);
+    return true;
+  }
+
+  /** The part of the screen a point on the grid belongs to. */
+  place(col: number, row: number) {
+    const span = 1 + 2 * MARGIN;
+    return { u: (col / (this.cols - 1)) * span - MARGIN, v: (row / (this.rows - 1)) * span - MARGIN };
+  }
+  private grid(u: number, v: number) {
+    const span = 1 + 2 * MARGIN;
+    return { col: ((u + MARGIN) / span) * (this.cols - 1), row: ((v + MARGIN) / span) * (this.rows - 1) };
+  }
+
+  /** What part of the cloth is under a point on the screen. */
+  under(x: number, y: number) {
+    let best = Infinity;
+    let found = 0;
+    for (let i = 0; i < this.at.length; i += 4) {
+      const d = (this.at[i] - x) ** 2 + (this.at[i + 1] - y) ** 2 - this.at[i + 2] * 2;
+      if (d < best) [best, found] = [d, i / 4];
+    }
+    const { u, v } = this.place(found % this.cols, Math.floor(found / this.cols));
+    const within = (a: number) => Math.max(-0.5, Math.min(0.5, a / this.cell)) * this.cell;
+    const clamp = (a: number) => Math.max(0, Math.min(0.9999, a));
+    return { u: clamp(u + within(x - this.at[found * 4]) / this.width), v: clamp(v + within(y - this.at[found * 4 + 1]) / this.height) };
+  }
+
+  /** Where a place on the cloth is now. */
+  where(u: number, v: number) {
+    const { col, row } = this.grid(u, v);
+    const [c, r] = [Math.min(this.cols - 2, Math.max(0, Math.floor(col))), Math.min(this.rows - 2, Math.max(0, Math.floor(row)))];
+    const [a, b] = [col - c, row - r];
+    const read = (k: number) => {
+      const p = (j: number, i: number) => this.at[((r + j) * this.cols + c + i) * 4 + k];
+      return (p(0, 0) * (1 - a) + p(0, 1) * a) * (1 - b) + (p(1, 0) * (1 - a) + p(1, 1) * a) * b;
+    };
+    return { x: read(0), y: read(1) };
+  }
+
+  /** Pixels the cloth gives before it is taut. */
+  get slack() {
+    return Math.max(96, Math.min(this.width, this.height) * 0.21);
+  }
+  /** How far the cloth comes when a hand moves this far: along with it at first, then less and less until it is taut. */
+  give(far: number) {
+    const half = this.slack / 2;
+    return far < half ? far : half * (2 - Math.exp(1 - far / half));
+  }
+  /** The reverse: how far the hand must have moved. */
+  given(come: number) {
+    const half = this.slack / 2;
+    return come < half ? come : half * (1 - Math.log(Math.max(0.02, 2 - come / half)));
+  }
+  /**
+   * Where a place on the cloth gets to when it is taken at `from` and the hand goes to `to`. Silk does not stretch, so it
+   * stops when it is taut, and the other holds keep it back: it can't get far from them, or past them.
+   */
+  reach({ u, v }: { u: number; v: number }, from: { x: number; y: number }, to: { x: number; y: number }, others: Hold[]) {
+    const { width, height, slack } = this;
+    const far = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    const share = this.give(far) / far;
+    let [x, y] = [from.x + (to.x - from.x) * share, from.y + (to.y - from.y) * share];
+    const keep = (cx: number, cy: number, most: number) => {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d > most) [x, y] = [cx + ((x - cx) * most) / d, cy + ((y - cy) * most) / d];
+    };
+    for (let round = 0; round < 4; round++) {
+      keep(u * width, v * height, slack * 1.3);
+      for (const o of others) {
+        const [ax, ay] = [(u - o.u) * width, (v - o.v) * height];
+        const apart = Math.hypot(ax, ay) || 1;
+        keep(o.x, o.y, apart + slack * 0.6);
+        const along = ((x - o.x) * ax + (y - o.y) * ay) / apart;
+        const short = apart * 0.3 - along;
+        if (short > 0) [x, y] = [x + (ax / apart) * short, y + (ay / apart) * short];
+      }
+    }
+    return { x, y };
+  }
+
+  /** A soft push at a place on the cloth, away from you. */
+  poke(u: number, v: number, force: number) {
+    const { col, row } = this.grid(u, v);
+    for (let j = 0, i = 0; j < this.rows; j++)
+      for (let k = 0; k < this.cols; k++, i++) {
+        const d = ((k - col) ** 2 + (j - row) ** 2) / 10;
+        if (d < 5) this.was[i * 4 + 2] += force * this.cell * 0.5 * Math.exp(-d);
+      }
+  }
+
+  /** `front` is how far across the breeze has come, round and round, or -1 for none. `gust` is how strong the air is. */
+  move(dt: number, holds: Hold[], front: number, gust: number) {
+    this.left = Math.min(this.left + dt, 3 * STEP);
+    if (this.left >= STEP) this.follow(holds);
+    while (this.left >= STEP) {
+      this.left -= STEP;
+      this.step(holds, front, gust);
+    }
+  }
+
+  /** A pull brings the cloth around it along: the farther, the wider, so that it never folds through itself. */
+  private follow(holds: Hold[]) {
+    const { home, rest, width, height, cell } = this;
+    const pulls = holds.map(({ u, v, x, y }) => {
+      const [dx, dy] = [x - u * width, y - v * height];
+      return { x: u * width, y: v * height, dx, dy, near: 1 / Math.max(8 * cell, 3 * Math.hypot(dx, dy)) ** 2 };
+    });
+    for (let i = 0, h = 0, r = 0; h < home.length; i++, h += 2, r += 3) {
+      let x = 0, y = 0, all = 0;
+      for (const p of pulls) {
+        const w = 1 - ((home[h] - p.x) ** 2 + (home[h + 1] - p.y) ** 2) * p.near;
+        if (w <= 0) continue;
+        x += p.dx * w * w;
+        y += p.dy * w * w;
+        all += w * w;
+      }
+      const share = all > 1 ? 1 / all : 1;
+      rest[r] = home[h] + x * share;
+      rest[r + 1] = home[h + 1] + y * share;
+      rest[r + 2] = 0.008 + 0.05 * Math.min(1, all);
+    }
+  }
+
+  private step(holds: Hold[], front: number, gust: number) {
+    const { at, was, home, rest, cols, rows, cell } = this;
+    const t = (this.time += STEP);
+    const n = cols * rows;
+    for (let i = 0; i < n; i++) {
+      const [q, k, j] = [i * 4, i % cols, (i / cols) | 0];
+      const [x, y, z] = [at[q], at[q + 1], at[q + 2]];
+      const [hx, hy, tether] = [rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]];
+      // Every point is drawn home a little, so that each chord stays where you learned it to be.
+      let d = k / cols - front;
+      d -= Math.floor(d + 0.5);
+      const wave = front < 0 ? 0 : Math.exp(-d * d * 120);
+      const air = gust * cell * (0.004 * Math.sin(t * 0.9 + k * 0.11 + j * 0.06) + 0.03 * wave * (0.7 + 0.3 * Math.sin(j * 0.16 + t * 1.3)));
+      at[q] = x + (x - was[q]) * 0.95 + (hx - x) * tether;
+      at[q + 1] = y + (y - was[q + 1]) * 0.95 + (hy - y) * tether + cell * 0.012;
+      at[q + 2] = z + (z - was[q + 2]) * 0.96 - z * 0.01 + air;
+      was[q] = x;
+      was[q + 1] = y;
+      was[q + 2] = z;
+    }
+    const gx = home[2] - home[0];
+    const gy = home[cols * 2 + 1] - home[1];
+    const [rx, ry] = [gx * SLACK_X, gy * SLACK_Y];
+    const diagonal = Math.hypot(rx, ry);
+    for (let round = 0; round < ROUNDS; round++) {
+      this.threads(1, 0, rx, 0.42);
+      this.threads(0, 1, ry, 0.42);
+      if (round % 2) {
+        this.threads(1, 1, diagonal, 0.2);
+        this.threads(-1, 1, diagonal, 0.2);
+        // Keeps it from creasing sharply.
+        this.threads(2, 0, rx * 1.95, 0.3);
+        this.threads(0, 2, ry * 1.99, 0.3);
+      }
+      for (const h of holds) this.hold(h);
+      this.hang();
+    }
+  }
+
+  /** More cloth comes in from past the edges when it is pulled, but the border itself stays out of sight. */
+  private hang() {
+    const { at, rest, cols, rows, width, height } = this;
+    for (let j = 0; j < rows; j++)
+      for (let k = 0; k < cols; k += j && j < rows - 1 ? cols - 1 : 1) {
+        const i = j * cols + k;
+        const [x, y] = [rest[i * 3], rest[i * 3 + 1]];
+        at[i * 4] = k === 0 ? Math.min(x, -8) : k === cols - 1 ? Math.max(x, width + 8) : x;
+        at[i * 4 + 1] = j === 0 ? Math.min(y, -8) : j === rows - 1 ? Math.max(y, height + 8) : y;
+      }
+  }
+
+  /** Brings every pair of points this far apart on the grid towards its proper distance. */
+  private threads(across: number, down: number, rest: number, stiff: number) {
+    const { at, cols, rows } = this;
+    const half = stiff * 0.5;
+    const hop = (down * cols + across) * 4;
+    const from = across < 0 ? -across : 0, to = cols - Math.max(0, across);
+    for (let j = 0; j < rows - down; j++) {
+      let p = (j * cols + from) * 4;
+      for (const end = (j * cols + to) * 4; p < end; p += 4) {
+        const q = p + hop;
+        const px = at[p], py = at[p + 1], pz = at[p + 2];
+        const qx = at[q], qy = at[q + 1], qz = at[q + 2];
+        const dx = qx - px, dy = qy - py, dz = qz - pz;
+        const by = half - (rest * half) / Math.sqrt(dx * dx + dy * dy + dz * dz + 1e-9);
+        at[p] = px + dx * by; at[p + 1] = py + dy * by; at[p + 2] = pz + dz * by;
+        at[q] = qx - dx * by; at[q + 1] = qy - dy * by; at[q + 2] = qz - dz * by;
+      }
+    }
+  }
+
+  /** A pinch: what is under the fingers goes where they go, gathered a little. */
+  private hold({ u, v, x, y, lift }: Hold) {
+    const { at, cols, rows, cell } = this;
+    const { col, row } = this.grid(u, v);
+    for (let j = Math.max(0, Math.ceil(row - 3)); j <= Math.min(rows - 1, row + 3); j++)
+      for (let k = Math.max(0, Math.ceil(col - 3)); k <= Math.min(cols - 1, col + 3); k++) {
+        const [dx, dy] = [k - col, j - row];
+        const grip = Math.exp(-(dx * dx + dy * dy) / 1.6);
+        if (grip < 0.02) continue;
+        const q = (j * cols + k) * 4;
+        at[q] += (x + dx * cell * 0.7 - at[q]) * grip;
+        at[q + 1] += (y + dy * cell * 0.7 - at[q + 1]) * grip;
+        at[q + 2] += (lift * cell * 3 - at[q + 2]) * grip * 0.6;
+      }
+  }
+}

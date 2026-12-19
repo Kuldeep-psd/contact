@@ -1,5 +1,7 @@
 import type { IceEvent } from '../ice/events';
 import { IceEngine } from '../ice/engine';
+import type { SilkEvent } from '../silk/events';
+import { SilkEngine } from '../silk/engine';
 import { Engine, type SynthEvent } from './engine';
 import { LAYERS, SOURCES, type Instrument } from './instrument';
 
@@ -10,8 +12,8 @@ declare class AudioWorkletProcessor {
 }
 declare function registerProcessor(name: string, ctor: new (o: { processorOptions: Options }) => AudioWorkletProcessor): void;
 
-export type ProgramId = 'grass' | 'ice';
-export type AnyEvent = SynthEvent | IceEvent;
+export type ProgramId = 'grass' | 'ice' | 'silk';
+export type AnyEvent = SynthEvent | IceEvent | SilkEvent;
 interface Options {
   program: ProgramId;
   reverb: ArrayBuffer;
@@ -39,7 +41,7 @@ class ProgramProcessor extends AudioWorkletProcessor {
   constructor({ processorOptions }: { processorOptions: Options }) {
     super();
     const { program, reverb, polyphony } = processorOptions;
-    this.engine = (program === 'ice' ? new IceEngine(sampleRate, reverb) : new Engine(sampleRate, reverb, polyphony)) as Instrument<AnyEvent>;
+    this.engine = (program === 'ice' ? new IceEngine(sampleRate, reverb) : program === 'silk' ? new SilkEngine(sampleRate, reverb) : new Engine(sampleRate, reverb, polyphony)) as Instrument<AnyEvent>;
     this.port.onmessage = ({ data }: MessageEvent<ToWorklet>) => {
       if ('events' in data) for (const e of data.events) this.engine.send(e);
       else if (data.record) {

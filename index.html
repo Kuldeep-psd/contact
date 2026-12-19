@@ -19,6 +19,11 @@
       <div class="names" aria-hidden="true"></div>
       <div id="parts" class="kept"></div>
     </main>
+    <main id="silk" data-for="silk" hidden>
+      <canvas role="application" aria-label="A sheet of silk that you can play. Each band across it is a chord, low on the left and high on the right, and it is voiced higher towards the top. The letter and number keys on your keyboard play single notes over the chords, and the space bar sustains." tabindex="0"></canvas>
+      <div class="names" aria-hidden="true"></div>
+      <div id="pins" class="kept"></div>
+    </main>
 
     <header>
       <div class="program">
@@ -32,6 +37,8 @@
         <button id="wind" data-for="grass" class="switch" type="button" aria-pressed="true" title="Let the wind play the field">Wind</button>
         <button id="keep" data-for="ice" hidden class="switch" type="button" aria-pressed="true" title="On: what you play on a sheet stays and comes round. Off: it is heard once. Hold Shift for the other.">Keep</button>
         <button id="tidy" data-for="ice" hidden type="button" title="Put the sheets back in order">Tidy</button>
+        <button id="pin" data-for="silk" hidden class="switch" type="button" aria-pressed="true" title="On: a fold you let go of stays and goes on sounding. Off: it falls back. Hold Shift for the other.">Pin</button>
+        <button id="breeze" data-for="silk" hidden class="switch" type="button" aria-pressed="true" title="On: a breeze crosses the silk, and pinned chords swell as it passes. Off: they hold steady.">Breeze</button>
         <button id="record" type="button" aria-pressed="false" title="Record what you play to a WAV file" disabled>Record</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
@@ -60,6 +67,12 @@
           <p>With Keep on, what you play stays on the sheet and comes round at the same moment, with its waves. Tap again elsewhere in the bar to add a note; rub to replace it. Rest a finger on a sheet until it is quiet to take it off. With Keep off, you play over what is there. Hold <kbd>Shift</kbd> for the other one.</p>
           <p>Start on the water to push sheets about. Press and hold the water and everything waits until you let go.</p>
           <p>The rows of keys from <kbd>Z</kbd>, <kbd>A</kbd>, <kbd>Q</kbd> and <kbd>1</kbd> play notes, an octave apart, and the arrows move them. <kbd>Space</kbd> sustains, <kbd>Esc</kbd> stops everything.</p>
+        </div>
+        <div data-for="silk" hidden>
+          <p>Each band is a chord, low on the left and high on the right. The higher up you take hold, the higher it is voiced.</p>
+          <p>Pull, and the chord opens: louder, with more notes. Upwards it sings "ah", downwards "oo". Two hands can stretch it between two chords.</p>
+          <p>With Pin on, the fold stays when you let go. Take hold of a pin to change it, or bring it back to where it came from to let it out. A quick tap only swells and fades. Hold <kbd>Shift</kbd> for the other one.</p>
+          <p>The rows of keys from <kbd>Z</kbd>, <kbd>A</kbd>, <kbd>Q</kbd> and <kbd>1</kbd> play single notes over the chords, and the arrows move them. <kbd>Space</kbd> sustains, <kbd>Esc</kbd> stops everything.</p>
         </div>
         <button id="midi" type="button">Connect MIDI keyboard</button>
         <p id="midi-status" role="status"></p>
