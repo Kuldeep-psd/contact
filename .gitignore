@@ -1,0 +1,6 @@
+node_modules
+dist
+renders
+.DS_Store
+.claude
+*.local

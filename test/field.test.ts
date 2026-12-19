@@ -1,0 +1,166 @@
+import { expect, test } from 'vitest';
+import { Field, type FieldOptions } from '../src/grass/field';
+import { Trails } from '../src/grass/trails';
+import { aim, pick } from '../src/grass/view';
+import { Wind } from '../src/grass/wind';
+import { SCALES } from '../src/panel';
+import { Player } from '../src/player';
+import type { SynthEvent } from '../src/synth/engine';
+
+const BASE: FieldOptions = { key: 'D', scale: 'minor pentatonic', octave: 2, across: 12, rows: 6, climb: 2, snap: 0.5, temperament: 'equal' };
+const field = new Field(BASE);
+type On = Extract<SynthEvent, { type: 'on' }>;
+const ons = (es: SynthEvent[]) => es.filter((e): e is On => e.type === 'on');
+
+test('every scale on offer exists, in every key', () => {
+  for (const scale of SCALES) for (const key of ['C', 'C#', 'Eb', 'F#', 'Ab', 'B']) expect(new Field({ ...BASE, scale, key }).tufts).toHaveLength(72);
+});
+
+test('pitch climbs both across and away', () => {
+  expect(field.at(0, 0)!.pitch).toBe(38);
+  for (let r = 0; r < 5; r++)
+    for (let c = 0; c < 11; c++) {
+      expect(field.at(c + 1, r)!.pitch).toBeGreaterThan(field.at(c, r)!.pitch);
+      expect(field.at(c, r + 1)!.pitch).toBe(field.at(c + 2, r)?.pitch ?? field.at(c, r + 1)!.pitch);
+    }
+});
+
+test.each([0, 0.5, 1])('at snap %s tufts are in tune and pitch slides smoothly unless fully snapped', (snap) => {
+  const f = new Field({ ...BASE, snap });
+  for (const t of f.tufts) expect(Math.abs(f.pitchAt(t.x, t.y) - t.pitch)).toBeLessThan(0.02);
+  // Walk in four directions; a step of 1/400 of the field should be a small step in pitch.
+  let worst = 0;
+  for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]])
+    for (let s = 0.05; s < 1; s += 0.15)
+      for (let i = 0; i < 400; i++) {
+        const at = (k: number) => [dx ? k / 400 : s, dy > 0 ? (dx ? (k / 400 + s) % 1 : k / 400) : dy < 0 ? 1 - k / 400 : s] as const;
+        const [a, b] = [at(i), at(i + 1)];
+        if (Math.abs(a[1] - b[1]) > 0.5) continue;
+        worst = Math.max(worst, Math.abs(f.pitchAt(...a) - f.pitchAt(...b)));
+      }
+  if (snap < 1) expect(worst).toBeLessThan(0.75);
+  else expect(worst).toBeGreaterThan(2);
+});
+
+test('aiming at a place on screen finds that place on the field', () => {
+  for (let y = 0.02; y < 1; y += 0.07) expect(pick(0.4, aim(y)).y).toBeCloseTo(y, 2);
+});
+
+function hand(slide: 'glide' | 'strum' = 'glide') {
+  const sent: SynthEvent[] = [];
+  const p = new Player(field, { send: (e) => sent.push(e), onNote() {} });
+  p.slide = slide;
+  return { p, sent };
+}
+
+test('a strum in any direction plays each tuft it passes, in tune', () => {
+  for (const line of [field.tufts.filter((t) => t.row === 2), field.tufts.filter((t) => t.col === 4), [0, 1, 2, 3, 4].map((i) => field.at(i + 3, i)!)]) {
+    const { p, sent } = hand();
+    const [a, b] = [line[0], line[line.length - 1]];
+    p.brush({ x: a.x - 0.03, y: a.y - 0.01 }, 0);
+    for (let i = 0; i <= 30; i++) p.brush({ x: a.x - 0.02 + ((b.x - a.x + 0.02) * i) / 30, y: a.y + ((b.y - a.y) * i) / 30 }, 0.01 + i * 0.012);
+    const heard = ons(sent).map((e) => e.pitch);
+    for (const t of line.slice(1)) expect(heard).toContain(t.pitch);
+  }
+});
+
+test('a note let go while moving throws a gust that plays on and then stops', () => {
+  const { p, sent } = hand();
+  p.press('a', { x: 0.1, y: 0.5 }, 0, 0);
+  for (let i = 1; i <= 10; i++) p.drag('a', { x: 0.1 + i * 0.02, y: 0.5 }, 0, i * 0.016);
+  const before = ons(sent).length;
+  p.lift('a', 0.17);
+  for (let i = 0; i < 600; i++) p.step(1 / 60, 0.17 + i / 60);
+  expect(ons(sent).length - before).toBeGreaterThan(2);
+  expect(p.touches(100)).toHaveLength(0);
+  // Standing still first is an ordinary release.
+  const still = hand();
+  still.p.press('a', { x: 0.5, y: 0.5 }, 0, 0);
+  still.p.lift('a', 1);
+  still.p.step(1 / 60, 1);
+  expect(ons(still.sent)).toHaveLength(1);
+});
+
+test.each(['glide', 'strum'] as const)('no note is ever left hanging (%s)', (slide) => {
+  const { p, sent } = hand(slide);
+  let seed = 1;
+  const u = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 5000; i++) {
+    const key = `h${Math.floor(u() * 4)}`;
+    const at = { x: u(), y: u() };
+    const act = u();
+    if (act < 0.2) p.press(key, at, u(), i / 100);
+    else if (act < 0.7) p.drag(key, at, u(), i / 100);
+    else if (act < 0.9) p.lift(key, i / 100);
+    else if (act < 0.95) p.setPedal(u() < 0.5);
+    else p.step(0.016, i / 100);
+  }
+  p.release();
+  const open = new Set<number>();
+  for (const e of sent) {
+    if (e.type === 'on' && e.kind === 'hold') open.add(e.id);
+    if (e.type === 'off') open.delete(e.id);
+  }
+  expect(open.size).toBe(0);
+  expect(p.notes).toHaveLength(0);
+});
+
+test('a trail repeats exactly, in time, and follows when moved', () => {
+  const sent: SynthEvent[] = [];
+  const trails = new Trails(field, (e) => sent.push(e));
+  trails.bpm = 120;
+  const points = Array.from({ length: 41 }, (_, i) => ({ x: 0.1 + i * 0.01, y: 0.2 + 0.004 * i, t: i * 0.05 }));
+  const trail = trails.add(points, 10)!;
+  expect(trail.beats).toBe(4);
+  for (let now = 10; now < 20; now += 0.025) trails.tick(now, now + 0.15);
+  const notes = ons(sent);
+  const per = trail.notes.length;
+  expect(notes.length).toBeGreaterThanOrEqual(per * 4);
+  for (let i = 0; i + per < notes.length; i++) {
+    expect(notes[i + per].pitch).toBe(notes[i].pitch);
+    expect(notes[i + per].at! - notes[i].at!).toBeCloseTo(2, 5);
+  }
+  // Nothing is ever asked for in the past.
+  const first = trail.notes.map((n) => n.tuft.pitch);
+  trails.move(trail, 0, field.at(4, 2)!.y - field.at(4, 1)!.y);
+  expect(trail.notes.map((n) => n.tuft.pitch)).not.toEqual(first);
+  trails.move(trail, 5, 5);
+  for (const q of trail.points) expect(q.x <= 1 && q.y <= 1).toBe(true);
+  trails.remove(trail);
+  sent.length = 0;
+  trails.tick(21, 22);
+  expect(sent).toHaveLength(0);
+});
+
+test('a trail rejoins the beat after a long pause without a burst', () => {
+  const sent: SynthEvent[] = [];
+  const trails = new Trails(field, (e) => sent.push(e));
+  trails.add(Array.from({ length: 20 }, (_, i) => ({ x: 0.1 + i * 0.03, y: 0.4, t: i * 0.1 })), 0);
+  trails.tick(0.1, 0.25);
+  sent.length = 0;
+  trails.tick(500, 500.15);
+  expect(sent.length).toBeLessThan(4);
+  for (const e of ons(sent)) expect(e.at!).toBeGreaterThanOrEqual(500);
+});
+
+test('the wind plays in key at a musical pace, and arpeggiates held notes', () => {
+  const run = (held: { pitch: number; x: number; y: number }[], amount = 0.6) => {
+    const sent: SynthEvent[] = [];
+    const w = new Wind(field, (e) => sent.push(e));
+    w.amount = amount;
+    for (let t = 0; t < 240; t += 0.025) w.tick(t, t + 0.15, held, held.length ? 1 : 0, 0);
+    return ons(sent);
+  };
+  const free = run([]);
+  const key = new Set(field.tufts.map((t) => t.pitch));
+  expect(free.every((e) => key.has(e.pitch))).toBe(true);
+  const rate = free.filter((e) => e.kind === 'pluck').length / 240;
+  expect(rate).toBeGreaterThan(0.5);
+  expect(rate).toBeLessThan(6);
+  // It uses the whole surface, not one line of it.
+  expect(new Set(free.map((e) => Math.floor(e.x * 4) + 4 * Math.floor(e.y * 3))).size).toBeGreaterThan(9);
+  const arp = run([{ pitch: 50, x: 0.4, y: 0.1 }, { pitch: 57, x: 0.6, y: 0.1 }]);
+  expect(arp.length).toBeGreaterThan(50);
+  expect(arp.every((e) => e.pitch % 12 === 50 % 12 || e.pitch % 12 === 57 % 12)).toBe(true);
+  expect(run([], 0)).toHaveLength(0);
+});

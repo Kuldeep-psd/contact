@@ -1,0 +1,244 @@
+import { Cloud, Echo, Ensemble, Master, Noise } from './effects';
+import { Reverb } from './reverb';
+import { CHUNK, Voice, type Bus, type Kind, type Macros } from './voice';
+import { Wavetable } from './wavetable';
+
+export interface Params {
+  tone: number;
+  motion: number;
+  space: number;
+  length: number;
+  /** How strongly gusts move the sound. */
+  wind: number;
+  volume: number;
+  bpm: number;
+  /** Semitones, applied to every voice (MIDI pitch wheel). */
+  bend: number;
+  /** 1 while the sustain pedal is down. */
+  pedal: number;
+  /** Added to the audio clock to get wind time, so the gust on screen and in the sound agree. */
+  windClock: number;
+}
+
+export const DEFAULTS: Params = {
+  tone: 0.42, motion: 0.5, space: 0.5, length: 0.5, wind: 0.6, volume: 0.8, bpm: 72, bend: 0, pedal: 0, windClock: 0,
+};
+
+/** `at` is in seconds on the engine's clock; anything in the past plays now. */
+export type SynthEvent =
+  | { type: 'on'; id: number; kind: Kind; pitch: number; vel: number; timbre: number; x: number; y: number; at?: number }
+  | { type: 'set'; id: number; pitch?: number; timbre?: number; press?: number; x?: number; y?: number }
+  | { type: 'off'; id: number; at?: number }
+  | { type: 'rustle'; x: number; energy: number }
+  | { type: 'params'; values: Partial<Params> }
+  | { type: 'panic' };
+
+/** Extra slots let a stolen voice fade out while its replacement starts at once. */
+const SPARE = 4;
+
+/** State-variable band-pass used for the stem body and the rustle. */
+class Band {
+  private a = 0;
+  private b = 0;
+  constructor(public f: number, private readonly q: number) {}
+  process(x: number) {
+    this.a += this.f * this.b;
+    this.b += this.f * (x - this.a - this.q * this.b);
+    return this.b;
+  }
+}
+
+export class Engine {
+  time = 0;
+  readonly voices: Voice[];
+  private readonly p: Params = { ...DEFAULTS };
+  private readonly s: Params = { ...DEFAULTS };
+  private readonly macros: Macros;
+  private readonly queue: SynthEvent[] = [];
+  private readonly bus: Bus = {
+    padL: new Float64Array(CHUNK), padR: new Float64Array(CHUNK), strL: new Float64Array(CHUNK), strR: new Float64Array(CHUNK),
+    farL: new Float64Array(CHUNK), farR: new Float64Array(CHUNK),
+  };
+  private readonly body: [Band, number][][];
+  private readonly ensemble: Ensemble;
+  private readonly echo: Echo;
+  private readonly cloud: Cloud;
+  private readonly reverb: Reverb;
+  private readonly master: Master;
+  private readonly noise = new Noise(5);
+  private readonly rub: Band[];
+  private rustleE = 0;
+  private rustleX = 0.5;
+  private ticks = 0;
+  private readonly mixL = new Float64Array(CHUNK);
+  private readonly mixR = new Float64Array(CHUNK);
+
+  constructor(readonly sampleRate: number, reverb: BufferSource, private readonly polyphony = 16) {
+    const table = new Wavetable();
+    this.voices = Array.from({ length: polyphony + SPARE }, (_, i) => new Voice(sampleRate, table, i + 1));
+    this.macros = { tone: 0, motion: 0, length: 0, wind: 0, bend: 0 };
+    const f = (hz: number) => 2 * Math.sin((Math.PI * hz) / sampleRate);
+    this.body = [0, 1].map((ch) => [
+      [new Band(f(178 + ch * 5), 0.16), 0.2],
+      [new Band(f(412 - ch * 9), 0.12), 0.16],
+      [new Band(f(1130 + ch * 24), 0.1), 0.09],
+    ]);
+    this.rub = [new Band(f(2600), 0.5), new Band(f(4300), 0.45)];
+    this.ensemble = new Ensemble(sampleRate);
+    this.echo = new Echo(sampleRate);
+    this.cloud = new Cloud(sampleRate);
+    this.reverb = new Reverb(reverb, sampleRate, CHUNK);
+    this.master = new Master(sampleRate);
+  }
+
+  send(e: SynthEvent) {
+    const at = 'at' in e ? e.at : undefined;
+    if (at !== undefined && at > this.time) this.queue.push(e);
+    else this.apply(e);
+  }
+
+  private apply(e: SynthEvent) {
+    switch (e.type) {
+      case 'on':
+        return this.slot().start(e.id, e.kind, e.pitch, e.vel, e.timbre, e.x, e.y, this.time);
+      case 'set': {
+        const v = this.find(e.id);
+        if (!v) return;
+        if (e.pitch !== undefined) v.target = e.pitch;
+        if (e.timbre !== undefined) v.timbre = e.timbre;
+        if (e.press !== undefined) v.press = e.press;
+        if (e.x !== undefined) v.x = e.x;
+        if (e.y !== undefined) v.y = e.y;
+        return;
+      }
+      case 'off': {
+        const v = this.find(e.id);
+        if (!v) return;
+        if (this.p.pedal) v.sustained = true;
+        else v.off();
+        return;
+      }
+      case 'rustle':
+        this.rustleE = Math.min(1, this.rustleE + e.energy);
+        this.rustleX = e.x;
+        return;
+      case 'params':
+        Object.assign(this.p, e.values);
+        if (!this.p.pedal) for (const v of this.voices) if (v.sustained) v.off();
+        return;
+      case 'panic':
+        this.queue.length = 0;
+        for (const v of this.voices) if (v.active) v.dying = true;
+    }
+  }
+
+  private find(id: number) {
+    return this.voices.find((v) => v.active && v.id === id && !v.dying && !v.sustained);
+  }
+
+  private slot() {
+    let free: Voice | undefined;
+    let playing = 0;
+    let victim: Voice | undefined;
+    // Prefer taking voices already let go, then the quietest.
+    const cost = (v: Voice) => (v.released ? 0 : v.sustained ? 10 : 20) + v.level + (this.time - v.born < 0.05 ? 5 : 0);
+    for (const v of this.voices) {
+      if (!v.active) free ??= v;
+      else if (!v.dying) {
+        playing++;
+        if (!victim || cost(v) < cost(victim)) victim = v;
+      }
+    }
+    if (playing >= this.polyphony && victim) victim.dying = true;
+    return free ?? victim ?? this.voices[0];
+  }
+
+  process(outL: Float32Array, outR: Float32Array) {
+    for (let at = 0; at < outL.length; at += CHUNK) this.chunk(outL, outR, at, Math.min(CHUNK, outL.length - at));
+  }
+
+  private chunk(outL: Float32Array, outR: Float32Array, at: number, n: number) {
+    const { s, p, bus, sampleRate: sr } = this;
+    for (let i = 0; i < this.queue.length; ) {
+      const e = this.queue[i];
+      if ('at' in e && e.at !== undefined && e.at > this.time) i++;
+      else this.apply(this.queue.splice(i, 1)[0]);
+    }
+
+    const k = 1 - Math.exp(-n / (sr * 0.05));
+    s.tone += (p.tone - s.tone) * k;
+    s.motion += (p.motion - s.motion) * k;
+    s.space += (p.space - s.space) * k;
+    s.length += (p.length - s.length) * k;
+    s.wind += (p.wind - s.wind) * k;
+    s.volume += (p.volume - s.volume) * k;
+    s.bend += (p.bend - s.bend) * (1 - Math.exp(-n / (sr * 0.008)));
+    const m = this.macros;
+    m.tone = s.tone; m.motion = s.motion; m.length = s.length; m.wind = s.wind;
+    m.bend = s.bend;
+    if ((this.ticks++ & 63) === 0) {
+      this.reverb.set('t60', 1.5 * 6 ** s.space);
+      this.reverb.set('damp', 0.4 - 0.3 * s.tone);
+      let t = 45 / p.bpm;
+      while (t > 1.9) t /= 2;
+      this.echo.target = t * sr;
+    }
+
+    bus.padL.fill(0); bus.padR.fill(0); bus.strL.fill(0); bus.strR.fill(0); bus.farL.fill(0); bus.farR.fill(0);
+    for (const v of this.voices) if (v.active) v.render(bus, n, m, this.time + p.windClock);
+
+    const space = s.space;
+    const decay = Math.exp(-1 / (sr * 0.07));
+    const [bl, br] = this.body;
+    for (let i = 0; i < n; i++) {
+      let sl = bus.strL[i];
+      let sr_ = bus.strR[i];
+      const x = sl;
+      const y = sr_;
+      for (let b = 0; b < 3; b++) {
+        sl += bl[b][0].process(x) * bl[b][1];
+        sr_ += br[b][0].process(y) * br[b][1];
+      }
+
+      // Dry stalks brushing past each other: sparse ticks over a whisper.
+      this.rustleE *= decay;
+      const e = this.rustleE;
+      const tick = this.noise.next() > 1 - e * 0.03 ? this.noise.next() * 1.6 : 0;
+      const rub = this.rub[0].process(tick + this.noise.next() * e * 0.12) + this.rub[1].process(tick * 0.7);
+      const rl = rub * e * 0.05 * (1 - this.rustleX);
+      const rr = rub * e * 0.05 * this.rustleX;
+
+      this.ensemble.process(bus.padL[i], bus.padR[i], 0.55 + 0.35 * s.motion);
+      // The speck of noise keeps fading tails out of denormal numbers, which are very slow to compute.
+      const floor = this.noise.next() * 1e-9;
+      const dryL = this.ensemble.l + sl + rl + floor;
+      const dryR = this.ensemble.r + sr_ + rr - floor;
+
+      this.cloud.process(dryL, dryR, 5 + 13 * s.motion);
+      const cg = 0.5 * s.motion;
+      const cl = this.cloud.l * cg;
+      const cr = this.cloud.r * cg;
+
+      const es = 0.1 + 0.4 * space;
+      // Sends are taken per voice, so near grass stays close while far grass sits in the room.
+      const farL = bus.farL[i] + rl;
+      const farR = bus.farR[i] + rr;
+      this.echo.process((farL + cl * 0.4) * es, (farR + cr * 0.4) * es, 0.3 + 0.28 * space);
+      const vs = 0.16 + 0.5 * space;
+      this.reverb.inL[i] = farL * vs + cl * 0.8 + this.echo.l * 0.45;
+      this.reverb.inR[i] = farR * vs + cr * 0.8 + this.echo.r * 0.45;
+      this.mixL[i] = dryL + cl * 0.35 + this.echo.l * 0.8;
+      this.mixR[i] = dryR + cr * 0.35 + this.echo.r * 0.8;
+    }
+
+    this.reverb.process(n);
+    const wet = 0.55 + 0.35 * space;
+    const g = s.volume * s.volume * 2.6;
+    for (let i = 0; i < n; i++) {
+      this.master.process((this.mixL[i] + this.reverb.outL[i] * wet) * g, (this.mixR[i] + this.reverb.outR[i] * wet) * g);
+      outL[at + i] = this.master.l;
+      outR[at + i] = this.master.r;
+    }
+    this.time += n / sr;
+  }
+}
