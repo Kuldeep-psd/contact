@@ -215,3 +215,77 @@ test('changing tempo mid-loop never bunches notes up, and wind and trails stay o
   const close = loop.slice(1).filter((t, i) => t - loop[i] < gap * 0.5).length;
   expect(close).toBeLessThanOrEqual(3);
 });
+
+test('vibrato on a note pressed off centre stays in tune', () => {
+  const t = field.at(5, 2)!;
+  const { p } = hand();
+  const at = { x: t.x + 0.25 / 12, y: t.y };
+  p.press('a', at, 0, 0);
+  let sum = 0;
+  for (let i = 1; i <= 240; i++) {
+    p.drag('a', { x: at.x + (0.08 / 12) * Math.sin(i / 3), y: at.y }, 0, i * 0.016);
+    sum += p.notes[0].pitch - t.pitch;
+  }
+  expect(Math.abs(sum / 240) * 100).toBeLessThan(12);
+  p.drag('a', at, 0, 4);
+  expect(p.notes[0].pitch).toBeCloseTo(t.pitch, 6);
+});
+
+test('a glide that stops before letting go throws nothing', () => {
+  const { p, sent } = hand();
+  p.press('a', { x: 0.2, y: 0.4 }, 0, 0);
+  let now = 0;
+  for (let i = 1; i <= 24; i++) p.drag('a', { x: 0.2 + 0.0104 * i, y: 0.4 }, 0, (now = i / 60));
+  p.lift('a', now + 0.06);
+  sent.length = 0;
+  for (let i = 0; i < 120; i++) p.step(1 / 60, now + i / 60);
+  expect(sent.filter((e) => e.type === 'on')).toHaveLength(0);
+});
+
+test('slow hovering plays one note a clump, in tune', () => {
+  const { p, sent } = hand();
+  for (let i = 0; i <= 300; i++) p.brush({ x: 0.1 + (i / 60) * (1.5 / 12), y: field.at(0, 2)!.y }, i / 60);
+  const ons = sent.filter((e): e is On => e.type === 'on');
+  expect(ons.length).toBeGreaterThan(4);
+  expect(ons.length).toBeLessThan(10);
+  for (const e of ons) expect(field.tufts.some((t) => Math.abs(t.pitch - e.pitch) < 1e-6)).toBe(true);
+});
+
+test('letting go for the page leaves MIDI notes and its pedal alone', () => {
+  const { p } = hand();
+  p.setPedal(true);
+  p.down('midi-1', 60, 0.6, { x: 0.5, y: 0.5 }, 0);
+  p.down('hand-1', 64, 0.6, { x: 0.5, y: 0.5 }, 0);
+  p.release((k) => k.startsWith('hand-'));
+  expect(p.pedal).toBe(true);
+  expect(p.notes).toHaveLength(2); // One held, one ringing on the pedal.
+  p.release();
+  expect(p.notes).toHaveLength(0);
+});
+
+test('turning the wind off never strands a chord, whenever it happens', () => {
+  for (let stop = 0.05; stop < 14; stop += 0.093) {
+    const live = new Map<number, number>();
+    const queue: { at: number; e: SynthEvent }[] = [];
+    let now = 0;
+    const wind = new Wind(field, new Tempo(), (e) => queue.push({ at: ('at' in e && e.at) || now, e }));
+    for (; now < stop; now += 0.025) wind.tick(now, now + 0.15, [], 0, 0);
+    wind.stop();
+    queue.sort((a, b) => a.at - b.at);
+    for (const { at, e } of queue) {
+      if (e.type === 'on' && e.kind === 'swell') live.set(e.id, at);
+      if (e.type === 'off') live.delete(e.id);
+    }
+    expect(live.size).toBe(0);
+  }
+});
+
+test('a fast line keeps its notes apart and never doubles one up', () => {
+  const trails = new Trails(field, new Tempo(), () => {});
+  for (const seconds of [0.5, 0.8, 1.3, 2.4, 4]) {
+    const line = Array.from({ length: 60 }, (_, i) => ({ x: 0.05 + 0.015 * i, y: field.at(0, 2)!.y, t: (i / 59) * seconds }));
+    const { notes } = trails.add(line, 0)!;
+    const even = (60 / 72) * ((notes[notes.length - 1].beat - notes[0].beat) / (notes.length - 1));
+    for (let i = 1; i < notes.length; i++) expect((60 / 72) * (notes[i].beat - notes[i - 1].beat)).toBeGreaterThan(even * 0.4);
+  }
+});

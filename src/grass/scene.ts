@@ -28,6 +28,8 @@ export class Scene {
     uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uWind: { value: 0 }, uCalm: { value: 1 },
     uState: { value: null as THREE.DataTexture | null }, uRatio: { value: 1 },
   };
+  private readonly bladeLook = this.material(BLADE_VERT, BLADE_FRAG);
+  private readonly headLook = this.material(HEAD_VERT, HEAD_FRAG);
   private grass: THREE.Mesh[] = [];
   private readonly seeds: { x: number; y: number; depth: number; vx: number; vy: number; age: number; life: number; size: number }[] = [];
   private readonly seedAt = new THREE.BufferAttribute(new Float32Array(SEEDS * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -50,7 +52,7 @@ export class Scene {
   }
 
   private material(vertexShader: string, fragmentShader: string) {
-    return new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: this.uniforms, glslVersion: THREE.GLSL3, transparent: true, depthTest: false, depthWrite: false });
+    return new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: this.uniforms, glslVersion: THREE.GLSL3, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
   }
 
   private add(o: THREE.Object3D, order: number) {
@@ -66,7 +68,6 @@ export class Scene {
     const bell = () => (u() + u() + u() - 1.5) * 0.8;
     for (const m of this.grass) {
       m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
       this.scene.remove(m);
     }
     this.grass = [];
@@ -120,18 +121,15 @@ export class Scene {
     const g = instanced(heart.length);
     g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setIndex(index);
     g.setAttribute('aRoot', attr(root, 4)).setAttribute('aLook', attr(look, 4)).setAttribute('aHeart', attr(heart, 1));
-    const blades = new THREE.Mesh(g, this.material(BLADE_VERT, BLADE_FRAG));
+    const blades = new THREE.Mesh(g, this.bladeLook);
 
     const q = instanced(heads.length);
     q.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3)).setIndex([0, 1, 2, 1, 3, 2]);
     q.setAttribute('aRoot', attr(heads.flatMap((h) => h.root), 4)).setAttribute('aLook', attr(heads.flatMap((h) => h.look), 4)).setAttribute('aSeed', attr(heads.flatMap((h) => h.seed), 4));
-    const seedHeads = new THREE.Mesh(q, this.material(HEAD_VERT, HEAD_FRAG));
+    const seedHeads = new THREE.Mesh(q, this.headLook);
 
     this.grass = [blades, seedHeads];
-    this.grass.forEach((m, i) => {
-      (m.material as THREE.ShaderMaterial).side = THREE.DoubleSide;
-      this.add(m, i + 1);
-    });
+    this.grass.forEach((m, i) => this.add(m, i + 1));
   }
 
   resize(width: number, height: number) {

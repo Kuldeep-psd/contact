@@ -13,6 +13,7 @@ export class Reverb {
   private readonly x: {
     memory: WebAssembly.Memory;
     init(dsp: number, sr: number): void;
+    instanceClear(dsp: number): void;
     compute(dsp: number, n: number, ins: number, outs: number): void;
     setParamValue(dsp: number, index: number, v: number): void;
   };
@@ -36,6 +37,10 @@ export class Reverb {
 
   set(name: keyof typeof meta.params, value: number) {
     this.x.setParamValue(0, meta.params[name], value);
+  }
+
+  clear() {
+    this.x.instanceClear(0);
   }
 
   process(n: number) {

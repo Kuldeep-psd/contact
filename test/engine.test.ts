@@ -1,14 +1,16 @@
 import { expect, test } from 'vitest';
 import { Master, Noise } from '../src/synth/effects';
+import type { SynthEvent } from '../src/synth/engine';
 import { CHUNK, Voice } from '../src/synth/voice';
 import { SIZE, Wavetable } from '../src/synth/wavetable';
 import { db, mag, render, rms, SR } from './helpers';
 
 const DRY = { space: 0, motion: 0, wind: 0 };
+const TABLE = new Wavetable();
 
 /** One voice with no effects, as separate pad and string layers. */
-function solo(kind: 'hold' | 'pluck', pitch: number, seconds: number) {
-  const v = new Voice(SR, new Wavetable(), 1);
+function solo(kind: 'hold' | 'pluck', pitch: number, seconds: number, seed = 1) {
+  const v = new Voice(SR, TABLE, seed);
   v.start(1, kind, pitch, 0.6, 0.4, 0.5, 0.2, 0);
   const layers = { padL: new Float32Array(SR * seconds), strL: new Float32Array(SR * seconds) };
   const bus = { padL: new Float64Array(CHUNK), padR: new Float64Array(CHUNK), strL: new Float64Array(CHUNK), strR: new Float64Array(CHUNK), farL: new Float64Array(CHUNK), farR: new Float64Array(CHUNK) };
@@ -111,4 +113,42 @@ test('the pedal holds notes until it lifts', () => {
   expect(e.voices.some((v) => v.active && !v.released)).toBe(true);
   e.send({ type: 'params', values: { pedal: 0 } });
   expect(e.voices.some((v) => v.active && !v.released)).toBe(false);
+});
+
+test('a whole chord stolen at once never clicks', () => {
+  const old = Array.from({ length: 16 }, (_, i): [number, SynthEvent] => [0.1, { type: 'on', id: i + 1, kind: 'hold', pitch: 40 + i * 2, vel: 0.6, timbre: 0.2, x: 0.5, y: 0.2 }]);
+  const fresh = Array.from({ length: 10 }, (_, i): [number, SynthEvent] => [2, { type: 'on', id: 100 + i, kind: 'swell', pitch: 45 + i * 3, vel: 0.2, timbre: 0.2, x: 0.5, y: 0.2 }]);
+  const { L } = render(2.5, [...old, ...fresh], DRY);
+  // A click is a jump that the second difference shows and music does not.
+  const jolt = (from: number, to: number) => {
+    let most = 0;
+    for (let i = Math.round(from * SR); i < to * SR; i++) most = Math.max(most, Math.abs(L[i] - 2 * L[i - 1] + L[i - 2]));
+    return most;
+  };
+  expect(jolt(1.995, 2.02)).toBeLessThan(2 * jolt(1.5, 1.95));
+});
+
+test('a panic is silent within a tenth of a second, echo and reverb included, and playing still works after', () => {
+  const on = (id: number): SynthEvent => ({ type: 'on', id, kind: 'hold', pitch: 60, vel: 0.9, timbre: 0.5, x: 0.5, y: 0.5 });
+  const { L } = render(3, [[0.1, on(1)], [1.5, { type: 'panic' }], [2.2, on(2)]], { space: 1 });
+  expect(db(rms(L, 1.6 * SR, 2.1 * SR))).toBeLessThan(-100);
+  expect(db(rms(L, 2.5 * SR, 3 * SR))).toBeGreaterThan(-45);
+});
+
+test('the pedal does not catch the wind', () => {
+  const { e } = render(12, [[0.1, { type: 'on', id: 1, kind: 'swell', pitch: 50, vel: 0.4, timbre: 0.2, x: 0.5, y: 0.5 }], [1, { type: 'off', id: 1 }]], { pedal: 1, length: 0 });
+  expect(e.voices.some((v) => v.active && !v.released)).toBe(false);
+});
+
+// Measured before the chorus, whose slow sweep changes the level on purpose.
+test('equal plucks are equally loud, start softly and have no edge', () => {
+  for (const pitch of [50, 62, 74, 86]) {
+    const levels = Array.from({ length: 16 }, (_, seed) => {
+      const { padL, strL } = solo('pluck', pitch, 0.5, seed + 1);
+      const x = padL.map((v, i) => v + strL[i]);
+      expect(db(rms(x, 0, 96) / rms(x, 960, 2400))).toBeLessThan(-8);
+      return db(rms(x));
+    });
+    expect(Math.max(...levels) - Math.min(...levels), `loudness range at ${pitch}`).toBeLessThan(2);
+  }
 });

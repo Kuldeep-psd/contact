@@ -17,14 +17,13 @@ npm run dev
 
 | Do this | and |
 | --- | --- |
-| Press | holds a note, which keeps evolving |
-| Drag while pressing | glides in any direction |
-| Let go while moving | throws a gust that plays the clumps it crosses |
+| Press and move | draws a trail, a line that keeps playing in time. Drag it to shift its notes |
+| Press and stay put | holds a note, which keeps evolving. Then move to bend it |
 | Move the mouse without pressing | strums |
-| Trail, or Shift and drag | draws a line that keeps playing in time. Drag it to shift its notes |
+| Turn Trail off, or hold Shift | every drag glides from note to note, and letting go while moving fast throws a gust that plays the clumps it crosses |
 | Hold notes with Wind on | the wind arpeggiates them |
 | `Z` `A` `Q` `1` rows | play the field's first four rows; arrows move them |
-| `Space`, `Esc` | sustain, stop everything |
+| `Space`, `Esc` | sustain, stop everything (trails and wind too) |
 
 MIDI keyboards connect from **Tune** (velocity, aftertouch, pitch wheel ±2, sustain pedal, mod wheel and CC 74 for brightness). **Record** saves a 24-bit WAV.
 

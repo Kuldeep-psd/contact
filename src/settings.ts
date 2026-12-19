@@ -21,6 +21,7 @@ export interface Settings {
   volume: number;
   wind: number;
   windOn: boolean;
+  trailOn: boolean;
   names: 'key' | 'all' | 'none';
   bpm: number;
 }
@@ -31,7 +32,7 @@ const narrow = innerWidth < 700;
 export const DEFAULT_SETTINGS: Settings = {
   key: 'D', scale: 'minor pentatonic', octave: 2, across: narrow ? 5 : 12, rows: narrow ? 8 : 6, climb: '2', blades: narrow ? 4000 : 9000, snap: 0.5,
   temperament: 'equal', a4: 440, slide: 'glide',
-  tone: 0.42, motion: 0.5, space: 0.5, length: 0.5, volume: 0.8, wind: 0.6, windOn: true, names: 'key', bpm: 72,
+  tone: 0.42, motion: 0.5, space: 0.5, length: 0.5, volume: 0.8, wind: 0.6, windOn: true, trailOn: true, names: 'key', bpm: 72,
 };
 
 /** Phones get fewer voices so the sound never breaks up. */

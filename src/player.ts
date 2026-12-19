@@ -16,8 +16,9 @@ interface Held extends Place {
   stir: number;
   tuft: Tuft;
   moved: number;
-  /** Semitones added so that a press lands in tune; worn away by dragging. */
+  /** Semitones added so that a press lands in tune. Fades with distance from there, so vibrato stays centred. */
   nudge: number;
+  from: Place;
   /** Sounding only because the pedal is down. */
   let: boolean;
 }
@@ -48,9 +49,9 @@ export interface PlayerHost {
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 /** Above this speed (tufts per second) a brush is a strum, and only the in-tune heart of each tuft sounds. */
-const STRUM_SPEED = 2.6;
+const STRUM_SPEED = 0.8;
 /** A hand must leave faster than this (tufts per second) to throw a gust. */
-const THROW_SPEED = 6;
+const THROW_SPEED = 8;
 
 /** Turns hands, keys and MIDI into notes. Knows nothing about the page, so it can be tested on its own. */
 export class Player {
@@ -92,7 +93,7 @@ export class Player {
     this.up(key);
     const id = this.next++;
     const { x, y } = p;
-    this.held.set(key, { id, pitch, x, y, vx: 0, vy: 0, stir: 0, tuft: this.field.tuftAt(x, y), moved: now, nudge: 0, let: false });
+    this.held.set(key, { id, pitch, x, y, vx: 0, vy: 0, stir: 0, tuft: this.field.tuftAt(x, y), moved: now, nudge: 0, from: p, let: false });
     this.host.send({ type: 'on', id, kind: 'hold', pitch, vel: clamp(vel, 0.05, 1), timbre, x, y });
     this.host.onNote(p, vel);
     this.pitch = pitch;
@@ -101,7 +102,7 @@ export class Player {
 
   up(key: string) {
     const h = this.held.get(key);
-    if (!h) return;
+    if (!h || h.let) return;
     this.held.delete(key);
     this.host.send({ type: 'off', id: h.id });
     if (this.pedal) this.held.set(`let-${h.id}`, { ...h, let: true });
@@ -121,10 +122,10 @@ export class Player {
     if (h) this.host.send({ type: 'set', id: h.id, ...change });
   }
 
-  /** Lets every note go, with its tail. */
-  release() {
-    this.setPedal(false);
-    for (const k of [...this.held.keys()]) this.up(k);
+  /** Lets notes go, with their tails: all of them, or those whose key passes. */
+  release(which: (key: string) => boolean = () => true) {
+    if (which('pedal')) this.setPedal(false);
+    for (const k of [...this.held.keys()]) if (which(k)) this.up(k);
     this.hover = null;
   }
 
@@ -141,7 +142,7 @@ export class Player {
     // Land in tune, however roughly you aim, and bend from there. With snap at 0, land exactly where you press.
     const raw = this.field.pitchAt(p.x, p.y);
     const nudge = (this.field.tuftAt(p.x, p.y).pitch - raw) * Math.min(1, this.field.o.snap * 2);
-    this.down(key, raw + nudge, force ? 0.25 + 0.75 * force : 0.58 + swing, p, now);
+    this.down(key, raw + nudge, force ? 0.1 + 0.9 * force : 0.6 + swing, p, now);
     this.held.get(key)!.nudge = nudge;
   }
 
@@ -149,8 +150,9 @@ export class Player {
     const h = this.held.get(key);
     if (!h) return;
     const dt = Math.max(0.004, now - h.moved);
-    const vx = h.vx + ((p.x - h.x) / dt - h.vx) * 0.4;
-    const vy = h.vy + ((p.y - h.y) / dt - h.vy) * 0.4;
+    const k = 1 - Math.exp(-dt / 0.012);
+    const vx = h.vx + ((p.x - h.x) / dt - h.vx) * k;
+    const vy = h.vy + ((p.y - h.y) / dt - h.vy) * k;
     if (this.slide === 'strum') {
       const hits = crossed(this.field, h, p, h.tuft);
       if (hits.length) {
@@ -166,10 +168,9 @@ export class Player {
     }
     // Working the grass back and forth digs in, as pressing harder would.
     h.stir += (Math.min(1, this.speed({ vx, vy }) / 7) - h.stir) * 0.12;
-    h.nudge *= Math.exp(-this.field.distance(h, p) / 0.35);
     const tuft = this.field.tuftAt(p.x, p.y);
     if (tuft !== h.tuft) this.host.onNote(tuft, 0.5);
-    Object.assign(h, { ...p, vx, vy, tuft, moved: now, pitch: this.field.pitchAt(p.x, p.y) + h.nudge });
+    Object.assign(h, { ...p, vx, vy, tuft, moved: now, pitch: this.field.pitchAt(p.x, p.y) + h.nudge * Math.exp(-this.field.distance(h.from, p) / 0.35) });
     this.pitch = h.pitch;
     this.lastPlayed = now;
     this.host.send({ type: 'set', id: h.id, pitch: h.pitch, press: Math.max(force, h.stir), x: p.x, y: p.y });
@@ -179,7 +180,7 @@ export class Player {
   lift(key: string, now: number) {
     const h = this.held.get(key);
     if (!h) return;
-    const speed = now - h.moved < 0.07 ? this.speed(h) : 0;
+    const speed = now - h.moved < 0.035 ? this.speed(h) : 0;
     this.up(key);
     if (speed < THROW_SPEED || this.thrown.length >= 4) return;
     const top = Math.min(1, 26 / speed);
@@ -250,7 +251,7 @@ export class Player {
     });
   }
 
-  private pluck(p: Place, pitch: number, vel: number, delay: number, now: number) {
+  pluck(p: Place, pitch: number, vel: number, delay: number, now: number) {
     this.lastPlayed = now;
     this.pitch = pitch;
     this.host.send({ type: 'on', id: this.next++, kind: 'pluck', pitch, vel, timbre: 0.28 + 0.4 * vel, x: p.x, y: p.y, at: delay > 0.002 ? now + delay : undefined });

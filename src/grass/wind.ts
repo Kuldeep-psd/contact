@@ -41,6 +41,7 @@ export class Wind {
   private swells: number[] = [];
   private presence = 0;
   private last = 0;
+  private until = 0;
 
   constructor(public field: Field, private readonly tempo: Tempo, private readonly send: (e: SynthEvent) => void) {
     this.loops = LOOPS.map((l) => Array.from({ length: l.length }, (_, i) => this.slot(i)));
@@ -71,6 +72,9 @@ export class Wind {
   tick(now: number, until: number, held: HeldNote[], active: number, clock: number) {
     this.presence += (active - this.presence) * (1 - Math.exp(-Math.max(0, now - this.last) / (active > this.presence ? 0.3 : 6)));
     this.last = now;
+    this.until = until;
+    // The player's notes are the harmony now; a chord under them would drown them.
+    if (held.length && this.swells.length) this.hush();
     const when = (step: number) => this.tempo.timeAt(Math.floor(step / 2) / 2 + (step % 2 ? SWING / 2 : 0));
     // Starting, or after a pause: join in at the next step.
     if (this.step < 0 || when(this.step) < now - 0.03) this.step = Math.max(0, Math.ceil(this.tempo.beatAt(now + 0.02) * 4));
@@ -78,9 +82,14 @@ export class Wind {
   }
 
   stop() {
-    for (const id of this.swells) this.send({ type: 'off', id });
-    this.swells = [];
+    this.hush();
     this.step = -1;
+  }
+
+  /** Lets the chord go, after anything already sent ahead, so a note still waiting to start is ended too. */
+  private hush() {
+    for (const id of this.swells) this.send({ type: 'off', id, at: this.until });
+    this.swells = [];
   }
 
   private play(at: number, held: HeldNote[], clock: number) {
@@ -114,7 +123,9 @@ export class Wind {
         note = chord[Math.floor(slot.pick * chord.length)];
       }
       // The same gust that bends the blades decides what sounds.
-      const g = note ? gust(note.x, note.y, at + clock) * (0.35 + this.amount) * (held.length ? 1.5 : free) : 0;
+      const air = note ? gust(note.x, note.y, at + clock) : 0;
+      // Over held notes it keeps a steady pulse through the lulls, as an arpeggiator should.
+      const g = held.length ? Math.max(0.2, air) * (0.35 + this.amount) * 1.5 : air * (0.35 + this.amount) * free;
       if (note && this.amount > 0.02 && g > slot.needs)
         this.send({
           type: 'on', id: this.id++, kind: 'pluck', pitch: note.pitch, vel: Math.min(0.75, 0.14 + 0.5 * g) * (0.85 + 0.3 * this.u()) * free,

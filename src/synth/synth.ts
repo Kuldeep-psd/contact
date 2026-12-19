@@ -30,7 +30,8 @@ export class Synth {
     // Lets iPhones play with the mute switch on, as music apps do.
     const session = (navigator as { audioSession?: { type: string } }).audioSession;
     if (session) session.type = 'playback';
-    this.ctx = new AudioContext({ latencyHint: 'interactive' });
+    // One rate everywhere, so it sounds the same on every machine.
+    this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
     this.ctx.onstatechange = () => this.onState(this.running);
     this.ready = this.load(polyphony);
     document.addEventListener('visibilitychange', () => {

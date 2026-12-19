@@ -13,9 +13,9 @@ export interface Trail {
   id: number;
   points: Point[];
   beats: number;
-  /** The beat the current pass began on, and the next note in it. */
+  /** The beat the first pass began on, and the beat scheduled up to. */
   start: number;
-  next: number;
+  done: number;
   /** Which stretch of the line the playhead is on. */
   seg: number;
   notes: { tuft: Tuft; beat: number; vel: number }[];
@@ -59,11 +59,11 @@ export class Trails {
     if (points.length < 2) return null;
     const seconds = points[points.length - 1].t;
     const beats = Math.min(32, Math.max(2, Math.round((seconds * this.tempo.bpm) / 60)));
-    const trail: Trail = { id: this.name++, points, beats, start: 0, next: 0, seg: 1, notes: [] };
+    const trail: Trail = { id: this.name++, points, beats, start: 0, done: 0, seg: 1, notes: [] };
     this.score(trail);
     if (trail.notes.length < 2) return null;
     // Passes line up on one shared beat, however late the line was finished.
-    trail.start = Math.ceil(this.tempo.beatAt(now + 0.06));
+    trail.start = trail.done = Math.ceil(this.tempo.beatAt(now + 0.06));
     if (this.list.length === MOST) this.list.shift();
     this.list.push(trail);
     this.onChange();
@@ -73,20 +73,20 @@ export class Trails {
   private score(t: Trail) {
     const { points } = t;
     const seconds = Math.max(0.05, points[points.length - 1].t);
-    t.notes = [];
+    const hits: { tuft: Tuft; raw: number; vel: number }[] = [];
     let last: Tuft | null = null;
     for (let i = 1; i < points.length; i++) {
       const [a, b] = [points[i - 1], points[i]];
       const speed = this.field.distance(a, b) / Math.max(0.005, b.t - a.t);
       for (const { tuft, along } of crossed(this.field, a, b, last)) {
-        // Timing is yours, pulled halfway to the nearest sixteenth.
-        const raw = ((a.t + (b.t - a.t) * along) / seconds) * t.beats;
-        const beat = raw + (Math.round(raw * 4) / 4 - raw) * 0.5;
-        t.notes.push({ tuft, beat: Math.min(t.beats - 0.02, Math.max(0, beat)), vel: 0.26 + 0.3 * Math.min(1, speed / 14) });
+        hits.push({ tuft, raw: ((a.t + (b.t - a.t) * along) / seconds) * t.beats, vel: 0.26 + 0.3 * Math.min(1, speed / 14) });
         last = tuft;
       }
     }
-    t.next = Math.min(t.next, t.notes.length);
+    // The coarsest grid that gives every note a slot of its own, so a fast line never stutters.
+    const grid = [4, 8].find((g) => new Set(hits.map((h) => Math.round(h.raw * g))).size === hits.length) ?? 16;
+    // Mostly the grid's timing, with a little of yours left in so it breathes.
+    t.notes = hits.map(({ tuft, raw, vel }) => ({ tuft, vel, beat: Math.min(t.beats - 0.02, Math.max(0, raw + (Math.round(raw * grid) / grid - raw) * 0.85)) }));
   }
 
   /** The trail passing close to a place. */
@@ -124,8 +124,8 @@ export class Trails {
   heads(now: number) {
     const beat = this.tempo.beatAt(now);
     return this.list.flatMap((t) => {
-      const into = beat - t.start;
-      if (into < 0 || into > t.beats) return [];
+      if (beat < t.start) return [];
+      const into = (beat - t.start) % t.beats;
       const { points } = t;
       const at = (into / t.beats) * points[points.length - 1].t;
       if (t.seg >= points.length || points[t.seg - 1].t > at) t.seg = 1;
@@ -139,30 +139,18 @@ export class Trails {
 
   tick(now: number, until: number) {
     const { tempo } = this;
-    const beat = tempo.beatAt(now);
     const end = tempo.beatAt(until);
     for (const t of this.list) {
-      if (!t.notes.length) continue;
-      // After a long pause, go straight to the pass that should be playing.
-      if (beat > t.start + 2 * t.beats) {
-        t.start += Math.floor((beat - t.start) / t.beats) * t.beats;
-        t.next = 0;
-      }
-      for (;;) {
-        if (t.next >= t.notes.length) {
-          if (t.start + t.beats > end) break;
-          t.start += t.beats;
-          t.next = 0;
+      // Anything that should already have sounded is dropped: late notes in a bunch are worse than a gap.
+      const from = Math.max(t.done, tempo.beatAt(now));
+      for (let pass = t.start + Math.floor((from - t.start) / t.beats) * t.beats; pass < end; pass += t.beats)
+        for (const n of t.notes) {
+          const beat = pass + n.beat;
+          if (beat < from || beat >= end) continue;
+          const { x, y, pitch } = n.tuft;
+          this.send({ type: 'on', id: this.id++, kind: 'pluck', pitch, vel: n.vel, timbre: 0.36, x, y, at: tempo.timeAt(beat) });
         }
-        const n = t.notes[t.next];
-        if (t.start + n.beat > end) break;
-        t.next++;
-        const at = tempo.timeAt(t.start + n.beat);
-        // A note that missed its moment is dropped; late notes in a bunch sound worse than a gap.
-        if (at < now - 0.03) continue;
-        const { x, y, pitch } = n.tuft;
-        this.send({ type: 'on', id: this.id++, kind: 'pluck', pitch, vel: n.vel, timbre: 0.36, x, y, at });
-      }
+      t.done = Math.max(t.done, end);
     }
   }
 }

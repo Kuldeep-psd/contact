@@ -99,6 +99,11 @@ export class Echo {
     this.dr = new Delay(sr * 2.1);
     this.time = this.target = sr * 0.6;
   }
+  clear() {
+    this.dl.buf.fill(0);
+    this.dr.buf.fill(0);
+    this.lpL = this.lpR = this.hpL = this.hpR = 0;
+  }
   process(inL: number, inR: number, feedback: number) {
     this.time += (this.target - this.time) * 0.00008;
     this.p += 0.6 / this.sr;
@@ -138,6 +143,11 @@ export class Cloud {
   constructor(private readonly sr: number) {
     this.bufL = new Delay(sr * 5);
     this.bufR = new Delay(sr * 5);
+  }
+  clear() {
+    this.bufL.buf.fill(0);
+    this.bufR.buf.fill(0);
+    this.ph.fill(1);
   }
   private spawn() {
     const g = this.ph.indexOf(1);

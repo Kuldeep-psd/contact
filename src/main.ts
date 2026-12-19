@@ -36,7 +36,10 @@ const clock = () => performance.now() / 1000;
 /** Page time minus audio time. The wind runs on page time, which never pauses or steps. */
 let windClock = 0;
 
+/** When a gesture last asked for sound. Until it starts, only the press that is starting it may play. */
+let woken = -10;
 const send = (e: SynthEvent) => {
+  if (!synth.running && (e.type === 'rustle' || (e.type === 'on' && (e.kind === 'pluck' || clock() - woken > 1)))) return;
   // Player times are on the page clock; the engine wants audio time.
   if (e.type === 'on' && e.at !== undefined) e.at += synth.time - clock();
   synth.send(e);
@@ -54,6 +57,8 @@ const trails = new Trails(field, tempo, synth.send);
 // ---- Settings ----
 
 let wheel = 0;
+/** Where the computer keyboard's lower left key sits in the field. */
+const shift = { col: 0, row: 0 };
 const pushSound = () => {
   const { tone, motion, space, length, volume, bpm, a4 } = settings;
   synth.send({
@@ -88,27 +93,31 @@ function layout() {
   $('place').textContent = `${settings.key} ${settings.scale}`;
 }
 
-const SHAPES_FIELD: (keyof Settings)[] = ['key', 'scale', 'octave', 'across', 'rows', 'climb', 'blades', 'snap', 'temperament', 'names'];
+const SHAPES_FIELD: (keyof Settings)[] = ['key', 'scale', 'octave', 'across', 'rows', 'climb', 'blades', 'names'];
+const SHAPES_PITCH: (keyof Settings)[] = ['snap', 'temperament'];
 const syncPanel = buildPanel($('controls'), settings, (k, v) => {
   settings[k] = v;
-  changed(SHAPES_FIELD.includes(k));
+  changed(SHAPES_FIELD.includes(k), SHAPES_PITCH.includes(k));
 });
 
-function changed(replant: boolean) {
+function changed(replant: boolean, retune = false) {
   saveSettings(settings);
-  if (replant) {
+  if (replant || retune) {
     field = makeField();
     player.field = wind.field = field;
     trails.setField(field);
-    layout();
+    shift.col = Math.min(shift.col, settings.across - 1);
+    shift.row = Math.min(shift.row, settings.rows - 1);
+    if (replant) layout();
   }
   pushSound();
 }
 
 $('reset').onclick = () => {
   Object.assign(settings, DEFAULT_SETTINGS);
+  Object.assign(shift, { col: 0, row: 0 });
   syncPanel();
-  syncWind();
+  syncButtons();
   changed(true);
 };
 
@@ -126,12 +135,22 @@ tune.onclick = () => openPanel(panel.inert);
 $('place').onclick = () => openPanel(panel.inert);
 
 const windButton = $<HTMLButtonElement>('wind');
-const syncWind = () => windButton.setAttribute('aria-pressed', String(settings.windOn));
-syncWind();
-windButton.onclick = () => {
-  settings.windOn = !settings.windOn;
-  if (!settings.windOn) wind.stop();
-  syncWind();
+const trailButton = $<HTMLButtonElement>('trail');
+const syncButtons = () => {
+  windButton.setAttribute('aria-pressed', String(settings.windOn));
+  trailButton.setAttribute('aria-pressed', String(settings.trailOn));
+  showCursor();
+};
+const setWind = (on: boolean) => {
+  settings.windOn = on;
+  if (!on) wind.stop();
+  syncButtons();
+  changed(false);
+};
+windButton.onclick = () => setWind(!settings.windOn);
+trailButton.onclick = () => {
+  settings.trailOn = !settings.trailOn;
+  syncButtons();
   changed(false);
 };
 
@@ -177,18 +196,18 @@ else {
 const place = (e: PointerEvent) => pick(e.clientX / innerWidth, 1 - e.clientY / innerHeight);
 /** Real pressure only: a mouse reports a constant 0.5. */
 const force = (e: PointerEvent) => (e.pointerType === 'pen' ? e.pressure : 0);
-/** What each pressing hand is doing: playing a note, drawing a trail, or moving one. */
-type Hand = { kind: 'play' } | { kind: 'draw'; points: Point[]; from: number; last: Field['tufts'][number] | null } | { kind: 'move'; trail: Trail; x: number; y: number };
+/**
+ * What each pressing hand is doing: playing a note, drawing a trail, or moving one.
+ * With Trail on, a press starts as a note; moving off at once turns it into a line, and staying put keeps it a note.
+ */
+type Hand = { kind: 'play'; line?: { points: Point[]; from: number } } | { kind: 'draw'; points: Point[]; from: number; last: Field['tufts'][number] | null } | { kind: 'move'; trail: Trail; x: number; y: number };
 const hands = new Map<number, Hand>();
 
-const trailButton = $<HTMLButtonElement>('trail');
-let drawing = false;
-const setDrawing = (on: boolean) => {
-  drawing = on;
-  trailButton.setAttribute('aria-pressed', String(on));
-  showCursor();
-};
-trailButton.onclick = () => setDrawing(!drawing);
+/** How long a press can wait before moving and still become a line, and how far it has to move (in tufts). */
+const DRAW_WITHIN = 0.35;
+const DRAW_AFTER = 0.15;
+/** Shift does whichever Trail is not set to. */
+const trailing = () => settings.trailOn !== shiftDown;
 
 // Moving a trail changes it many times between frames; the grass and the buttons catch up once per frame.
 let trailsChanged = true;
@@ -223,30 +242,20 @@ let shiftDown = false;
 /** The cursor always says what a press would do, and what it is doing. */
 function showCursor() {
   const busy = [...hands.values()][0];
-  const trailing = drawing || shiftDown;
-  canvas.dataset.cursor = busy ? (busy.kind === 'draw' ? 'drawing' : 'holding') : trailing && !hot ? 'draw' : 'grab';
+  canvas.dataset.cursor = busy ? (busy.kind === 'draw' ? 'drawing' : 'holding') : trailing() && !hot ? 'draw' : 'grab';
 }
-const pluck = (tuft: Field['tufts'][number], vel: number) =>
-  synth.send({ type: 'on', id: 3e6 + plucks++, kind: 'pluck', pitch: tuft.pitch, vel, timbre: 0.4, x: tuft.x, y: tuft.y });
-let plucks = 0;
+const touchedTrail = (p: { x: number; y: number }) => (trailing() ? trails.at(p) : undefined);
 
 canvas.onpointerdown = (e) => {
   if (e.button !== 0) return;
-  synth.wake();
   canvas.setPointerCapture(e.pointerId);
   const p = place(e);
   const now = clock();
-  if (drawing || e.shiftKey) {
-    hot = trails.at(p);
-    if (hot) hands.set(e.pointerId, { kind: 'move', trail: hot, ...p });
-    else {
-      const tuft = field.tuftAt(p.x, p.y);
-      const on = field.distance(tuft, p) < 0.44;
-      hands.set(e.pointerId, { kind: 'draw', points: [{ ...p, t: 0 }], from: now, last: on ? tuft : null });
-      if (on) pluck(tuft, 0.5);
-    }
-  } else {
-    hands.set(e.pointerId, { kind: 'play' });
+  shiftDown = e.shiftKey;
+  hot = touchedTrail(p);
+  if (hot) hands.set(e.pointerId, { kind: 'move', trail: hot, ...p });
+  else {
+    hands.set(e.pointerId, { kind: 'play', line: trailing() ? { points: [{ ...p, t: 0 }], from: now } : undefined });
     player.press(`hand-${e.pointerId}`, p, force(e), now);
   }
   showCursor();
@@ -258,25 +267,39 @@ canvas.onpointermove = (e) => {
   const hand = hands.get(e.pointerId);
   if (!hand) {
     if (e.pointerType === 'touch') return;
-    // While aiming a trail, passing over the grass should not play it.
-    hot = drawing || e.shiftKey ? trails.at(p) : undefined;
-    if (drawing || e.shiftKey) player.leave();
-    else player.brush(p, now);
+    shiftDown = e.shiftKey;
+    hot = touchedTrail(p);
+    player.brush(p, now);
     showCursor();
-  } else if (hand.kind === 'play') player.drag(`hand-${e.pointerId}`, p, force(e), now);
+  } else if (hand.kind === 'play') {
+    const { line } = hand;
+    if (line && now - line.from > DRAW_WITHIN) hand.line = undefined;
+    else if (line) {
+      line.points.push({ ...p, t: now - line.from });
+      const [start] = line.points;
+      if (field.distance(start, p) > DRAW_AFTER) {
+        player.up(`hand-${e.pointerId}`);
+        const tuft = field.tuftAt(start.x, start.y);
+        hands.set(e.pointerId, { kind: 'draw', ...line, last: field.distance(tuft, start) < 0.44 ? tuft : null });
+        sway.press(start, p);
+        showCursor();
+        return;
+      }
+    }
+    player.drag(`hand-${e.pointerId}`, p, force(e), now);
+  }
   else if (hand.kind === 'move') {
     trails.move(hand.trail, p.x - hand.x, p.y - hand.y);
     Object.assign(hand, p);
   } else {
     const last = hand.points[hand.points.length - 1];
     if (field.distance(last, p) < 0.08) return;
-    for (const { tuft } of crossed(field, last, p, hand.last)) pluck((hand.last = tuft), 0.45);
+    for (const { tuft } of crossed(field, last, p, hand.last)) player.pluck((hand.last = tuft), tuft.pitch, 0.45, 0, now);
     hand.points.push({ ...p, t: now - hand.from });
     sway.press(last, p);
   }
 };
 const lift = (e: PointerEvent) => {
-  synth.wake();
   const hand = hands.get(e.pointerId);
   hands.delete(e.pointerId);
   if (hand?.kind === 'play') player.lift(`hand-${e.pointerId}`, clock());
@@ -294,12 +317,17 @@ canvas.onpointerleave = () => {
   if (!hands.size) hot = undefined;
 };
 canvas.oncontextmenu = (e) => e.preventDefault();
-document.addEventListener('touchend', () => synth.wake(), { passive: true });
+// Browsers start sound only from a gesture. Any will do, on any part of the page.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click'])
+  document.addEventListener(type, () => {
+    woken = clock();
+    synth.wake();
+  }, { capture: true, passive: true });
 
 // ---- Computer keyboard: its rows are the field's rows ----
 
 const ROWS = ['KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash', 'KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon Quote', 'KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight', 'Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal'].map((r) => r.split(' '));
-const shift = { col: 0, row: 0 };
+let spaceDown = false;
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 addEventListener('keydown', (e) => {
   if (e.key === 'Shift') {
@@ -307,50 +335,64 @@ addEventListener('keydown', (e) => {
     showCursor();
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const onControl = (e.target as HTMLElement).matches('input, select, button');
+  const on = (what: string) => (e.target as HTMLElement).matches(what);
   if (e.code === 'Escape') {
-    if (!panel.inert) openPanel(false);
+    if (!panel.inert) return openPanel(false);
+    // Hands still down have nothing left to play, draw or move.
+    for (const id of hands.keys()) hands.set(id, { kind: 'play' });
     trails.clear();
+    trailsChanged = true;
+    setWind(false);
     player.silence();
+    showCursor();
     return;
   }
-  if (e.code === 'Space' && !onControl) {
+  if (e.code === 'Space' && !on('select, button')) {
     e.preventDefault();
-    synth.wake();
+    spaceDown = true;
     player.setPedal(true);
     return;
   }
-  if ((e.target as HTMLElement).matches('select')) return;
-  if (ARROWS[e.code] && !onControl) {
+  if (on('select')) return;
+  if (ARROWS[e.code] && !on('input, button')) {
     const [dc, dr] = ARROWS[e.code];
     shift.col = Math.max(0, Math.min(settings.across - 1, shift.col + dc));
     shift.row = Math.max(0, Math.min(settings.rows - 1, shift.row + dr));
     return;
   }
   const row = ROWS.findIndex((r) => r.includes(e.code));
-  if (row < 0 || e.repeat) return;
-  synth.wake();
+  if (row < 0) return;
+  // Firefox opens its search box on / and '.
+  e.preventDefault();
+  if (e.repeat) return;
   const tuft = field.at(ROWS[row].indexOf(e.code) + shift.col, row + shift.row);
   if (tuft) player.down(`key-${e.code}`, tuft.pitch, e.shiftKey ? 0.9 : 0.6, tuft, clock());
 });
 addEventListener('keyup', (e) => {
   if (e.key === 'Shift') {
     shiftDown = false;
-    if (!drawing && !hands.size) hot = undefined;
     showCursor();
   }
-  if (e.code === 'Space') player.setPedal(false);
+  if (e.code === 'Space' && spaceDown) player.setPedal((spaceDown = false));
   player.up(`key-${e.code}`);
 });
-// Keys and fingers released while the page is out of sight are never reported.
+// Keys and fingers released while the page is out of sight are never reported. MIDI still is.
 const letGo = () => {
   hands.clear();
   shiftDown = false;
-  player.release();
+  player.release((k) => (k === 'pedal' ? spaceDown : !k.startsWith('midi-')));
+  spaceDown = false;
   trailsChanged = true;
   showCursor();
 };
 addEventListener('blur', letGo);
+// After choosing from a menu with the mouse, the keys go back to playing.
+let byPointer = false;
+addEventListener('pointerdown', () => (byPointer = true), true);
+addEventListener('keydown', () => (byPointer = false), true);
+panel.addEventListener('change', (e) => {
+  if (byPointer && (e.target as HTMLElement).matches('select')) canvas.focus({ preventScroll: true });
+});
 // After a click, the space bar should sustain, not press the same button again.
 document.addEventListener('click', (e) => {
   if (e.detail && !panel.contains(e.target as Node)) (e.target as HTMLElement).closest('button')?.blur();
@@ -373,6 +415,7 @@ synth.ready.then(
 
 // A timer, not the frame loop, so loops keep time when frames drop. Hidden pages run timers once a second.
 setInterval(() => {
+  if (synth.recording && clock() - takeFrom >= MAX_TAKE) record.click();
   if (!synth.running) return;
   const until = synth.time + (document.hidden ? 1.5 : 0.15);
   trails.tick(synth.time, until);
@@ -430,7 +473,6 @@ function frame() {
     const t = Math.floor(now - takeFrom);
     const label = `Stop ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
     if (record.textContent !== label) record.textContent = label;
-    if (t >= MAX_TAKE) record.click();
   }
   requestAnimationFrame(frame);
 }
@@ -441,5 +483,6 @@ addEventListener('resize', () => {
   resizing = window.setTimeout(layout, 80);
 });
 layout();
+syncButtons();
 pushSound();
 frame();

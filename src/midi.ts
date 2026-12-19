@@ -38,16 +38,24 @@ export async function connectMidi(host: MidiHost, onChange: (inputs: string[]) =
         const v = Number(e.value);
         if (e.controller.number === 64) player.setPedal(v >= 0.5);
         if (e.controller.number === 1 || e.controller.number === 74) down.forEach((k) => player.shape(k, { timbre: v }));
-        if (e.controller.number === 120 || e.controller.number === 123) player.silence();
+        if (e.controller.number === 121) host.bend(0);
+        if (e.controller.number === 120) player.silence();
+        if (e.controller.number === 123) player.release((k) => k.startsWith('midi-'));
       });
     }
     onChange(WebMidi.inputs.map((i) => i.name));
   };
   WebMidi.addListener('connected', listen);
-  WebMidi.addListener('disconnected', () => {
-    // A pulled cable never sends note-off.
-    down.forEach((k) => player.up(k));
-    down.clear();
+  WebMidi.addListener('disconnected', (e) => {
+    if (e.port.type !== 'input') return;
+    // A pulled cable never sends note-off, pedal-up or a centred wheel.
+    player.setPedal(false);
+    host.bend(0);
+    for (const k of down)
+      if (k.startsWith(`midi-${e.port.id}-`)) {
+        down.delete(k);
+        player.up(k);
+      }
     listen();
   });
   listen();

@@ -33,14 +33,14 @@ export type SynthEvent =
   | { type: 'params'; values: Partial<Params> }
   | { type: 'panic' };
 
-/** Extra slots let a stolen voice fade out while its replacement starts at once. */
-const SPARE = 4;
-
 /** State-variable band-pass used for the stem body and the rustle. */
 class Band {
   private a = 0;
   private b = 0;
   constructor(public f: number, private readonly q: number) {}
+  clear() {
+    this.a = this.b = 0;
+  }
   process(x: number) {
     this.a += this.f * this.b;
     this.b += this.f * (x - this.a - this.q * this.b);
@@ -70,18 +70,23 @@ export class Engine {
   private rustleE = 0;
   private rustleX = 0.5;
   private ticks = 0;
+  private haloL = 0;
+  private haloR = 0;
+  /** 1 down to 0 while a panic fades the echo and reverb out, then they are emptied. */
+  private cutting = 0;
   private readonly mixL = new Float64Array(CHUNK);
   private readonly mixR = new Float64Array(CHUNK);
 
   constructor(readonly sampleRate: number, reverb: BufferSource, private readonly polyphony = 16) {
     const table = new Wavetable();
-    this.voices = Array.from({ length: polyphony + SPARE }, (_, i) => new Voice(sampleRate, table, i + 1));
+    // Twice the voices: a whole chord can be stolen at once, each old note fading out as its replacement starts.
+    this.voices = Array.from({ length: polyphony * 2 }, (_, i) => new Voice(sampleRate, table, i + 1));
     this.macros = { tone: 0, motion: 0, length: 0, wind: 0, bend: 0 };
     const f = (hz: number) => 2 * Math.sin((Math.PI * hz) / sampleRate);
     this.body = [0, 1].map((ch) => [
       [new Band(f(178 + ch * 5), 0.16), 0.2],
       [new Band(f(412 - ch * 9), 0.12), 0.16],
-      [new Band(f(1130 + ch * 24), 0.1), 0.09],
+      [new Band(f(690 + ch * 14), 0.14), 0.08],
     ]);
     this.rub = [new Band(f(2600), 0.5), new Band(f(4300), 0.45)];
     this.ensemble = new Ensemble(sampleRate);
@@ -114,7 +119,7 @@ export class Engine {
       case 'off': {
         const v = this.find(e.id);
         if (!v) return;
-        if (this.p.pedal) v.sustained = true;
+        if (this.p.pedal && v.kind !== 'swell') v.sustained = true;
         else v.off();
         return;
       }
@@ -129,6 +134,7 @@ export class Engine {
       case 'panic':
         this.queue.length = 0;
         for (const v of this.voices) if (v.active) v.dying = true;
+        this.cutting = 1;
     }
   }
 
@@ -177,8 +183,8 @@ export class Engine {
     m.tone = s.tone; m.motion = s.motion; m.length = s.length; m.wind = s.wind;
     m.bend = s.bend;
     if ((this.ticks++ & 63) === 0) {
-      this.reverb.set('t60', 1.5 * 6 ** s.space);
-      this.reverb.set('damp', 0.4 - 0.3 * s.tone);
+      this.reverb.set('t60', 1.8 * 6.5 ** s.space);
+      this.reverb.set('damp', 0.55 - 0.4 * s.tone);
       let t = 45 / p.bpm;
       while (t > 1.9) t /= 2;
       this.echo.target = t * sr;
@@ -190,6 +196,7 @@ export class Engine {
     const space = s.space;
     const decay = Math.exp(-1 / (sr * 0.07));
     const [bl, br] = this.body;
+    const soft = 1 - Math.exp((-2 * Math.PI * 1800) / sr);
     for (let i = 0; i < n; i++) {
       let sl = bus.strL[i];
       let sr_ = bus.strR[i];
@@ -215,16 +222,19 @@ export class Engine {
       const dryR = this.ensemble.r + sr_ + rr - floor;
 
       this.cloud.process(dryL, dryR, 5 + 13 * s.motion);
-      const cg = 0.5 * s.motion;
-      const cl = this.cloud.l * cg;
-      const cr = this.cloud.r * cg;
+      // The halo: grains of what was just played, some an octave up, with their edge taken off.
+      const cg = 0.75 * s.motion;
+      this.haloL += soft * (this.cloud.l - this.haloL);
+      this.haloR += soft * (this.cloud.r - this.haloR);
+      const cl = this.haloL * cg;
+      const cr = this.haloR * cg;
 
       const es = 0.1 + 0.4 * space;
       // Sends are taken per voice, so near grass stays close while far grass sits in the room.
       const farL = bus.farL[i] + rl;
       const farR = bus.farR[i] + rr;
       this.echo.process((farL + cl * 0.4) * es, (farR + cr * 0.4) * es, 0.3 + 0.28 * space);
-      const vs = 0.16 + 0.5 * space;
+      const vs = 0.18 + 0.72 * space;
       this.reverb.inL[i] = farL * vs + cl * 0.8 + this.echo.l * 0.45;
       this.reverb.inR[i] = farR * vs + cr * 0.8 + this.echo.r * 0.45;
       this.mixL[i] = dryL + cl * 0.35 + this.echo.l * 0.8;
@@ -232,12 +242,23 @@ export class Engine {
     }
 
     this.reverb.process(n);
+    const cut0 = this.cutting || 1;
+    if (this.cutting) this.cutting = Math.max(1e-6, this.cutting - n / (sr * 0.025));
+    const cut1 = this.cutting || 1;
     const wet = 0.55 + 0.35 * space;
     const g = s.volume * s.volume * 2.6;
     for (let i = 0; i < n; i++) {
-      this.master.process((this.mixL[i] + this.reverb.outL[i] * wet) * g, (this.mixR[i] + this.reverb.outR[i] * wet) * g);
+      const c = g * (cut0 + ((cut1 - cut0) * (i + 1)) / n);
+      this.master.process((this.mixL[i] + this.reverb.outL[i] * wet) * c, (this.mixR[i] + this.reverb.outR[i] * wet) * c);
       outL[at + i] = this.master.l;
       outR[at + i] = this.master.r;
+    }
+    if (this.cutting && this.cutting <= 1e-6) {
+      this.echo.clear();
+      this.cloud.clear();
+      this.reverb.clear();
+      for (const side of this.body) for (const [band] of side) band.clear();
+      this.haloL = this.haloR = this.cutting = 0;
     }
     this.time += n / sr;
   }

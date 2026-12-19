@@ -19,21 +19,22 @@
       </div>
       <output id="readout" aria-live="off"></output>
       <nav>
-        <button id="trail" type="button" aria-pressed="false" title="Draw lines that keep playing. Or hold Shift and drag.">Trail</button>
+        <button id="trail" type="button" aria-pressed="false" title="On: dragging draws a line that keeps playing. Off: dragging bends the note. Hold Shift for the other.">Trail</button>
         <button id="wind" type="button" aria-pressed="true" title="Let the wind play the field">Wind</button>
         <button id="record" type="button" aria-pressed="false" title="Record what you play to a WAV file" disabled>Record</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
     </header>
 
-    <p id="hint">Press a blade to start the sound</p>
+    <p id="hint">Draw a line and it keeps playing. Hold still to hold a note.</p>
 
     <aside id="panel" aria-label="Tune the instrument">
       <div id="controls"></div>
       <fieldset>
         <legend>Playing</legend>
-        <p>Press to hold a note and drag it anywhere. Let go while moving to throw a gust. Brush past without pressing to strum.</p>
-        <p>With Trail on, draw a line and it keeps playing. Drag a trail to shift its notes.</p>
+        <p>With Trail on, draw a line and it keeps playing. Drag a trail to shift its notes. Press and stay put to hold a note, then move to bend it.</p>
+        <p>With Trail off, every drag bends the note. Let go while moving fast to throw a gust. Hold <kbd>Shift</kbd> for the other one.</p>
+        <p>Brush past without pressing to strum.</p>
         <p>The keys from <kbd>Z</kbd>, <kbd>A</kbd>, <kbd>Q</kbd> and <kbd>1</kbd> are rows of the field, and the arrows move them. <kbd>Space</kbd> sustains, <kbd>Esc</kbd> stops everything.</p>
         <button id="midi" type="button">Connect MIDI keyboard</button>
         <p id="midi-status" role="status"></p>
