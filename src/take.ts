@@ -31,8 +31,8 @@ export interface Take {
   seconds: number;
   /** The loudest of every PEAK moments. */
   peaks: Float32Array;
-  /** How things stood when it began. */
-  from: { at: number; clock: number; set: Pick<Arrangement, 'settings' | 'kept' | 'stage'>; tempo: Tempo; shift: { col: number; row: number }; view: typeof view };
+  /** How things stood when it began. `window` is its size, whatever of it the stage had. */
+  from: { at: number; clock: number; set: Pick<Arrangement, 'settings' | 'kept' | 'stage'>; tempo: Tempo; shift: { col: number; row: number }; view: typeof view; window: { width: number; height: number } };
   acts: Noted[];
 }
 export const PEAK = 512;

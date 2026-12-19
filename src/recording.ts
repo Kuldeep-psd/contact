@@ -1,8 +1,7 @@
 import type { Arrangement } from './arrangement';
-import { narrow } from './device';
 import { cutWav } from './synth/wav';
 import { PEAK, type Recorder, type Take } from './take';
-import { LONGEST, measure, Told, video, type Shape } from './video';
+import { LONGEST, Told, video } from './video';
 import { wipe } from './scope';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -96,7 +95,6 @@ export class Recording {
       if (input.files?.[0]) host.openFile(input.files[0]);
       input.value = '';
     };
-    $<HTMLSelectElement>('shape').value = narrow ? 'tall' : 'wide';
     addEventListener('beforeunload', (e) => {
       if (!this.saved || this.making || host.recorder.on) e.preventDefault();
     });
@@ -203,7 +201,7 @@ export class Recording {
       this.part = 0;
       this.show();
       try {
-        const { file, kind: end } = await video(take, from, audio, $<HTMLSelectElement>('shape').value as Shape, making.signal, (part) => {
+        const { file, kind: end } = await video(take, from, audio, making.signal, (part) => {
           if (Math.floor(part * 100) === Math.floor(this.part * 100)) return;
           this.part = part;
           this.show();
@@ -240,18 +238,15 @@ export class Recording {
       for (const [k, v] of Object.entries({ valuemin: 0, valuemax: take.seconds.toFixed(2), valuenow: this[which].toFixed(2), valuetext: exact(this[which]) })) b.setAttribute(`aria-${k}`, String(v));
     }
     const long = this.to - this.from;
-    const [w, h] = measure($<HTMLSelectElement>('shape').value as Shape, long);
     const without = (kind !== 'arrangement' && !take) || busy;
     const tooLong = kind === 'video' && long > LONGEST;
-    $('shape').parentElement!.hidden = kind !== 'video';
-    $<HTMLSelectElement>('shape').disabled = !!making;
     $('about').textContent = making
       ? `Making the video, ${Math.round(this.part * 100)}%. You can go on playing.`
       : kind === 'arrangement' ? `All you have set up in ${this.host.title().split(',')[0]}, in a small file. Open it here to go on from there.`
       : busy ? 'Recording.' : !take ? 'Record something first.'
       : tooLong ? `A video can be ${LONGEST / 60} minutes long. Trim this first.`
       : kind === 'audio' ? `WAV, 24-bit, ${take.sampleRate / 1000} kHz, ${size(long * take.sampleRate * 6)}. Ready for any music software.`
-      : `${w} by ${h}, with sound. Rings show where you point and touch; the buttons are left out.`;
+      : 'Your window as you played it, with sound. Rings show where you point and touch; the buttons are left out.';
     const save = $<HTMLButtonElement>('save');
     save.textContent = making ? 'Cancel' : `Export ${kind}`;
     save.disabled = !making && (without || tooLong);

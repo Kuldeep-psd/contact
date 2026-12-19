@@ -21,7 +21,8 @@ export type Make = (take: Take, width: number, height: number) => Film;
 const WARM = 1 / 30;
 
 const make: Make = ({ program: id, from, acts }, width, height) => {
-  const size: typeof view = { left: 0, top: 0, width: width / fine, height: height / fine, under: width / fine <= 700 };
+  // A hair more, or a canvas that should be 3840 wide is rounded down to 3839 and all of it blurred to fit.
+  const size: typeof view = { left: 0, top: 0, width: (width + 0.01) / fine, height: (height + 0.01) / fine, under: width / fine <= 700 };
   let now = from.clock;
   /** What the page's clock is ahead of the sound's. */
   let ahead = from.clock - from.at;

@@ -241,7 +241,7 @@ const recording: Recording = new Recording({
   start: () => {
     // Going back to how things were would end the recording.
     for (const note of document.querySelectorAll('#notices .back')) note.remove();
-    recorder.start(id, title(), { set: { settings: { ...program.settings }, kept: program.keep(true), stage: STAGE_NAME }, shift: program.keys.shift(0, 0), tempo: new Tempo().like(shell.tempo), view: { ...view } });
+    recorder.start(id, title(), { set: { settings: { ...program.settings }, kept: program.keep(true), stage: STAGE_NAME }, shift: program.keys.shift(0, 0), tempo: new Tempo().like(shell.tempo), view: { ...view }, window: { width: innerWidth, height: innerHeight } });
   },
   hush: (on) => synth.hush(on),
   title,

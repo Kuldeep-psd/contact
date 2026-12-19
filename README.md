@@ -97,7 +97,7 @@ MIDI keyboards connect from **Tune** (velocity, pitch wheel ±2 and sustain peda
 **Record**, beside Sound, keeps one recording, up to 20 minutes, of the program you are in. Play it back, drag its ends to trim it, then export it as:
 
 - **Audio**: one 24-bit, 48 kHz WAV with a natural ending, named after its key and tempo.
-- **Video**: the performance played again and filmed without the buttons, at 4K and 60 frames a second (1080 on phones and tablets, and for videos over two minutes), wide, square or tall.
+- **Video**: the performance played again and filmed without the buttons, at 4K and 60 frames a second (1080 on phones and tablets, and for videos over two minutes), in the shape of the window it was played in.
 - **Arrangement**: what you have set up, recorded or not, in a small `.contact` file. Drop it anywhere on Contact, or press Open arrangement, and it opens in its own program. Undo brings back what was there.
 
 ## How it is put together

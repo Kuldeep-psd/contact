@@ -5,18 +5,21 @@ import { HEAD } from './synth/wav';
 import { Pace } from './pace';
 import type { Take } from './take';
 
-export const SHAPES = { wide: [1920, 1080], square: [1080, 1080], tall: [1080, 1920] } as const;
-export type Shape = keyof typeof SHAPES;
+interface Size { width: number; height: number }
+/** A video has the shape of the window it was played in, and no more in it than one of 1920 by 1080. Encoders want even numbers. */
+export function shape({ width, height }: Size) {
+  const by = Math.min(1920 / Math.max(width, height), Math.sqrt((1920 * 1080) / (width * height)));
+  return [width, height].map((n) => 2 * Math.round((n * by) / 2));
+}
 /** shortcut: where it cannot be written to disk a whole video is held in memory, so this is as many seconds as fit; raise it once every browser can. */
 export const LONGEST = coarse ? 180 : 300;
 const RATE = 60;
-/** How much larger than its shape a video is, and the bits a second that takes: thousands of moving blades smear with any less. */
+/** How much larger than that a video is, and the bits a second that takes: thousands of moving blades smear with any less. */
 const FINE = { by: 2, bits: 60e6 };
 const PLAIN = { by: 1, bits: 24e6 };
 /** Phones, tablets and small computers have less memory, and a long video at its finest is a huge file. Only some browsers say how much there is. */
 const small = coarse || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 8;
 const detail = (seconds: number) => (small || seconds > 120 ? PLAIN : FINE);
-export const measure = (shape: Shape, seconds: number) => SHAPES[shape].map((n) => n * detail(seconds).by);
 
 /** What went wrong, in words for whoever asked for the video. */
 export class Told extends Error {}
@@ -58,12 +61,13 @@ async function onDisk(name: string) {
 }
 
 /** Films a recording between two of its moments. `audio` is its sound between them. */
-export async function video(take: Take, from: number, audio: Blob, shape: Shape, signal: AbortSignal, progress: (part: number) => void) {
+export async function video(take: Take, from: number, audio: Blob, signal: AbortSignal, progress: (part: number) => void) {
   const m = await fetched(import('mediabunny'));
   const { sampleRate } = take;
   const seconds = (audio.size - HEAD) / 6 / sampleRate;
   const sound = { numberOfChannels: 2, sampleRate, quality: new m.Quality({ bitrate: 256e3 }) };
-  const [w, h] = SHAPES[shape];
+  const { window } = take.from;
+  const [w, h] = shape(window);
   // An MP4 opens everywhere, so a smaller one is better than a finer WebM.
   let codec: VideoCodec | null = null;
   let { by, bits } = PLAIN;
@@ -93,10 +97,10 @@ export async function video(take: Take, from: number, audio: Blob, shape: Shape,
   output.addVideoTrack(pictures, { frameRate: RATE });
   output.addAudioTrack(sounds);
 
-  // Drawn as finely as a good screen does, whatever the size of the video. Phones lay it out for a small one.
-  const [fine, drawn] = narrow ? [Math.min(w, h) / 405, [w, h]] : [FINE.by, [w * FINE.by, h * FINE.by]];
+  // Laid out as it was in the window, so that everything in it is as large as it was there. Computers draw it finer than a small video needs.
+  const drawn = [w, h].map((n) => n * (coarse && narrow ? PLAIN : FINE).by);
   Pace.held = true;
-  const { frame, ready } = await open(drawn[0], drawn[1], fine, signal);
+  const { frame, ready } = await open(drawn[0], drawn[1], drawn[0] / window.width, signal);
   try {
     const make = await ready;
     await output.start();

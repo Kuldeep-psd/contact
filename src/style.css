@@ -259,7 +259,7 @@ body:is([data-program='ice'], [data-program='silk'], [data-program='beads']) #hi
   position: fixed; inset: auto 0 0; padding: 16px var(--edge) max(16px, env(safe-area-inset-bottom)); background: var(--panel); color: var(--panel-ink);
   --mark: #f0cd74; display: grid; gap: 14px; color-scheme: dark;
 }
-#recorder button:not([role]), #recorder select { min-height: 40px; padding: 0 16px; border-radius: 10px; background: var(--chip); font-weight: 550; white-space: nowrap; }
+#recorder button:not([role]) { min-height: 40px; padding: 0 16px; border-radius: 10px; background: var(--chip); font-weight: 550; white-space: nowrap; }
 #recorder button:not([role]):hover { background: var(--chip-up); }
 #recorder button:disabled { opacity: 0.5; cursor: default; }
 #recorder :focus-visible { outline-color: var(--panel-ink); }
@@ -279,8 +279,6 @@ body:is([data-program='ice'], [data-program='silk'], [data-program='beads']) #hi
 #out { display: flex; align-items: center; gap: 12px; }
 #export { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
 #export p { flex: 1; min-width: 0; color: var(--panel-soft); font-size: 14px; text-wrap: balance; }
-#export > label { display: flex; align-items: center; gap: 8px; }
-#export option { background: var(--panel-up); }
 .kinds { display: flex; padding: 3px; border-radius: 11px; background: var(--chip); }
 .kinds label { position: relative; display: grid; place-items: center; min-height: 34px; padding: 0 14px; border-radius: 8px; font-weight: 550; color: var(--panel-soft); cursor: pointer; }
 .kinds input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
@@ -385,10 +383,9 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
   .kinds { flex: 1 1 100%; }
   .kinds label { flex: 1; padding: 0 8px; min-height: 40px; }
   #export { display: contents; }
-  #export p { flex: 1 1 160px; }
-  #export [hidden] + p { flex-basis: 100%; }
+  #export p { flex: 1 1 100%; }
   #recorder :is(#save, #open) { flex: 1 1 40%; padding: 0 8px; }
-  #recorder button:not([role]), #recorder select { min-height: 44px; }
+  #recorder button:not([role]) { min-height: 44px; }
   #notices { bottom: calc(max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)) + 46px); }
   #scope { grid-template-columns: 1fr; gap: 18px; height: 46dvh; overflow-y: auto; padding: 12px 16px calc(78px + env(safe-area-inset-bottom)); }
   #scope > div { height: auto; }
