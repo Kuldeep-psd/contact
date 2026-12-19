@@ -83,6 +83,8 @@ export class Engine {
   private readonly gains = new Float64Array(SOURCES).fill(1);
   private gainsTo = Array<number>(SOURCES).fill(1);
   private readonly owns = Array.from({ length: SOURCES }, () => new Float64Array(CHUNK));
+  /** Which sources have a note sounding in this chunk; the others are silent and need no mixing. */
+  private readonly heard = new Uint8Array(SOURCES);
   private readonly body: [Band, number][][];
   private readonly ensemble: Ensemble;
   private readonly echo: Echo;
@@ -239,9 +241,11 @@ export class Engine {
     }
 
     bus.padL.fill(0); bus.padR.fill(0); bus.strL.fill(0); bus.strR.fill(0); bus.farL.fill(0); bus.farR.fill(0);
-    for (const o of this.owns) o.fill(0);
+    this.heard.fill(0);
     for (const v of this.voices)
       if (v.active) {
+        if (!this.heard[v.source]) this.owns[v.source].fill(0);
+        this.heard[v.source] = 1;
         bus.own = this.owns[v.source];
         const gain = this.gains[v.source];
         v.render(bus, n, m, this.time + p.windClock, gain, gain + (this.gainsTo[v.source] - gain) * quick);
@@ -295,7 +299,6 @@ export class Engine {
         layers[1][at + i] = sl + sr_ + rl + rr;
         layers[2][at + i] = (cl + cr) * 0.35;
         layers[3][at + i] = (this.echo.l + this.echo.r) * 0.8;
-        for (let k = 0; k < SOURCES; k++) layers[5 + k][at + i] = this.owns[k][i];
       }
     }
 
@@ -305,6 +308,7 @@ export class Engine {
     const cut1 = this.cutting || 1;
     const wet = 0.55 + 0.35 * space;
     const g = s.volume * s.volume * 2.6;
+    if (layers) for (let k = 0; k < SOURCES; k++) if (!this.heard[k]) layers[5 + k].fill(0, at, at + n);
     for (let i = 0; i < n; i++) {
       const c = g * (cut0 + ((cut1 - cut0) * (i + 1)) / n);
       this.master.process((this.mixL[i] + this.reverb.outL[i] * wet) * c, (this.mixR[i] + this.reverb.outR[i] * wet) * c);
@@ -312,7 +316,8 @@ export class Engine {
       outR[at + i] = this.master.r;
       if (layers) {
         layers[4][at + i] = (this.reverb.outL[i] + this.reverb.outR[i]) * wet;
-        for (const x of layers) x[at + i] *= c * 0.5;
+        for (let k = 0; k < 5; k++) layers[k][at + i] *= c * 0.5;
+        for (let k = 0; k < SOURCES; k++) if (this.heard[k]) layers[5 + k][at + i] = this.owns[k][i] * c * 0.5;
       }
     }
     if (this.cutting && this.cutting <= 1e-6) {

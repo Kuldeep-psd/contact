@@ -12,7 +12,6 @@ export interface Settings {
   snap: number;
   temperament: 'equal' | 'just';
   a4: number;
-  /** What dragging a held note does. */
   /** What dragging a held note does. Once called `slide`, with the other default, so what was saved then is left behind. */
   drag: 'strum' | 'glide';
   tone: number;
@@ -41,6 +40,9 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** Phones get fewer voices so the sound never breaks up. */
 export const POLYPHONY = coarse ? 10 : 16;
+
+/** Phones also get a longer sound buffer: a few more milliseconds from touch to sound, but a slow moment is not heard as a crackle. */
+export const LATENCY: AudioContextLatencyCategory = coarse ? 'balanced' : 'interactive';
 
 const STORE = 'grass-synth-field';
 

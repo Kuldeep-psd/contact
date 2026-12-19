@@ -55,27 +55,46 @@ export class Delay {
   }
 }
 
+/** A sine and cosine that turn by a fixed step: the same values as Math.sin, for a few multiplications. */
+class Wheel {
+  sin = 0;
+  cos = 1;
+  private readonly ds: number;
+  private readonly dc: number;
+  constructor(step: number) {
+    this.ds = Math.sin(step);
+    this.dc = Math.cos(step);
+  }
+  turn() {
+    const s = this.sin * this.dc + this.cos * this.ds;
+    this.cos = this.cos * this.dc - this.sin * this.ds;
+    this.sin = s;
+  }
+}
+
+const S21 = Math.sin(2.1), C21 = Math.cos(2.1), S36 = Math.sin(3.6), C36 = Math.cos(3.6), S52 = Math.sin(5.2), C52 = Math.cos(5.2);
+
 /** Gentle three-voice ensemble, the width of an analogue string machine. */
 export class Ensemble {
   private readonly dl: Delay;
   private readonly dr: Delay;
-  private p = 0;
+  private readonly lfo: Wheel;
   l = 0;
   r = 0;
   constructor(private readonly sr: number) {
+    this.lfo = new Wheel((2 * Math.PI * 0.37) / sr);
     this.dl = new Delay(sr * 0.03);
     this.dr = new Delay(sr * 0.03);
   }
   process(l: number, r: number, mix: number) {
     this.dl.write(l);
     this.dr.write(r);
-    this.p += 0.37 / this.sr;
-    if (this.p >= 1) this.p -= 1;
-    const a = 2 * Math.PI * this.p;
+    this.lfo.turn();
+    const { sin, cos } = this.lfo;
     const base = this.sr * 0.0095;
     const depth = this.sr * 0.0019;
-    const wetL = this.dl.read(base + depth * Math.sin(a)) + 0.6 * this.dr.read(base * 1.37 + depth * Math.sin(a + 2.1));
-    const wetR = this.dr.read(base * 1.13 + depth * Math.sin(a + 3.6)) + 0.6 * this.dl.read(base * 1.51 + depth * Math.sin(a + 5.2));
+    const wetL = this.dl.read(base + depth * sin) + 0.6 * this.dr.read(base * 1.37 + depth * (sin * C21 + cos * S21));
+    const wetR = this.dr.read(base * 1.13 + depth * (sin * C36 + cos * S36)) + 0.6 * this.dl.read(base * 1.51 + depth * (sin * C52 + cos * S52));
     this.l = l * (1 - mix * 0.35) + wetL * mix * 0.62;
     this.r = r * (1 - mix * 0.35) + wetR * mix * 0.62;
   }
@@ -90,11 +109,16 @@ export class Echo {
   private lpR = 0;
   private hpL = 0;
   private hpR = 0;
-  private p = 0;
+  private readonly lfo: Wheel;
+  private readonly lp: number;
+  private readonly hp: number;
   target: number;
   l = 0;
   r = 0;
   constructor(private readonly sr: number) {
+    this.lfo = new Wheel((2 * Math.PI * 0.6) / sr);
+    this.lp = 1 - Math.exp((-2 * Math.PI * 3600) / sr);
+    this.hp = 1 - Math.exp((-2 * Math.PI * 240) / sr);
     this.dl = new Delay(sr * 2.1);
     this.dr = new Delay(sr * 2.1);
     this.time = this.target = sr * 0.6;
@@ -106,13 +130,11 @@ export class Echo {
   }
   process(inL: number, inR: number, feedback: number) {
     this.time += (this.target - this.time) * 0.00008;
-    this.p += 0.6 / this.sr;
-    if (this.p >= 1) this.p -= 1;
-    const wow = Math.sin(2 * Math.PI * this.p) * this.sr * 0.00035;
+    this.lfo.turn();
+    const { lp, hp } = this;
+    const wow = this.lfo.sin * this.sr * 0.00035;
     const a = this.dl.read(this.time + wow + 2);
     const b = this.dr.read(this.time * 1.0007 - wow + 2);
-    const lp = 1 - Math.exp((-2 * Math.PI * 3600) / this.sr);
-    const hp = 1 - Math.exp((-2 * Math.PI * 240) / this.sr);
     this.lpL += lp * (a - this.lpL);
     this.lpR += lp * (b - this.lpR);
     this.hpL += hp * (this.lpL - this.hpL);
@@ -134,6 +156,11 @@ export class Cloud {
   private readonly inc = new Float64Array(GRAINS);
   private readonly ph = new Float64Array(GRAINS).fill(1);
   private readonly dph = new Float64Array(GRAINS);
+  /** Each grain's fade is sin² of its phase, which is a slowly turning cosine. */
+  private readonly sin = new Float64Array(GRAINS);
+  private readonly cos = new Float64Array(GRAINS);
+  private readonly ds = new Float64Array(GRAINS);
+  private readonly dc = new Float64Array(GRAINS);
   private readonly gl = new Float64Array(GRAINS);
   private readonly gr = new Float64Array(GRAINS);
   private readonly noise = new Noise(77);
@@ -164,6 +191,10 @@ export class Cloud {
     this.inc[g] = 1 - ratio;
     this.ph[g] = 0;
     this.dph[g] = 1 / dur;
+    this.sin[g] = 0;
+    this.cos[g] = 1;
+    this.ds[g] = Math.sin((2 * Math.PI) / dur);
+    this.dc[g] = Math.cos((2 * Math.PI) / dur);
     const pan = u();
     const amp = ratio === 2 ? 0.4 : 0.62;
     this.gl[g] = amp * Math.cos((pan * Math.PI) / 2);
@@ -181,8 +212,11 @@ export class Cloud {
     for (let g = 0; g < GRAINS; g++) {
       const p = this.ph[g];
       if (p >= 1) continue;
-      const w = Math.sin(Math.PI * p);
-      const e = w * w;
+      const s = this.sin[g];
+      const c = this.cos[g];
+      const e = 0.5 - 0.5 * c;
+      this.sin[g] = s * this.dc[g] + c * this.ds[g];
+      this.cos[g] = c * this.dc[g] - s * this.ds[g];
       l += this.bufL.read(this.pos[g]) * e * this.gl[g];
       r += this.bufR.read(this.pos[g]) * e * this.gr[g];
       this.pos[g] += this.inc[g];
@@ -256,10 +290,14 @@ export class Master {
 
     const power = 0.5 * (l * l + r * r);
     this.env += (power - this.env) * (power > this.env ? 0.0012 : 0.00012);
-    const db = 10 * Math.log10(this.env + 1e-9);
-    const over = db + 17;
-    const reduce = over <= -4 ? 0 : over < 4 ? ((over + 4) ** 2 / 16) * 0.5 : over * 0.5;
-    this.gain += (10 ** (-reduce / 20) - this.gain) * 0.002;
+    let to = 1;
+    // Below -21 dB nothing is turned down, so there is nothing to work out.
+    if (this.env > 0.0079) {
+      const over = 10 * Math.log10(this.env + 1e-9) + 17;
+      const reduce = over <= -4 ? 0 : over < 4 ? ((over + 4) ** 2 / 16) * 0.5 : over * 0.5;
+      to = 10 ** (-reduce / 20);
+    }
+    this.gain += (to - this.gain) * 0.002;
     l = this.satL.process(l * this.gain * 1.35);
     r = this.satR.process(r * this.gain * 1.35);
 

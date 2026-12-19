@@ -35,12 +35,12 @@ export class Synth {
   private checking = false;
   readonly ready: Promise<void>;
 
-  constructor(polyphony: number) {
+  constructor(polyphony: number, latencyHint: AudioContextLatencyCategory) {
     // Lets iPhones play with the mute switch on, as music apps do.
     const session = (navigator as { audioSession?: { type: string } }).audioSession;
     if (session) session.type = 'playback';
     // One rate everywhere, so it sounds the same on every machine.
-    this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
+    this.ctx = new AudioContext({ latencyHint, sampleRate: 48000 });
     this.probes = Array.from({ length: 6 }, () => new AnalyserNode(this.ctx, { fftSize: 2048, smoothingTimeConstant: 0.75 }));
     this.ctx.onstatechange = () => this.onState(this.running);
     this.ready = this.load(polyphony);

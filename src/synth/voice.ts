@@ -151,10 +151,11 @@ export class Voice {
     this.age += dt;
     this.pitch += (this.target - this.pitch) * glide(0.008);
     this.timbreS += (this.timbre - this.timbreS) * glide(0.03);
-    this.pressS += (this.press - this.pressS) * glide(0.04);
+    const k40 = glide(0.04);
+    this.pressS += (this.press - this.pressS) * k40;
 
-    this.xS += (this.x - this.xS) * glide(0.04);
-    this.yS += (this.y - this.yS) * glide(0.04);
+    this.xS += (this.x - this.xS) * k40;
+    this.yS += (this.y - this.yS) * k40;
     const wind = gust(this.xS, this.yS, time) * m.wind;
     // Distance softens the dry sound and leaves more of the space around it.
     const far = this.yS;
@@ -227,7 +228,8 @@ export class Voice {
     const wa1 = (1 - fx) * (1 - mx);
     const wb1 = fx * (1 - mx);
     const spread = (3 + 11 * m.motion) / 1200;
-    for (let i = 0; i < UNISON; i++) this.drift[i] += (noise.next() * 0.004 - this.drift[i]) * glide(0.7);
+    const k700 = glide(0.7);
+    for (let i = 0; i < UNISON; i++) this.drift[i] += (noise.next() * 0.004 - this.drift[i]) * k700;
     const inc0 = (f0 * 2 ** (DETUNE[0] * spread + this.drift[0])) / sr;
     const inc1 = (f0 * 2 ** (DETUNE[1] * spread + this.drift[1])) / sr;
     const inc2 = (f0 * 2 ** (DETUNE[2] * spread + this.drift[2])) / sr;
@@ -262,6 +264,14 @@ export class Voice {
     // Breath is filtered to about three harmonics, so it feeds the note instead of hissing over it.
     const blowK = 1 - Math.exp((-2 * Math.PI * Math.min(9000, f0 * 3)) / sr);
 
+    // The sub is a plain sine, turned step by step from where it stood.
+    const subStep = (Math.PI * f0) / sr;
+    const subS = Math.sin(subStep);
+    const subC = Math.cos(subStep);
+    let sin = Math.sin(2 * Math.PI * this.subPh);
+    let cos = Math.cos(2 * Math.PI * this.subPh);
+    this.subPh = (this.subPh + (f0 * 0.5 * n) / sr) % 1;
+
     let peak = 0;
     for (let i = 0; i < n; i++) {
       const u = (i + 1) / n;
@@ -288,9 +298,10 @@ export class Voice {
           l += s * 0.32;
         }
       }
-      this.subPh += (f0 * 0.5) / sr;
-      if (this.subPh >= 1) this.subPh -= 1;
-      const sub = Math.sin(2 * Math.PI * this.subPh) * subAmp;
+      const turned = sin * subC + cos * subS;
+      cos = cos * subC - sin * subS;
+      sin = turned;
+      const sub = sin * subAmp;
 
       const white = noise.next();
       this.bp[0] += bw * this.bp[1];

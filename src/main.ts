@@ -10,7 +10,7 @@ import { connectMidi } from './midi';
 import { buildPanel } from './panel';
 import { Player } from './player';
 import { Scope, TRAIL_COLOURS } from './scope';
-import { DEFAULT_SETTINGS, loadSettings, POLYPHONY, saveSettings, type Settings } from './settings';
+import { DEFAULT_SETTINGS, LATENCY, loadSettings, POLYPHONY, saveSettings, type Settings } from './settings';
 import { SOURCES, type SynthEvent } from './synth/engine';
 import { Synth } from './synth/synth';
 import { Timeline } from './timeline';
@@ -31,7 +31,7 @@ try {
   field = makeField();
 }
 
-const synth = new Synth(POLYPHONY);
+const synth = new Synth(POLYPHONY, LATENCY);
 const sway = new Sway();
 const scene = new Scene(canvas, sway, matchMedia('(prefers-reduced-motion: reduce)').matches);
 const clock = () => performance.now() / 1000;
