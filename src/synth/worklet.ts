@@ -8,13 +8,14 @@ import type { SilkEvent } from '../silk/events';
 import { SilkEngine } from '../silk/engine';
 import { Engine, type SynthEvent } from './engine';
 import { LAYERS, SOURCES, type Instrument } from './instrument';
+import { Tape } from './tape';
 
 declare const sampleRate: number;
 declare const currentTime: number;
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;
 }
-declare function registerProcessor(name: string, ctor: new (o: { processorOptions: Options }) => AudioWorkletProcessor): void;
+declare function registerProcessor(name: string, ctor: new (o: any) => AudioWorkletProcessor): void;
 
 export type ProgramId = 'grass' | 'ice' | 'silk' | 'beads' | 'ink';
 export type AnyEvent = SynthEvent | IceEvent | SilkEvent | BeadsEvent | InkEvent;
@@ -23,22 +24,19 @@ interface Options {
   reverb: ArrayBuffer;
   polyphony: number;
 }
-export type ToWorklet = { events: AnyEvent[] } | { record: boolean };
+export interface ToWorklet { events: AnyEvent[] }
 /**
  * voices: id, x, y, level, source and pitch for each sounding voice.
  * peaks: the loudest moment since the last report of the whole, its layers, then each source.
  * detail: whatever else that program's picture needs.
  */
-export type FromWorklet = { time: number; voices: Float32Array; peaks: Float32Array; inside: object; detail?: Float32Array } | { take: Float32Array | null };
+export interface FromWorklet { time: number; voices: Float32Array; peaks: Float32Array; inside: object; detail?: Float32Array }
 
 const REPORT_EVERY = 12;
-const TAKE_BLOCK = 8192;
 
 class ProgramProcessor extends AudioWorkletProcessor {
   private readonly engine: Instrument<AnyEvent>;
   private ticks = 0;
-  private take: Float32Array | null = null;
-  private filled = 0;
   private readonly layers = Array.from({ length: LAYERS + SOURCES }, () => new Float32Array(128));
   private peaks = new Float32Array(1 + LAYERS + SOURCES);
 
@@ -47,15 +45,7 @@ class ProgramProcessor extends AudioWorkletProcessor {
     const { program, reverb, polyphony } = processorOptions;
     this.engine = (program === 'ice' ? new IceEngine(sampleRate, reverb) : program === 'silk' ? new SilkEngine(sampleRate, reverb) : program === 'beads' ? new BeadsEngine(sampleRate, reverb) : program === 'ink' ? new InkEngine(sampleRate, reverb) : new Engine(sampleRate, reverb, polyphony)) as Instrument<AnyEvent>;
     this.port.onmessage = ({ data }: MessageEvent<ToWorklet>) => {
-      if ('events' in data) for (const e of data.events) this.engine.send(e);
-      else if (data.record) {
-        this.take = new Float32Array(TAKE_BLOCK);
-        this.filled = 0;
-      } else if (this.take) {
-        this.post({ take: this.take.slice(0, this.filled) });
-        this.post({ take: null });
-        this.take = null;
-      }
+      for (const e of data.events) this.engine.send(e);
     };
   }
 
@@ -73,16 +63,6 @@ class ProgramProcessor extends AudioWorkletProcessor {
       peaks[0] = Math.max(peaks[0], Math.abs(l[i]), Math.abs(r[i]));
       for (let k = 0; k < layers.length; k++) peaks[k + 1] = Math.max(peaks[k + 1], Math.abs(layers[k][i]));
     }
-    if (this.take)
-      for (let i = 0; i < l.length; i++) {
-        this.take[this.filled++] = l[i];
-        this.take[this.filled++] = r[i];
-        if (this.filled === TAKE_BLOCK) {
-          this.post({ take: this.take });
-          this.take = new Float32Array(TAKE_BLOCK);
-          this.filled = 0;
-        }
-      }
     if (++this.ticks % REPORT_EVERY === 0) {
       const on = this.engine.voices.filter((v) => v.active);
       const voices = new Float32Array(on.length * 6);
@@ -94,4 +74,19 @@ class ProgramProcessor extends AudioWorkletProcessor {
   }
 }
 
+/** Hears everything that goes to the speakers, whichever program it is from. */
+class TapeProcessor extends AudioWorkletProcessor {
+  private readonly tape = new Tape(sampleRate, (said) => this.port.postMessage(said));
+  constructor() {
+    super();
+    // Nothing to begin, or the seconds to fade out over.
+    this.port.onmessage = ({ data }: MessageEvent<number | null>) => (data === null ? this.tape.start(currentTime) : this.tape.end(data));
+  }
+  process([[l, r]]: Float32Array[][], [[out]]: Float32Array[][]) {
+    this.tape.hear(l, r, out.length);
+    return true;
+  }
+}
+
 registerProcessor('program', ProgramProcessor);
+registerProcessor('tape', TapeProcessor);

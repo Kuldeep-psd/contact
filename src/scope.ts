@@ -1,4 +1,4 @@
-import type { Synth } from './synth/synth';
+import type { Sound } from './synth/synth';
 import { COLUMNS, FIRST_SOURCE, SPAN, type Kept, type Timeline } from './timeline';
 
 /** One colour a trail, in this order: told apart by colour-blind eyes too, and always beside a number. */
@@ -24,7 +24,7 @@ const FONT = '"Instrument Sans Variable", sans-serif';
 const LOW = 40;
 const HIGH = 14000;
 
-const el = (tag: string, props: object = {}, ...children: Node[]) => {
+export const el = (tag: string, props: object = {}, ...children: Node[]) => {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...children);
   return e;
@@ -34,7 +34,7 @@ const say = (e: HTMLElement, text: string) => {
 };
 
 /** A canvas cleared and sized to its place on the page, measured in page pixels. */
-function wipe(canvas: HTMLCanvasElement) {
+export function wipe(canvas: HTMLCanvasElement) {
   const g = canvas.getContext('2d')!;
   const ratio = Math.min(2, devicePixelRatio);
   const [w, h] = [canvas.clientWidth, canvas.clientHeight];
@@ -175,7 +175,7 @@ export class Scope<K extends Kept = Kept> {
   private readonly bins = new Float32Array(1024);
   private written = 0;
 
-  constructor(private readonly synth: Synth, private readonly line: Timeline, private readonly look: Look) {
+  constructor(private readonly synth: Sound, private readonly line: Timeline, private readonly look: Look) {
     this.you = new Track('You', 0, false, look);
     this.wind = new Track(look.other, 1, true, look);
     this.whole = new Wave(synth.probes[0], look.whole, 2);

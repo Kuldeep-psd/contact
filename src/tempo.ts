@@ -5,6 +5,12 @@ export class Tempo {
 
   constructor(public bpm = 72) {}
 
+  /** Keeps the same time as another. */
+  like({ bpm, beat0, time0 }: Tempo) {
+    Object.assign(this, { bpm, beat0, time0 });
+    return this;
+  }
+
   beatAt(time: number) {
     return this.beat0 + ((time - this.time0) * this.bpm) / 60;
   }

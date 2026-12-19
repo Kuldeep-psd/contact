@@ -1,3 +1,4 @@
+import { mixed, num, obj, short, slotted, whole } from '../arrangement';
 import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
@@ -407,7 +408,7 @@ export function ink(shell: Shell): Program {
   };
 
   return {
-    settings, store: STORE, groups: GROUPS, scope,
+    settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, settles: 0,
     changed(which) {
       if (!which || ['key', 'scale', 'octave', 'temperament', 'names'].includes(which)) {
         tune();
@@ -457,6 +458,7 @@ export function ink(shell: Shell): Program {
       shift(cols, rows) {
         shift.col = Math.max(0, Math.min(tuning.size - 1, shift.col + cols));
         shift.row = Math.max(0, Math.min(4, shift.row + rows));
+        return { ...shift };
       },
       up(key) {
         const note = keys.get(key);
@@ -565,6 +567,39 @@ export function ink(shell: Shell): Program {
       freed.fill(0);
       synth.send({ type: 'panic' });
       showCursor();
+    },
+    keep: (film) => ({
+      inks: inks.map(({ slot, mute, solo, u }) => {
+        const { count, x, y } = water.inks[slot];
+        const places = (p: Float32Array) => Array.from(p.subarray(0, count), (v) => short(v, 1));
+        return { slot, mute, solo, u: short(u), x: places(x), y: places(y) };
+      }),
+      drip: { ...drip },
+      drops,
+      ...(film && { water: water.motion }),
+    }),
+    open(kept) {
+      const { inks: saved, drip: track, drops: fallen, water: moving } = obj(kept);
+      this.letGo();
+      empty();
+      for (const { slot, mute, solo, ...s } of slotted(saved)) {
+        const d = water.inks[slot];
+        const [xs, ys] = [s.x, s.y].map((p) => (Array.isArray(p) ? p.slice(0, SPECKS) : []));
+        Object.assign(d, { count: Math.min(xs.length, ys.length), shown: 0, anew: true });
+        for (let k = 0; k < d.count; k++) [d.x[k], d.y[k]] = [num(xs[k], 0.5, water.width - 0.5), num(ys[k], 0.5, water.height - 0.5)];
+        const u = num(s.u, 0, 1, 0.5);
+        const i: Ink = { slot, mute, solo, u, id: ++ids, pitch: pitchAt(u), held: false, start: tempo.beatAt(synth.time), beats: 4 };
+        inks.push(i);
+        lies[slot] = water.lie(slot);
+      }
+      // Only a film has this. It comes from here and not from a file, where numbers are never packed like that.
+      const motion = moving as typeof water.motion | undefined;
+      if (ArrayBuffer.isView(motion?.flow)) water.motion = motion!;
+      drops = whole(fallen, 0, 1e9);
+      Object.assign(drip, mixed(track));
+      show();
+      inks.forEach(sing);
+      show();
     },
   };
 }

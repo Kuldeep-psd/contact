@@ -1,8 +1,10 @@
+import { list, mixed, num, obj, phase, short, slotted, whole } from '../arrangement';
 import { calm } from '../device';
 import type { Program, Shell } from '../program';
 import { load, save } from '../settings';
 import { Scope, TRAIL_COLOURS } from '../scope';
 import type { SynthEvent } from '../synth/engine';
+import { view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Field } from './field';
@@ -183,7 +185,7 @@ export function grass(shell: Shell): Program {
 
   // ---- Hands ----
 
-  const place = (e: PointerEvent) => pick(e.clientX / innerWidth, 1 - e.clientY / height);
+  const place = (e: PointerEvent) => pick(e.clientX / view.width, 1 - e.clientY / view.height);
   /** Real pressure only: a mouse reports a constant 0.5. */
   const force = (e: PointerEvent) => (e.pointerType === 'pen' ? e.pressure : 0);
   /**
@@ -340,7 +342,7 @@ export function grass(shell: Shell): Program {
   showCursor();
 
   return {
-    settings, store: STORE, groups: GROUPS, scope, changed,
+    settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, changed, settles: 3,
     keys: {
       note(key, midi, vel) {
         const pitch = field.tune(midi);
@@ -353,6 +355,7 @@ export function grass(shell: Shell): Program {
       shift(cols, rows) {
         shift.col = Math.max(0, Math.min(settings.across - 1, shift.col + cols));
         shift.row = Math.max(0, Math.min(settings.rows - 1, shift.row + rows));
+        return { ...shift };
       },
       up: (key) => player.up(key),
       shape: (key, change) => player.shape(key, change),
@@ -446,6 +449,30 @@ export function grass(shell: Shell): Program {
       setWind(false);
       player.silence();
       showCursor();
+    },
+    keep: () => ({
+      trails: trails.list.map(({ slot, mute, solo, points, beats, start, held }) => ({
+        slot, mute, solo, beats, start: phase(start, beats), held: short(held, 3), points: points.map(({ x, y, t }) => ({ x: short(x), y: short(y), t: short(t, 3) })),
+      })),
+      wind: { ...windTrack },
+    }),
+    open(kept) {
+      this.letGo();
+      for (const { slot } of trails.list) synth.send({ type: 'drop', source: slot + 2 });
+      trails.clear();
+      for (const { slot, mute, solo, beats, start, held, points } of slotted(obj(kept).trails)) {
+        let last = 0;
+        const line = list(points, 20000).map(({ x, y, t }) => ({ x: num(x, 0, 1), y: num(y, 0, 1), t: (last = num(t, last, 600, last)) }));
+        if (line.length < 2) continue;
+        const loop = whole(beats, 2, 32);
+        trails.put({ slot, mute, solo, beats: loop, start: num(start, 0, loop), held: num(held, 0, last), points: line }, synth.time);
+      }
+      Object.assign(windTrack, mixed(settings.windOn && obj(kept).wind));
+      if (!settings.windOn) {
+        wind.stop();
+        synth.send({ type: 'drop', source: 1 });
+      }
+      showTrails();
     },
   };
 }

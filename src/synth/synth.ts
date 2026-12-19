@@ -1,5 +1,5 @@
 import reverbUrl from './reverb.wasm?url';
-import { encodeWav } from './wav';
+import type { Taped } from './tape';
 import type { AnyEvent, FromWorklet, ProgramId, ToWorklet } from './worklet';
 import workletUrl from './worklet.ts?worker&url';
 
@@ -13,6 +13,20 @@ export interface Sounding {
   pitch: number;
 }
 
+/** What a program needs of the sound. A film has one that only repeats what was heard. */
+export type Sound = Pick<Synth, 'voices' | 'inside' | 'detail' | 'probes' | 'running' | 'time' | 'latency' | 'send'>;
+/** What the engine said it was doing at one moment. */
+export type Heard = Pick<FromWorklet, 'voices' | 'inside' | 'detail'>;
+
+export function hear(sound: Pick<Sound, 'voices' | 'inside' | 'detail'>, { voices: v, inside, detail }: Heard) {
+  sound.inside = inside as Record<string, number>;
+  sound.detail = detail;
+  sound.voices = Array.from({ length: v.length / 6 }, (_, i) => {
+    const [id, x, y, level, source, pitch] = v.subarray(i * 6, i * 6 + 6);
+    return { id, x, y, level, source, pitch };
+  });
+}
+
 /** The page's side of the instrument: owns the audio context and survives interruptions. */
 export class Synth {
   voices: Sounding[] = [];
@@ -22,20 +36,19 @@ export class Synth {
   /** The node's outputs, for display: the whole, then its layers. They only receive sound while watching. */
   readonly probes: AnalyserNode[];
   private watching = false;
-  recording = false;
   onState: (running: boolean) => void = () => {};
   /** Every 32 ms: how loud each part of the sound has been since the last time. */
-  onReport: (time: number, peaks: Float32Array) => void = () => {};
-  onRecording: (on: boolean) => void = () => {};
+  onReport: (report: FromWorklet) => void = () => {};
   private readonly ctx: AudioContext;
   private readonly parts: Promise<ArrayBuffer>;
   /** Each program's engine, kept once made, and the fader it is heard through. */
   private readonly nodes = new Map<ProgramId, { node: AudioWorkletNode; fader: GainNode }>();
   private node?: AudioWorkletNode;
+  /** What every program goes through on its way to the speakers, and what records it. */
+  private readonly out: GainNode;
+  private tape?: AudioWorkletNode;
   private readonly pending: AnyEvent[] = [];
   private outbox: AnyEvent[] = [];
-  private takes: Float32Array[] = [];
-  private finish?: (b: Blob) => void;
   private checking = false;
   private wanted?: ProgramId;
 
@@ -45,9 +58,16 @@ export class Synth {
     if (session) session.type = 'playback';
     // One rate everywhere, so it sounds the same on every machine.
     this.ctx = new AudioContext({ latencyHint, sampleRate: 48000 });
+    this.out = new GainNode(this.ctx);
+    this.out.connect(this.ctx.destination);
     this.probes = Array.from({ length: 6 }, () => new AnalyserNode(this.ctx, { fftSize: 2048, smoothingTimeConstant: 0.75 }));
     this.ctx.onstatechange = () => this.onState(this.running);
-    this.parts = Promise.all([fetch(reverbUrl).then((r) => r.arrayBuffer()), this.ctx.audioWorklet.addModule(workletUrl)]).then(([r]) => r);
+    this.parts = Promise.all([fetch(reverbUrl).then((r) => r.arrayBuffer()), this.ctx.audioWorklet.addModule(workletUrl)]).then(([r]) => {
+      this.tape = new AudioWorkletNode(this.ctx, 'tape', { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2] });
+      // It adds nothing to the sound, but browsers only run what leads to the speakers.
+      this.out.connect(this.tape).connect(this.ctx.destination);
+      return r;
+    });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) void this.revive();
     });
@@ -56,22 +76,10 @@ export class Synth {
   private make(program: ProgramId, reverb: ArrayBuffer) {
     const node = new AudioWorkletNode(this.ctx, 'program', { numberOfInputs: 0, numberOfOutputs: 6, outputChannelCount: [2, 1, 1, 1, 1, 1], processorOptions: { program, reverb, polyphony: this.polyphony } });
     node.port.onmessage = ({ data }: MessageEvent<FromWorklet>) => {
-      // One that has been left may still have a report on the way. The end of a recording is always wanted.
-      if (node !== this.node && 'voices' in data) return;
-      if ('voices' in data) {
-        const v = data.voices;
-        this.inside = data.inside as Record<string, number>;
-        this.detail = data.detail;
-        this.voices = Array.from({ length: v.length / 6 }, (_, i) => {
-          const [id, x, y, level, source, pitch] = v.subarray(i * 6, i * 6 + 6);
-          return { id, x, y, level, source, pitch };
-        });
-        this.onReport(data.time, data.peaks);
-      } else if (data.take) this.takes.push(data.take);
-      else {
-        this.finish?.(encodeWav(this.takes, this.ctx.sampleRate));
-        this.takes = [];
-      }
+      // One that has been left may still have a report on the way.
+      if (node !== this.node) return;
+      hear(this, data);
+      this.onReport(data);
     };
     node.onprocessorerror = () => console.error('The audio engine stopped. Reload the page to restart it.');
     const made = { node, fader: new GainNode(this.ctx, { gain: 0 }) };
@@ -104,9 +112,13 @@ export class Synth {
     this.node = node;
     // What it was playing when it was left is over.
     this.post({ events: [{ type: 'panic' }, ...this.pending.splice(0)] });
-    fader.connect(this.ctx.destination);
+    fader.connect(this.out);
     fader.gain.setTargetAtTime(1, this.ctx.currentTime + 0.04, 0.02);
     if (this.watching) this.watchNode(node, true);
+  }
+
+  get sampleRate() {
+    return this.ctx.sampleRate;
   }
 
   private post(m: ToWorklet) {
@@ -161,6 +173,7 @@ export class Synth {
 
   /** Starts or stops feeding the probes. */
   watch(on: boolean) {
+    if (on === this.watching) return;
     this.watching = on;
     if (this.node) this.watchNode(this.node, on);
   }
@@ -172,19 +185,18 @@ export class Synth {
     });
   }
 
-  startRecording() {
-    this.takes = [];
-    this.recording = true;
-    this.post({ record: true });
-    this.onRecording(true);
+  /** Records what is heard from now on. `hear` gets the time it began at, the sound block by block, then null when it has faded out. */
+  startTake(hear: (said: Taped) => void) {
+    if (!this.tape) return false;
+    this.tape.port.onmessage = ({ data }: MessageEvent<Taped>) => hear(data);
+    this.tape.port.postMessage(null);
+    return true;
   }
-
-  stopRecording(): Promise<Blob> {
-    this.recording = false;
-    this.onRecording(false);
-    return new Promise((resolve) => {
-      this.finish = resolve;
-      this.post({ record: false });
-    });
+  endTake(seconds: number) {
+    this.tape?.port.postMessage(seconds);
+  }
+  /** Keeps the instrument quiet, as while a take is played back. */
+  hush(on: boolean) {
+    this.out.gain.setTargetAtTime(on ? 0 : 1, this.ctx.currentTime, 0.03);
   }
 }

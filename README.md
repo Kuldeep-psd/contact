@@ -91,14 +91,23 @@ npm run dev
 
 **Sound**, at the bottom, is a timeline of the last 16 seconds. You and whatever plays by itself (wind and trails, waves and what you kept, breeze and pins, streams, or drips and inks) have tracks of their own, with names where notes or chords begin, and M and S to mute or solo all but you. Beside them is the sound at this moment: its wave and spectrum, and the parts it is made of.
 
-MIDI keyboards connect from **Tune** (velocity, aftertouch, pitch wheel ±2, sustain pedal, mod wheel and CC 74 for brightness). **Record** saves a 24-bit WAV.
+MIDI keyboards connect from **Tune** (velocity, aftertouch, pitch wheel ±2, sustain pedal, mod wheel and CC 74 for brightness).
+
+**Record**, beside Sound, keeps one recording of the program you are in. Play it back, drag its ends to trim it, then export it as:
+
+- **Audio**: one 24-bit, 48 kHz WAV with a natural ending, named after its key and tempo.
+- **Video**: the performance played again and filmed without the buttons, at 4K and 60 frames a second (1080 on phones and tablets, and for videos over two minutes), wide, square or tall.
+- **Arrangement**: what you have set up, recorded or not, in a small `.contact` file. Drop it anywhere on Contact, or press Open arrangement, and it opens in its own program. Undo brings back what was there.
 
 ## How it is put together
 
 | | |
 | --- | --- |
-| `src/main.ts` | The shell: program menu, header, panels, recording, computer keyboard. |
-| `src/program.ts` | What a program is. To add one, write it, give it a sound that fits `src/synth/instrument.ts`, and list it in `main.ts` and `synth/worklet.ts`. |
+| `src/main.ts` | The shell: program menu, header, panels, opening arrangements, computer keyboard. `start.ts` is the page's entry. |
+| `src/recording.ts`, `take.ts` | The Record panel, and the recorder: the sound, and everything done while it is on. |
+| `src/video.ts`, `film.ts` | Making a video: the page opens itself out of sight, goes through the recording again a frame at a time, and each frame is encoded with [Mediabunny](https://mediabunny.dev). |
+| `src/arrangement.ts` | Reads and checks `.contact` files. Each program says what it keeps in its `keep` and `open`. |
+| `src/program.ts` | What a program is. To add one, write it, give it a sound that fits `src/synth/instrument.ts`, and list it in `programs.ts` and `synth/worklet.ts`. |
 | `src/synth/` | What the sounds share: the worklet, limiter, reverb and recording. Also Grass's sound: `voice.ts` is one blade, a morphing wavetable pad and a pair of blown, plucked strings, and `engine.ts` mixes voices into the ensemble, grain cloud, echo and reverb. |
 | `dsp/` | The reverb, written in [Faust](https://faust.grame.fr) and compiled to `src/synth/reverb.wasm` with `npm run dsp`. Only needed after editing it. |
 | `src/grass/` | `field.ts` is which pitch lives where, `player.ts` turns hands and keys into notes, `wind.ts` and `trails.ts` play by themselves, and `sway.ts`, `scene.ts` and `shaders.ts` move and draw it. |

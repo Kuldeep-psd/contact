@@ -1,3 +1,5 @@
+import { list, num, obj, phase, short, slotted, whole } from '../arrangement';
+import { film } from '../asked';
 import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
@@ -12,7 +14,7 @@ import { MOUTH, Scene, type BeadLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { COLUMNS } from './shaders';
 import { MOUTH_AT, SIZE, START } from './start';
-import { Streams, type Stream } from './streams';
+import { PACES, Streams, type Stream } from './streams';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#beads canvas')!;
 const labels = document.querySelector<HTMLElement>('#beads .names')!;
@@ -95,7 +97,7 @@ export function beads(shell: Shell): Program {
   function hit(x: number, pitch: number, material: number, force: number, rod?: Rod, source = 0, beat = beatNow()) {
     const time = synth.running ? tempo.timeAt(beat) : 0;
     const length = rod ? clamp(Math.hypot(rod.bx - rod.ax, rod.by - rod.ay) / (fall.width * 0.4)) : 0.5;
-    if (!document.hidden) landings.push({ beat, x, rod, force });
+    if (film || !document.hidden) landings.push({ beat, x, rod, force });
     made[++ids % made.length] = material;
     const e: BeadsEvent = { type: 'hit', id: ids, time, pitch, material, speed: force, length, x: clamp(x / fall.width), source };
     if (!early()) synth.send(e);
@@ -397,7 +399,7 @@ export function beads(shell: Shell): Program {
   begin(0);
 
   return {
-    settings, store: STORE, groups: GROUPS, scope,
+    settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, settles: 10,
     changed(which) {
       if (!which || ['key', 'scale', 'octave', 'temperament', 'names'].includes(which)) tune();
       pushSound();
@@ -431,6 +433,7 @@ export function beads(shell: Shell): Program {
       shift(cols, rows) {
         shift.col = Math.max(0, Math.min(tuning.size - 1, shift.col + cols));
         shift.row = Math.max(0, Math.min(3, shift.row + rows));
+        return { ...shift };
       },
       up(key) {
         const note = keys.get(key);
@@ -542,6 +545,30 @@ export function beads(shell: Shell): Program {
       synth.send({ type: 'panic' });
       hands.clear();
       showCursor();
+    },
+    keep: () => ({
+      material: settings.material,
+      rods: fall.rods.map(({ ax, ay, bx, by }) => ({ ax: short(ax, 2), ay: short(ay, 2), bx: short(bx, 2), by: short(by, 2) })),
+      streams: streams.list.map(({ slot, mute, solo, x, y, material, start, beats }) => ({ slot, mute, solo, x: short(x, 2), y: short(y, 2), material, beats, start: phase(start, beats) })),
+    }),
+    open(kept) {
+      const { material, rods, streams: saved } = obj(kept);
+      this.letGo();
+      for (const s of streams.list) drain(s);
+      settings.material = MATERIALS.find((m) => m === material) ?? DEFAULTS.material;
+      const [w, h] = [fall.width, fall.height];
+      // A line can reach a little way off the stage.
+      fall.rods = list(rods, MOST_RODS).map((r) => ({ ax: num(r.ax, -w, 2 * w), ay: num(r.ay, -h, 2 * h), bx: num(r.bx, -w, 2 * w), by: num(r.by, -h, 2 * h) })).filter((r) => Math.hypot(r.bx - r.ax, r.by - r.ay) >= SHORT);
+      chosen = undefined;
+      streams.list.length = 0;
+      for (const { slot, mute, solo, ...s } of slotted(saved)) {
+        const beats = PACES.find((p) => p === s.beats) ?? PACES[0];
+        streams.list.push({ slot, mute, solo, ...clear(num(s.x, 0, w), num(s.y, 0, h)), material: whole(s.material, 0, MATERIALS.length - 1), beats, start: num(s.start, 0, beats), count: 0 });
+      }
+      streams.skip(beatNow());
+      rethink();
+      syncButtons();
+      show();
     },
   };
 }

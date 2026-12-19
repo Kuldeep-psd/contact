@@ -53,6 +53,15 @@ export class Water {
     this.spin = new Float32Array(w * h);
   }
 
+  /** How the water itself is moving, to go on from later. */
+  get motion() {
+    return { flow: this.flow.slice(), wells: this.wells.map((w) => ({ ...w })), time: this.time };
+  }
+  set motion({ flow, wells, time }) {
+    this.flow.set(flow);
+    Object.assign(this, { wells, time });
+  }
+
   /** A drop falls, and pushes what is there aside. `size` is 1 for an ordinary one. */
   well(u: number, v: number, size: number, clear = false) {
     if (this.wells.length >= 24) this.wells.shift();

@@ -202,7 +202,6 @@ nav button:disabled { opacity: 0.45; cursor: default; background: none; }
 .touch { display: none; }
 /* Fingers cannot hover. */
 @media (hover: none) { #hover, .mouse { display: none; } .touch { display: inline; } }
-#record[aria-pressed="true"] { background: #8a4a52; color: #fff6ee; }
 
 #hint {
   position: fixed; inset: 15% 24px auto; text-align: center; text-wrap: balance; pointer-events: none;
@@ -222,15 +221,60 @@ body[data-program='ice'] #hint { width: fit-content; max-width: calc(100% - 48px
 }
 #panel.open { visibility: visible; opacity: 1; transform: none; }
 /* What lies under the stage. */
-#sound {
-  position: fixed; left: 50%; bottom: var(--drawer, 0px); transform: translateX(-50%); min-height: 36px; padding: 0 20px;
-  border-radius: 12px 12px 0 0; background: var(--panel); color: var(--panel-ink); font-weight: 550;
-}
-#sound:hover { background: var(--panel-up); }
+#tabs { position: fixed; left: 50%; bottom: var(--drawer, 0px); transform: translateX(-50%); display: flex; border-radius: 12px 12px 0 0; overflow: hidden; background: var(--panel); color: var(--panel-ink); }
+#tabs button { min-height: 36px; padding: 0 20px; font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; outline-offset: -4px; outline-color: var(--panel-ink); }
+#tabs button:hover { background: var(--panel-up); }
+.drawn #tabs [aria-expanded='false'] { color: var(--panel-soft); }
+#tabs .on { background: #a63d45; color: #fff; }
 #scope {
   position: fixed; inset: auto 0 0; padding: 12px var(--edge) max(14px, env(safe-area-inset-bottom)); background: var(--panel); color: var(--panel-ink);
   display: grid; grid-template-columns: 3fr 2fr; gap: 0 40px;
 }
+/* One recording: to hear and trim above, and what to make of it below. */
+#recorder {
+  position: fixed; inset: auto 0 0; padding: 16px var(--edge) max(16px, env(safe-area-inset-bottom)); background: var(--panel); color: var(--panel-ink);
+  --mark: #f0cd74; display: grid; gap: 14px; color-scheme: dark;
+}
+#recorder button:not([role]), #recorder select { min-height: 40px; padding: 0 16px; border-radius: 10px; background: var(--chip); font-weight: 550; white-space: nowrap; }
+#recorder button:not([role]):hover { background: var(--chip-up); }
+#recorder button:disabled { opacity: 0.5; cursor: default; }
+#recorder :focus-visible { outline-color: var(--panel-ink); }
+#take { display: flex; align-items: center; gap: 10px; }
+#recorder #record { min-width: 128px; background: #a63d45; color: #fff; }
+#recorder #record:hover:enabled { background: #b8474f; }
+#record::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: currentColor; }
+#record[aria-pressed='true']::before { border-radius: 2px; }
+#play { min-width: 76px; }
+#wave { position: relative; flex: 1; min-width: 0; height: 56px; margin: 0 8px; }
+#wave canvas { display: block; width: 100%; height: 100%; }
+/* A thin line to see, and room around it to take hold of. */
+#wave button { position: absolute; top: -4px; bottom: -4px; width: 28px; transform: translateX(-50%); cursor: ew-resize; touch-action: none; border-radius: 6px; }
+#wave button::before { content: ''; position: absolute; inset: 0 12px; border-radius: 2px; background: var(--panel-ink); }
+#wave button::after { content: ''; position: absolute; left: 9px; right: 9px; top: 50%; height: 18px; transform: translateY(-50%); border-radius: 4px; background: var(--panel-ink); }
+#length { min-width: 6ch; color: var(--panel-soft); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+#out { display: flex; align-items: center; gap: 12px; }
+#export { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
+#export p { flex: 1; min-width: 0; color: var(--panel-soft); font-size: 14px; text-wrap: balance; }
+#export > label { display: flex; align-items: center; gap: 8px; }
+#export option { background: var(--panel-up); }
+.kinds { display: flex; padding: 3px; border-radius: 11px; background: var(--chip); }
+.kinds label { position: relative; display: grid; place-items: center; min-height: 34px; padding: 0 14px; border-radius: 8px; font-weight: 550; color: var(--panel-soft); cursor: pointer; }
+.kinds input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.kinds label:has(:checked) { background: var(--chip-up); color: var(--panel-ink); }
+.kinds label:has(:focus-visible) { outline: 2px solid var(--panel-ink); }
+#recorder #save { background: var(--panel-ink); color: var(--panel); }
+#recorder #save:hover:enabled { background: #fff; }
+#notices { position: fixed; z-index: 3; left: 0; right: 0; bottom: calc(var(--drawer, 0px) + 52px); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+#notices div {
+  display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 24px); pointer-events: auto;
+  padding: 10px 18px; border-radius: 12px; background: var(--panel); color: var(--panel-ink); box-shadow: 0 4px 20px #0005;
+}
+#notices button { font-weight: 600; min-height: 32px; white-space: nowrap; text-decoration: underline; text-underline-offset: 4px; }
+#dropping {
+  position: fixed; z-index: 4; inset: 12px; display: grid; place-items: center; border-radius: 16px; pointer-events: none;
+  background: color-mix(in srgb, var(--panel) 72%, transparent); color: var(--panel-ink); font-size: 24px; font-weight: 600; outline: 2px dashed var(--panel-ink); outline-offset: -10px;
+}
+.film { position: fixed; left: 0; top: 0; border: 0; opacity: 0; pointer-events: none; z-index: -1; }
 #scope > div { display: flex; flex-direction: column; height: 264px; min-width: 0; }
 #scope header { display: flex; justify-content: space-between; align-items: baseline; padding: 0 0 8px; position: static; }
 #scope h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
@@ -276,7 +320,12 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
   nav button { padding: 0 10px; }
   #scope { grid-template-columns: 1fr 1fr; gap: 0 24px; }
 }
-@media (max-height: 560px) { #scope { max-height: 50dvh; overflow-y: auto; } }
+@media (max-width: 1000px) {
+  #out { align-items: end; }
+  #export { flex-wrap: wrap; }
+  #export p { flex: 1 1 220px; }
+}
+@media (max-height: 560px) { #scope, #recorder { max-height: 50dvh; overflow-y: auto; } }
 @media (max-width: 700px) {
   /* The buttons stay above the Sound panel, which leaves room for them. */
   header { z-index: 1; grid-template-columns: 1fr auto; --edge: max(16px, env(safe-area-inset-left)); }
@@ -292,9 +341,22 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
   .switch[aria-pressed='false'] { color: inherit; opacity: 0.75; }
   .switch[aria-pressed='true'], #tune[aria-expanded='true'] { background: color-mix(in srgb, var(--panel-ink) 20%, transparent); }
   #panel { width: auto; left: 12px; bottom: max(calc(78px + env(safe-area-inset-bottom)), calc(var(--drawer, 0px) + 12px)); }
-  #sound { left: auto; right: 12px; transform: none; bottom: max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)); border-radius: 12px; }
-  #sound[aria-expanded='true'] { border-radius: 12px 12px 0 0; }
-  .watching nav { background: var(--panel); padding-top: 10px; }
+  #tabs { left: auto; right: 12px; transform: none; bottom: max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)); border-radius: 12px; }
+  .drawn #tabs { border-radius: 12px 12px 0 0; }
+  .drawn nav { background: var(--panel); padding-top: 10px; }
+  #recorder { padding: 16px 16px calc(74px + env(safe-area-inset-bottom)); }
+  #take { display: grid; grid-template-columns: 1fr auto auto; }
+  #wave { grid-area: 1 / 1 / 2 / 3; margin: 0 14px; }
+  #length { grid-area: 1 / 3; }
+  #out { flex-wrap: wrap; }
+  .kinds { flex: 1 1 100%; }
+  .kinds label { flex: 1; padding: 0 8px; min-height: 40px; }
+  #export { display: contents; }
+  #export p { flex: 1 1 160px; }
+  #export [hidden] + p { flex-basis: 100%; }
+  #recorder :is(#save, #open) { flex: 1 1 40%; padding: 0 8px; }
+  #recorder button:not([role]), #recorder select { min-height: 44px; }
+  #notices { bottom: calc(max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)) + 46px); }
   #scope { grid-template-columns: 1fr; gap: 18px; height: 46dvh; overflow-y: auto; padding: 12px 16px calc(78px + env(safe-area-inset-bottom)); }
   #scope > div { height: auto; }
   .tracks section { flex: 0 0 34px; grid-template: 100% / 74px 32px 32px 1fr; }

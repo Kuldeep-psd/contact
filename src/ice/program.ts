@@ -1,3 +1,4 @@
+import { list, mixed, num, obj, phase, short, slotted, whole } from '../arrangement';
 import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
@@ -482,7 +483,7 @@ export function ice(shell: Shell): Program {
   let written = 0;
   let quieted = false;
   return {
-    settings, store: STORE, groups: GROUPS, scope,
+    settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, settles: 6,
     changed(which) {
       if (!which || which === 'sheets') {
         if (pond.floes.length !== settings.sheets) {
@@ -524,6 +525,7 @@ export function ice(shell: Shell): Program {
       shift(cols, rows) {
         shift.col = Math.max(0, Math.min(tuning.size - 1, shift.col + cols));
         shift.row = Math.max(0, Math.min(4, shift.row + rows));
+        return { ...shift };
       },
       up(key) {
         const voice = keys.get(key);
@@ -664,6 +666,42 @@ export function ice(shell: Shell): Program {
       dips = [];
       this.keys.silence();
       showCursor();
+    },
+    keep: () => ({
+      sheets: pond.floes.map(({ x, y, homeX, homeY, turn }) => ({ x: short(x, 1), y: short(y, 1), homeX: short(homeX, 1), homeY: short(homeY, 1), turn: short(turn) })),
+      parts: parts.list.map(({ slot, mute, solo, start, beats, hits, rubs }) => ({
+        slot, mute, solo, beats, start: phase(start, beats),
+        hits: hits.map(({ i, beat, vel, bright }) => ({ i, beat: short(beat), vel: short(vel), bright: short(bright) })),
+        rubs: rubs.map(({ i, beat, speed, bright, x, y }) => ({ i, beat: short(beat), speed: short(speed, 3), bright: short(bright, 3), x: short(x, 3), y: short(y, 3) })),
+      })),
+      waves: { ...waveTrack },
+    }),
+    open(kept) {
+      this.letGo();
+      hush(true);
+      waves = [];
+      dips = [];
+      for (const p of parts.list) settle(p);
+      parts.empty();
+      const { width, height } = pond;
+      list(obj(kept).sheets, pond.floes.length).forEach((s, i) => {
+        const f = pond.floes[i];
+        const [x, y] = [num(s.x, 0, width, f.x), num(s.y, 0, height, f.y)];
+        Object.assign(f, { x, y, vx: 0, vy: 0, homeX: num(s.homeX, 0, width, x), homeY: num(s.homeY, 0, height, y), turn: num(s.turn, -1e4, 1e4, f.turn), spin: 0 });
+      });
+      pushPlaces();
+      const on = (i: unknown) => whole(i, 0, pond.floes.length - 1);
+      for (const { slot, mute, solo, beats, start, hits, rubs } of slotted(obj(kept).parts)) {
+        const loop = whole(num(beats, BAR, 2 * BAR * 4) / BAR, 1, 8) * BAR;
+        const part = {
+          hits: list(hits, 500).map((h) => ({ i: on(h.i), beat: num(h.beat, 0, loop), vel: num(h.vel, 0, 1), bright: num(h.bright, 0, 1) })),
+          rubs: list(rubs, 2000).map((r) => ({ i: on(r.i), beat: num(r.beat, 0, loop), speed: num(r.speed, 0, 1), bright: num(r.bright, 0, 1), x: num(r.x, -2, 2, 0), y: num(r.y, -2, 2, 0) })),
+        };
+        if (part.hits.length || part.rubs.length) parts.put({ slot, mute, solo, beats: loop, start: num(start, 0, loop), ...part }, synth.time);
+      }
+      Object.assign(waveTrack, mixed(obj(kept).waves));
+      open();
+      mix();
     },
   };
 }

@@ -29,6 +29,8 @@ export interface Trail extends Kept {
 const MOST = SOURCES - 2;
 /** A press shorter than this, in seconds, is a tap: a trail plucks it, and it leaves no trail of its own. */
 const TAP = 0.4;
+/** More notes than any hand could draw into a loop. */
+const DENSEST = 2000;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** Every tuft whose heart a path passes over, in order. */
@@ -84,6 +86,16 @@ export class Trails {
     return trail;
   }
 
+  /** Puts back one that was saved, at the same place in its loop. */
+  put(saved: Pick<Trail, 'slot' | 'mute' | 'solo' | 'points' | 'beats' | 'start' | 'held'>, now: number) {
+    const beat = this.tempo.beatAt(now);
+    const start = saved.start + Math.floor((beat - saved.start) / saved.beats) * saved.beats;
+    const trail: Trail = { ...saved, start, done: beat, seg: 1, notes: [] };
+    this.score(trail);
+    this.list.push(trail);
+    this.onChange();
+  }
+
   private score(t: Trail) {
     const { points } = t;
     const seconds = Math.max(0.05, points[points.length - 1].t);
@@ -91,7 +103,7 @@ export class Trails {
     // It begins with the note that was pressed, wherever between the clumps that was.
     let last = this.field.tuftAt(points[0].x, points[0].y);
     hits.push({ tuft: last, raw: 0, vel: 0.5 });
-    for (let i = 1; i < points.length; i++) {
+    for (let i = 1; i < points.length && hits.length < DENSEST; i++) {
       const [a, b] = [points[i - 1], points[i]];
       const speed = this.field.distance(a, b) / Math.max(0.005, b.t - a.t);
       for (const { tuft, along } of crossed(this.field, a, b, last)) {

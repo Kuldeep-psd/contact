@@ -25,6 +25,8 @@
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@mediabunny/aac-encoder": "^1.66.8",
+    "mediabunny": "^1.66.8",
     "three": "^0.187.0",
     "tonal": "^6.20.0",
     "webmidi": "^3.3.1"

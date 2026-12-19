@@ -1,3 +1,5 @@
+import { film } from './asked';
+
 /** What every program has, and what carries over when you change program. */
 export interface Common {
   key: string;
@@ -21,6 +23,8 @@ export function load<S extends object>(store: string, defaults: S): S {
 }
 
 export function save(store: string, s: object) {
+  // A film goes through what was done once more, which is not doing it again.
+  if (film) return;
   try {
     localStorage.setItem(store, JSON.stringify(s));
   } catch {

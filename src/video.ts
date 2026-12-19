@@ -1,0 +1,145 @@
+import type { AudioCodec, VideoCodec } from 'mediabunny';
+import { coarse, narrow } from './device';
+import type { Make } from './film';
+import { HEAD } from './synth/wav';
+import { Pace } from './pace';
+import type { Take } from './take';
+
+export const SHAPES = { wide: [1920, 1080], square: [1080, 1080], tall: [1080, 1920] } as const;
+export type Shape = keyof typeof SHAPES;
+/** shortcut: a whole video is held in memory, so this is as many seconds as fit; write it to disk as it is made if anyone needs more. */
+export const LONGEST = coarse ? 180 : 300;
+const RATE = 60;
+/** How much larger than its shape a video is, and the bits a second that takes: thousands of moving blades smear with any less. */
+const FINE = { by: 2, bits: 60e6 };
+const PLAIN = { by: 1, bits: 24e6 };
+/** Phones and tablets have less memory, and a long video at its finest would not fit in any. */
+const detail = (seconds: number) => (coarse || seconds > 120 ? PLAIN : FINE);
+export const measure = (shape: Shape, seconds: number) => SHAPES[shape].map((n) => n * detail(seconds).by);
+
+/** Opens a page that nobody sees, which goes through the recording again. `width` and `height` are the pixels it draws, `fine` how many to one of the page's. */
+async function open(width: number, height: number, fine: number, signal: AbortSignal) {
+  const frame = Object.assign(document.createElement('iframe'), { className: 'film', tabIndex: -1, ariaHidden: 'true' });
+  Object.assign(frame.style, { width: `${width / fine}px`, height: `${height / fine}px` });
+  const ready = new Promise<Make>((resolve, reject) => {
+    addEventListener('film', (e) => resolve((e as CustomEvent<Make>).detail), { once: true, signal });
+    signal.addEventListener('abort', () => reject(signal.reason));
+    setTimeout(() => reject(new Error('The video could not be started. Reload the page and try again.')), 20000);
+  });
+  frame.src = `${location.pathname}#film=${fine}&stage=${narrow ? 'tall' : 'wide'}`;
+  document.body.append(frame);
+  return { frame, ready };
+}
+
+/** Gives the page a moment, without the wait that timers have in a hidden one. */
+const { port1, port2 } = new MessageChannel();
+const breathe = () =>
+  new Promise<void>((resolve) => {
+    port1.onmessage = () => resolve();
+    port2.postMessage(0);
+  });
+
+/** Films a recording between two of its moments. `audio` is its sound between them. */
+export async function video(take: Take, from: number, audio: Blob, shape: Shape, signal: AbortSignal, progress: (part: number) => void) {
+  const m = await import('mediabunny');
+  const { sampleRate } = take;
+  const seconds = (audio.size - HEAD) / 6 / sampleRate;
+  const sound = { numberOfChannels: 2, sampleRate, quality: new m.Quality({ bitrate: 256e3 }) };
+  const [w, h] = SHAPES[shape];
+  // An MP4 opens everywhere, so a smaller one is better than a finer WebM.
+  let codec: VideoCodec | null = null;
+  let { by, bits } = PLAIN;
+  for (const codecs of [['avc'], ['vp9', 'vp8']] as VideoCodec[][])
+    for (const d of new Set([detail(seconds), PLAIN])) {
+      if (codec) break;
+      ({ by, bits } = d);
+      codec = await m.getFirstEncodableVideoCodec(codecs, { width: w * by, height: h * by, frameRate: RATE, quality: new m.Quality({ bitrate: bits }) });
+    }
+  const [width, height] = [w * by, h * by];
+  if (!codec) throw new Error('This browser cannot make videos. A current Chrome, Edge, Safari or Firefox can.');
+  let heard: AudioCodec | null = null;
+  if (codec === 'avc') {
+    if (!(await m.canEncodeAudio('aac', sound))) (await import('@mediabunny/aac-encoder')).registerAacEncoder();
+    heard = 'aac';
+  } else heard = 'opus';
+  const output = new m.Output({ format: codec === 'avc' ? new m.Mp4OutputFormat({ fastStart: 'in-memory' }) : new m.WebMOutputFormat(), target: new m.BufferTarget() });
+  const picture = document.createElement('canvas');
+  Object.assign(picture, { width, height });
+  const g = picture.getContext('2d', { alpha: false })!;
+  const pictures = new m.CanvasSource(picture, { codec, quality: new m.Quality({ bitrate: bits }), keyFrameInterval: 2 });
+  const sounds = new m.AudioSampleSource({ codec: heard, quality: sound.quality });
+  output.addVideoTrack(pictures, { frameRate: RATE });
+  output.addAudioTrack(sounds);
+
+  signal.throwIfAborted();
+  // Drawn as finely as a good screen does, whatever the size of the video. Phones lay it out for a small one.
+  const [fine, drawn] = narrow ? [Math.min(w, h) / 405, [w, h]] : [FINE.by, [w * FINE.by, h * FINE.by]];
+  Pace.held = true;
+  const { frame, ready } = await open(drawn[0], drawn[1], fine, signal);
+  try {
+    const make = await ready;
+    await output.start();
+    const film = make(take, drawn[0], drawn[1]);
+    // What was cut off at the start is gone through as well, as it led to the rest.
+    let since = performance.now();
+    const rest = async () => {
+      if (performance.now() - since > 30) {
+        await breathe();
+        since = performance.now();
+      }
+      signal.throwIfAborted();
+    };
+    for (let t = 0; t < from; t += 2 / RATE) {
+      film.frame(t);
+      await rest();
+    }
+    const frames = Math.max(1, Math.round(seconds * RATE));
+    let second = 0;
+    for (let n = 0; n < frames; n++) {
+      const t = from + n / RATE;
+      film.frame(t);
+      g.drawImage(film.canvas, 0, 0, width, height);
+      for (const h of film.hands) mark(g, h.x * width, h.y * height, h.down, t - h.since, Math.min(width, height) / 1080);
+      await pictures.add(n / RATE, 1 / RATE);
+      if (n / RATE >= second) {
+        const size = sampleRate * 6;
+        const bytes = new DataView(await audio.slice(HEAD + second * size, HEAD + (second + 1) * size).arrayBuffer());
+        const data = new Float32Array(bytes.byteLength / 3);
+        for (let i = 0; i < data.length; i++) data[i] = (bytes.getUint16(i * 3, true) | (bytes.getInt8(i * 3 + 2) << 16)) / 8388608;
+        if (data.length) {
+          const sample = new m.AudioSample({ data, format: 'f32', numberOfChannels: 2, sampleRate, timestamp: second });
+          await sounds.add(sample);
+          sample.close();
+        }
+        second++;
+      }
+      progress(n / frames);
+      await rest();
+    }
+    await output.finalize();
+    return { file: new Blob([output.target.buffer!], { type: codec === 'avc' ? 'video/mp4' : 'video/webm' }), kind: codec === 'avc' ? 'mp4' : 'webm' };
+  } finally {
+    Pace.held = false;
+    if (output.state === 'started') await output.cancel();
+    frame.remove();
+  }
+}
+
+/** Shows a hand, so that it can be seen being played. One that only points fades when it has not moved for a while. */
+function mark(g: CanvasRenderingContext2D, x: number, y: number, down: boolean, still: number, size: number) {
+  const there = down ? 1 : Math.max(0, Math.min(1, 2 - still)) * 0.7;
+  if (!there) return;
+  g.globalAlpha = there;
+  for (const [colour, width] of [['#0007', 6], ['#fff', 3]] as const) {
+    g.beginPath();
+    g.arc(x, y, (down ? 26 : 15) * size, 0, 2 * Math.PI);
+    g.strokeStyle = colour;
+    g.lineWidth = width * size;
+    g.stroke();
+  }
+  if (down) {
+    g.fillStyle = '#fff5';
+    g.fill();
+  }
+  g.globalAlpha = 1;
+}

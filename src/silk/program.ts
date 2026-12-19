@@ -1,3 +1,4 @@
+import { mixed, num, obj, short, slotted } from '../arrangement';
 import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
@@ -386,7 +387,7 @@ export function silk(shell: Shell): Program {
   breezeButton.onclick = () => setBreeze(!settings.breezeOn);
 
   return {
-    settings, store: STORE, groups: GROUPS, scope,
+    settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, settles: 4,
     changed(which) {
       if (!which || ['key', 'scale', 'octave', 'temperament', 'names'].includes(which)) {
         tune();
@@ -433,6 +434,7 @@ export function silk(shell: Shell): Program {
       shift(cols, rows) {
         shift.col = Math.max(0, Math.min(tuning.size - 1, shift.col + cols));
         shift.row = Math.max(0, Math.min(4, shift.row + rows));
+        return { ...shift };
       },
       up(key) {
         const note = keys.get(key);
@@ -513,6 +515,29 @@ export function silk(shell: Shell): Program {
       freed.fill(0);
       synth.send({ type: 'panic' });
       showCursor();
+    },
+    keep() {
+      const spot = ({ x, y }: { x: number; y: number }) => ({ x: short(x), y: short(y) });
+      return {
+        pins: pins.list.map(({ slot, mute, solo, u, v, from, to, pull, open }) => ({ slot, mute, solo, u: short(u), v: short(v), from: spot(from), to: spot(to), pull: short(pull), open: short(open) })),
+        breeze: { ...breezeTrack },
+      };
+    },
+    open(kept) {
+      this.letGo();
+      pins.list.forEach(drop);
+      pins.list.length = 0;
+      const spot = (p: unknown) => ({ x: num(obj(p).x, 0, 1, 0.5), y: num(obj(p).y, 0, 1, 0.5) });
+      for (const { slot, mute, solo, ...p } of slotted(obj(kept).pins)) {
+        const [u, v] = [num(p.u, 0, 1, 0.5), num(p.v, 0, 1, 0.5)];
+        const { pitches, name } = chordAt(u, v);
+        pins.list.push({ slot, mute, solo, u, v, pitches, group: take(), id: naming(name), from: spot(p.from), to: spot(p.to), pull: num(p.pull, 0, 1), open: num(p.open, 0, 1), start: 0, beats: 4 });
+      }
+      pins.time(settings.bars, synth.time);
+      Object.assign(breezeTrack, mixed(obj(kept).breeze));
+      said.clear();
+      show();
+      pins.list.forEach(sing);
     },
   };
 }

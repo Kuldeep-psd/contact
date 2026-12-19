@@ -56,7 +56,6 @@
         <button id="inking" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: a press leaves ink that goes on sounding. Off: it sounds only while you hold it. Hold Shift for the other.">Ink</button>
         <button id="drip" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: clear drops fall in time, each with a soft note, and push the ink aside.">Drip</button>
         <button id="wash" data-for="ink" hidden type="button" title="Wash all the ink out">Wash</button>
-        <button id="record" type="button" aria-pressed="false" title="Record what you play to a WAV file" disabled>Record</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
     </header>
@@ -65,8 +64,40 @@
 
     <p id="hint"><span class="mouse"></span><span class="touch"></span></p>
 
-    <button id="sound" type="button" aria-expanded="false" aria-controls="scope" title="See how the sound is put together">Sound</button>
+    <div id="tabs">
+      <button id="sound" type="button" aria-expanded="false" aria-controls="scope" title="See how the sound is put together">Sound</button>
+      <button id="recording" type="button" aria-expanded="false" aria-controls="recorder" title="Record, export and open">Record</button>
+    </div>
+    <div id="notices" role="status"></div>
+    <p id="dropping" hidden>Drop it to open the arrangement</p>
     <aside id="scope" aria-label="How the sound is put together" hidden></aside>
+    <aside id="recorder" aria-label="Record and export" hidden>
+      <div id="take">
+        <button id="record" type="button" aria-pressed="false" disabled>Record</button>
+        <button id="play" type="button" hidden>Play</button>
+        <div id="wave">
+          <canvas aria-hidden="true"></canvas>
+          <button id="from" type="button" role="slider" aria-label="Where it starts" hidden></button>
+          <button id="to" type="button" role="slider" aria-label="Where it ends" hidden></button>
+        </div>
+        <output id="length" aria-live="off"></output>
+        <button id="discard" type="button" hidden>Discard</button>
+      </div>
+      <div id="out">
+        <form id="export" autocomplete="off">
+          <div class="kinds" role="radiogroup" aria-label="What to export">
+            <label><input type="radio" name="kind" value="audio" checked />Audio</label>
+            <label><input type="radio" name="kind" value="video" />Video</label>
+            <label><input type="radio" name="kind" value="arrangement" />Arrangement</label>
+          </div>
+          <label hidden>Shape <select id="shape"><option value="wide">Wide, 16:9</option><option value="square">Square</option><option value="tall">Tall, 9:16</option></select></label>
+          <p id="about"></p>
+          <button id="save">Export audio</button>
+        </form>
+        <button id="open" type="button" title="Or drop a .contact file anywhere on the page">Open arrangement</button>
+        <input id="file" type="file" hidden aria-label="Arrangement to open" />
+      </div>
+    </aside>
 
     <aside id="panel" aria-label="Tune the instrument">
       <div id="controls"></div>
@@ -110,6 +141,6 @@
       </fieldset>
       <button id="reset" type="button">Reset everything</button>
     </aside>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/start.ts"></script>
   </body>
 </html>

@@ -91,6 +91,16 @@ export class Parts {
     return part;
   }
 
+  /** Puts back one that was saved, at the same place in its loop. */
+  put(saved: Pick<Part, 'slot' | 'mute' | 'solo' | 'start' | 'beats' | 'hits' | 'rubs'>, now: number) {
+    const beat = this.tempo.beatAt(now);
+    const start = saved.start + (Math.floor((beat - saved.start) / saved.beats) - 1) * saved.beats;
+    const part: Part = { ...saved, start, calls: [], done: beat };
+    this.plan(part);
+    this.list.push(part);
+    this.onChange();
+  }
+
   /** Every tap sends a wave, unless one has only just left; a long song sends one every bar. */
   private plan(p: Part) {
     p.calls = [];

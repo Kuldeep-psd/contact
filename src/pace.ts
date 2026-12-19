@@ -1,21 +1,25 @@
+import { film } from './asked';
+
 /**
  * How sharp to draw. Gives up sharpness for smoothness, but only where that works: browsers also cap the frame rate
  * themselves (low power mode, for one), and then a blurrier picture would be no faster.
  */
 export class Pace {
+  /** While a video is made everything is slower, which says nothing about how it runs. */
+  static held = false;
   ratio: number;
   private pace = 1 / 60;
   private frames = 0;
-  private settled = false;
+  private settled = !!film;
   private before: { pace: number; ratio: number } | null = null;
 
   constructor(narrow: boolean) {
-    this.ratio = Math.min(devicePixelRatio, narrow ? 1.75 : 2);
+    this.ratio = film || Math.min(devicePixelRatio, narrow ? 1.75 : 2);
   }
 
   /** Call once a frame. True when the sharpness has just changed. */
   step(dt: number) {
-    if (this.settled || dt > 0.2) return false;
+    if (this.settled || Pace.held || dt > 0.2) return false;
     this.pace += (dt - this.pace) * 0.04;
     if (++this.frames < 90) return false;
     this.frames = 0;

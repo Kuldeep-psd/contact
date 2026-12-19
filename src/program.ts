@@ -1,12 +1,12 @@
 import type { Group } from './panel';
 import type { Scope } from './scope';
 import type { Common } from './settings';
-import type { Synth } from './synth/synth';
+import type { Sound } from './synth/synth';
 import type { Tempo } from './tempo';
 
 /** What a program is given: the parts of the instrument that all of them share. */
 export interface Shell {
-  synth: Synth;
+  synth: Sound;
   tempo: Tempo;
   /** Seconds on the page's clock, which never pauses. */
   clock(): number;
@@ -26,8 +26,8 @@ export interface Keys {
   note(key: string, midi: number, vel: number): void;
   /** A key on the computer's keyboard, by its place there. */
   place(key: string, col: number, row: number, vel: number): void;
-  /** Moves what the computer's keyboard reaches. */
-  shift(cols: number, rows: number): void;
+  /** Moves what the computer's keyboard reaches. Returns how far it now is from where it began. */
+  shift(cols: number, rows: number): { col: number; row: number };
   up(key: string): void;
   shape(key: string, change: { timbre?: number; press?: number }): void;
   bend(semitones: number): void;
@@ -41,6 +41,7 @@ export interface Keys {
 /** One thing to play, with a sound of its own. The shell runs whichever is up. */
 export interface Program {
   readonly settings: Common;
+  readonly defaults: Common;
   /** Where its settings are kept. */
   readonly store: string;
   // Each program has settings of its own; the panel only passes their names back.
@@ -63,4 +64,10 @@ export interface Program {
   letGo(): void;
   /** Stops dead, and stops what plays by itself. */
   stop(): void;
+  /** All that was set up here, as plain data. `film` adds what only matters for going on from this very moment. */
+  keep(film?: boolean): object;
+  /** Puts back what `keep` gave, in place of what there is. It may come from a file, so it is checked. */
+  open(kept: unknown): void;
+  /** Seconds until it looks as it did, once opened: what is in the air, and what was swaying, is not kept. */
+  readonly settles: number;
 }
