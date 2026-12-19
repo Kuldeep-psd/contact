@@ -222,6 +222,15 @@ describe('cloth', () => {
       long.push(Math.hypot(a.x - b.x, a.y - b.y) / (0.02 * 1440 * 1.1));
     }
     expect(Math.max(...long)).toBeLessThan(1.9);
+    // Nor does it lie over itself: hardly a cell has turned away from you.
+    let turned = 0;
+    const row = c.cols * 4;
+    for (let p = 0; p < c.at.length - row; p += 4) {
+      if (p % row === row - 4) continue;
+      const [x, y] = [c.at[p], c.at[p + 1]];
+      if ((c.at[p + 4] - x) * (c.at[p + row + 1] - y) < (c.at[p + 5] - y) * (c.at[p + row] - x)) turned++;
+    }
+    expect(turned / (c.cols * c.rows)).toBeLessThan(0.005);
   });
 
   test('pulling it to pieces does not break it, and it follows the window', () => {

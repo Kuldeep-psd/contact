@@ -129,7 +129,7 @@ export class Cloth {
         const apart = Math.hypot(ax, ay) || 1;
         keep(o.x, o.y, apart + slack * 0.6);
         const along = ((x - o.x) * ax + (y - o.y) * ay) / apart;
-        const short = apart * 0.3 - along;
+        const short = apart * 0.5 - along;
         if (short > 0) [x, y] = [x + (ax / apart) * short, y + (ay / apart) * short];
       }
     }
@@ -214,8 +214,47 @@ export class Cloth {
         this.threads(0, 2, ry * 1.99, 0.3);
       }
       for (const h of holds) this.hold(h);
+      this.part(1, 0, 0, gx * 0.2);
+      this.part(0, 1, 1, gy * 0.2);
+      this.unturn(gx * gy * 0.06);
       this.hang();
     }
+  }
+
+  /** Keeps neighbours in order along x (0) or y (1), so that spare cloth stands up in a ridge and never lies over itself. */
+  private part(across: number, down: number, axis: number, least: number) {
+    const { at, cols, rows } = this;
+    const hop = (down * cols + across) * 4;
+    for (let j = 0; j < rows - down; j++) {
+      let p = j * cols * 4 + axis;
+      for (const end = ((j + 1) * cols - across) * 4; p < end; p += 4) {
+        const short = least - (at[p + hop] - at[p]);
+        if (short <= 0) continue;
+        at[p] -= short / 2;
+        at[p + hop] += short / 2;
+      }
+    }
+  }
+
+  /** The same for the corners of every cell: each has to face you, by at least this much area. */
+  private unturn(least: number) {
+    const { cols, rows } = this;
+    const down = cols * 4;
+    for (let j = 0; j < rows - 1; j++)
+      for (let p = j * down, end = p + down - 4; p < end; p += 4) {
+        this.corner(p, p + 4, p + down, least);
+        this.corner(p + down + 4, p + down, p + 4, least);
+      }
+  }
+  private corner(p: number, q: number, r: number, least: number) {
+    const { at } = this;
+    const ax = at[q] - at[p], ay = at[q + 1] - at[p + 1], bx = at[r] - at[p], by = at[r + 1] - at[p + 1];
+    const short = least - (ax * by - ay * bx);
+    if (short <= 0) return;
+    const push = short / (ax * ax + ay * ay + bx * bx + by * by + (by - ay) ** 2 + (ax - bx) ** 2 + 1e-6);
+    at[q] += by * push; at[q + 1] -= bx * push;
+    at[r] -= ay * push; at[r + 1] += ax * push;
+    at[p] += (ay - by) * push; at[p + 1] += (bx - ax) * push;
   }
 
   /** More cloth comes in from past the edges when it is pulled, but the border itself stays out of sight. */
