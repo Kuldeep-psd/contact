@@ -383,3 +383,16 @@ test('a note held in one place stays as a trail, as long as it was held, and a t
   // Held for minutes, it is cut to the longest a trail can be.
   expect(trails.hold(p, 0, 200)!.notes[0].long).toBeCloseTo(32, 5);
 });
+
+test('a line along any edge of the field, or beyond it, is kept and plays the clumps beside it', () => {
+  const field = new Field({ key: 'D', scale: 'minor pentatonic', octave: 2, across: 12, rows: 6, climb: 2, snap: 0.5, temperament: 'equal' });
+  const line = (a: [number, number], b: [number, number]) => {
+    const trails = new Trails(field, new Tempo(), () => {});
+    return trails.add(Array.from({ length: 30 }, (_, i) => ({ x: a[0] + ((b[0] - a[0]) * i) / 29, y: a[1] + ((b[1] - a[1]) * i) / 29, t: i / 15 })), 0);
+  };
+  const rows = (t: ReturnType<typeof line>) => new Set(t?.notes.map((n) => n.tuft.row));
+  const cols = (t: ReturnType<typeof line>) => new Set(t?.notes.map((n) => n.tuft.col));
+  expect([line([0.1, 1], [0.9, 1])?.notes.length, line([0.1, 0], [0.9, 0])?.notes.length]).toEqual([10, 10]);
+  expect([rows(line([0.1, 1], [0.9, 1])), rows(line([0.1, 0], [0.9, 0]))]).toEqual([new Set([5]), new Set([0])]);
+  expect([cols(line([0, 0.1], [0, 0.9])), cols(line([1, 0.1], [1, 0.9]))]).toEqual([new Set([0]), new Set([11])]);
+});

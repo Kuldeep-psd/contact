@@ -220,7 +220,7 @@ export class Player {
     if (!h || now - h.t > 0.25) {
       // After a rest, the last note played is still the last. Coming in fresh, a clump counts as played only if you are on it.
       const t = this.field.tuftAt(p.x, p.y);
-      const tuft = h ? h.tuft : this.field.distance(t, p) < 0.44 ? t : null;
+      const tuft = h ? h.tuft : this.field.over(t, p) ? t : null;
       this.hover = { ...p, vx: 0, vy: 0, t: now, tuft, from: p, plucked: -1 };
       return;
     }

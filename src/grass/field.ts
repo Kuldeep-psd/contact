@@ -52,6 +52,12 @@ export class Field extends Tuning {
     return Math.hypot((a.x - b.x) * this.o.across, (a.y - b.y) * this.o.rows);
   }
 
+  /** Whether a place is over the heart of a tuft. Past the outermost ones, whoever is beside you counts, so the edges play too. */
+  over(t: Tuft, p: { x: number; y: number }) {
+    const within = (v: number, n: number) => Math.min(1 - 0.5 / n, Math.max(0.5 / n, v));
+    return this.distance(t, { x: within(p.x, this.o.across), y: within(p.y, this.o.rows) }) < 0.44;
+  }
+
   /** The tufts in the 3 x 3 block around a place. */
   private near(x: number, y: number) {
     const col = Math.min(this.o.across - 1, Math.max(0, Math.floor(x * this.o.across)));

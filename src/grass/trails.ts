@@ -39,7 +39,7 @@ export function crossed(field: Field, a: { x: number; y: number }, b: { x: numbe
     const along = i / steps;
     const p = { x: a.x + (b.x - a.x) * along, y: a.y + (b.y - a.y) * along };
     const tuft = field.tuftAt(p.x, p.y);
-    if (tuft !== last && field.distance(tuft, p) < 0.44) {
+    if (tuft !== last && field.over(tuft, p)) {
       out.push({ tuft, along });
       last = tuft;
     }
