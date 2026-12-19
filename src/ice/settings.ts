@@ -12,13 +12,13 @@ export interface Settings extends Common {
   space: number;
   /** How loudly the other sheets reply when a wave reaches them. */
   answer: number;
-  /** The sheet last played keeps sending waves, one a bar. */
-  swellOn: boolean;
+  /** What you play on a sheet stays and comes round. */
+  keepOn: boolean;
   names: 'key' | 'all' | 'none';
 }
 
 const { tone, ring, strike, space } = ICE_SOUND;
-export const DEFAULTS: Settings = { ...COMMON, octave: narrow ? 3 : 2, sheets: narrow ? 9 : SHEETS, tone, ring, strike, space, answer: 0.5, swellOn: true, names: 'none' };
+export const DEFAULTS: Settings = { ...COMMON, octave: narrow ? 3 : 2, sheets: narrow ? 9 : SHEETS, tone, ring, strike, space, answer: 0.5, keepOn: true, names: 'none' };
 export const STORE = 'contact-ice';
 
 export const GROUPS: Group<Settings>[] = [

@@ -27,9 +27,11 @@ Sheets of ice on still water, seen from above. Big ones are low, small ones high
 | --- | --- |
 | Rub a sheet | it sings. Faster is louder, nearer the edge is brighter. Lift and it rings on; stay still and it closes |
 | Tap a sheet | it rings and sends out a wave, and the others answer as it reaches them. Distance is time |
-| Leave Swell on | the sheet you played last sends a wave every bar |
+| Leave Keep on | what you play stays on the sheet and comes round at the same moment of the bar, waves and all. Tap again elsewhere in the bar to add a note, or rub to replace it |
+| Rest a finger on a sheet until it is quiet, or press its × | takes off what was kept there |
+| Turn Keep off, or hold Shift | plays over what is there and keeps nothing |
 | Start on the water and move | pushes sheets about. Those that meet ring. **Tidy** puts them back |
-| Press and hold the water | quiets everything |
+| Press and hold the water | quiets everything until you let go, then it comes back in time |
 | `Z` `A` `Q` `1` rows | play the scale, an octave a row; arrows move them |
 
 ## Run it
@@ -43,7 +45,7 @@ npm run dev
 
 `Space` sustains keys and `Esc` stops everything, whatever is playing by itself included.
 
-**Sound**, at the bottom, is a timeline of the last 16 seconds. You and whatever plays by itself (wind and trails, or waves) have tracks of their own, with note names where notes begin, and M and S to mute or solo the wind and trails. Beside them is the sound at this moment: its wave and spectrum, and the parts it is made of.
+**Sound**, at the bottom, is a timeline of the last 16 seconds. You and whatever plays by itself (wind and trails, or waves and what you kept) have tracks of their own, with note names where notes begin, and M and S to mute or solo all but you. Beside them is the sound at this moment: its wave and spectrum, and the parts it is made of.
 
 MIDI keyboards connect from **Tune** (velocity, aftertouch, pitch wheel ±2, sustain pedal, mod wheel and CC 74 for brightness). **Record** saves a 24-bit WAV.
 
@@ -56,7 +58,7 @@ MIDI keyboards connect from **Tune** (velocity, aftertouch, pitch wheel ±2, sus
 | `src/synth/` | What the sounds share: the worklet, limiter, reverb and recording. Also Grass's sound: `voice.ts` is one blade, a morphing wavetable pad and a pair of blown, plucked strings, and `engine.ts` mixes voices into the ensemble, grain cloud, echo and reverb. |
 | `dsp/` | The reverb, written in [Faust](https://faust.grame.fr) and compiled to `src/synth/reverb.wasm` with `npm run dsp`. Only needed after editing it. |
 | `src/grass/` | `field.ts` is which pitch lives where, `player.ts` turns hands and keys into notes, `wind.ts` and `trails.ts` play by themselves, and `sway.ts`, `scene.ts` and `shaders.ts` move and draw it. |
-| `src/ice/` | `engine.ts` is the sound: each sheet is five pairs of sines that taps and rubbing give energy. `pond.ts` is how sheets float, `program.ts` the gestures and waves, `scene.ts` and `shaders.ts` the picture. |
+| `src/ice/` | `engine.ts` is the sound: each sheet is five pairs of sines that taps and rubbing give energy. `pond.ts` is how sheets float, `parts.ts` what is kept, `program.ts` the gestures and waves, `scene.ts` and `shaders.ts` the picture. |
 | `src/tuning.ts`, `tempo.ts`, `panel.ts`, `scope.ts` | Scales, the one beat, the Tune panel and the Sound panel. |
 
 ```bash

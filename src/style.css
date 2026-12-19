@@ -56,25 +56,29 @@ body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color
   color: color-mix(in oklab, #d9dcb9, #fff6d8 calc(var(--lit, 0) * 100%)); text-shadow: 0 0 3px #1b2112, 0 0 8px #1b2112;
 }
 #labels .tonic { font-weight: 700; color: #fff3cf; }
-#trails { position: fixed; inset: 0 0 var(--drawer, 0px); pointer-events: none; }
-#trails button {
+.kept { position: fixed; inset: 0 0 var(--drawer, 0px); pointer-events: none; }
+.kept button {
   position: absolute; display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px 0 8px; transform: translate(-50%, 50%); pointer-events: auto;
   border-radius: 14px; background: var(--haze); font-size: 15px; font-weight: 600; line-height: 1;
 }
-#trails button::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--trail); }
-#trails button span { font-size: 17px; font-weight: 500; color: var(--ink-soft); }
-#trails button:hover span { color: var(--ink); }
+.kept button::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--trail); }
+.kept button span { font-size: 17px; font-weight: 500; color: var(--ink-soft); }
+.kept button:hover span { color: var(--ink); }
 /* With the Sound panel open, each trail shows its colour and where it has got to. */
 #lines { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--drawer, 0px)); pointer-events: none; visibility: hidden; }
 .watching #lines { visibility: visible; }
 #lines polyline { fill: none; stroke: #fff6d8; stroke-opacity: 0.6; stroke-width: 5px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 #lines polyline + polyline { stroke: var(--trail); stroke-opacity: 1; stroke-width: 2.5px; }
-#lines .off, #trails .off { opacity: 0.4; }
+#lines .off, .kept .off { opacity: 0.4; }
 #lines .hot polyline { stroke-opacity: 1; stroke-width: 8px; }
 #lines .hot polyline + polyline { stroke-width: 4.5px; }
 #trails i { position: absolute; width: 14px; height: 14px; transform: translate(-50%, 50%); border-radius: 50%; background: var(--trail); border: 2.5px solid #fff6d8; }
 body:not(.watching) #trails i { display: none; }
-#trails button::after { content: ''; position: absolute; inset: -8px; }
+.kept button::after { content: ''; position: absolute; inset: -8px; }
+/* Above it is ice to play. */
+#parts button::after { inset: 0 -8px -12px; }
+/* These float with their sheets. */
+#parts button { left: 0; top: 0; box-shadow: 0 1px 6px #0006; }
 /* What a press would do, then what it is doing. */
 #field[data-cursor='holding'] { cursor: grabbing; }
 #field[data-cursor='draw'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' fill='none'%3E%3Ccircle cx='18' cy='18' r='11' stroke='%23232b1c' stroke-width='4.5'/%3E%3Ccircle cx='18' cy='18' r='11' stroke='%23fff3cf' stroke-width='2'/%3E%3Ccircle cx='18' cy='18' r='3.2' fill='%23fff3cf' stroke='%23232b1c' stroke-width='1.2'/%3E%3C/svg%3E") 18 18, crosshair; }

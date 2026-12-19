@@ -1,5 +1,6 @@
 import { SOURCES, type SynthEvent } from '../synth/engine';
 import type { Tempo } from '../tempo';
+import type { Kept } from '../timeline';
 import type { Field, Tuft } from './field';
 
 export interface Point {
@@ -9,13 +10,10 @@ export interface Point {
   t: number;
 }
 
-export interface Trail {
+export interface Trail extends Kept {
   /** 0 to 7. Its number, colour and place in the sound, kept for as long as the trail lasts. */
   slot: number;
   points: Point[];
-  /** At most one of these is on. */
-  mute: boolean;
-  solo: boolean;
   beats: number;
   /** The beat the first pass began on, and the beat scheduled up to. */
   start: number;

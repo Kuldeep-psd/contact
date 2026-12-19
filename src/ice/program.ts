@@ -1,31 +1,34 @@
 import { calm } from '../device';
 import type { Program, Shell } from '../program';
-import { Scope } from '../scope';
+import { Scope, TRAIL_COLOURS } from '../scope';
 import { load, save } from '../settings';
+import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
 import { SHEETS, VOICES, type IceEvent } from './events';
+import { BAR, Parts, push, type Gesture, type Part } from './parts';
 import { Pond } from './pond';
 import { Scene, type Ring, type Touch } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
-import { HANDS, WAVES } from './shaders';
+import { HANDS } from './shaders';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#ice canvas')!;
 const labels = document.querySelector<HTMLElement>('#ice .names')!;
 
 /** A wave going out from a sheet. Every other sheet it reaches sounds once, and sends nothing on, so it always dies out. */
 interface Wave {
-  from: number;
   x: number;
   y: number;
   /** On the audio clock. */
   born: number;
   force: number;
-  /** Sixteenths already taken, if it keeps time: one that repeats does, so that where the sheets lie is a rhythm. */
-  slots?: Set<number>;
+  /** Whether a kept part sent it. Those keep time, so that where the sheets lie is a rhythm. */
+  kept: boolean;
   /** Who it has yet to reach. */
   left: Set<number>;
-  /** When it was cut short by the next one. */
+  /** Who sounds when it does. The rest only rock. */
+  loud: Set<number>;
+  /** When it was cut short. */
   ended?: number;
 }
 
@@ -43,14 +46,21 @@ interface Hand {
   /** Page time of the press, and of the last movement. */
   from: number;
   moved: number;
-  /** Whether it has begun to rub. */
-  rubbing: boolean;
+  /** The beat it last sent a wave. */
+  sent: number;
   /** Whether it has pushed anything or gone anywhere. */
   gone: boolean;
+  /** What it has played since it landed, or since it last rested a sheet to silence, and whether to keep that. */
+  took?: Gesture;
+  keep: boolean;
 }
 
 /** Seconds a hand must rest before it starts to close the note under it, or to quiet everything from the water. */
 const REST = 0.22;
+/** Beats a wave lasts, at most. */
+const LIFE = 9;
+/** Answers to what is kept, in a bar of sixteen places: enough for a rhythm, with room in it. */
+const ANSWERS = 10;
 /** How much a key that has been let go closes its note. */
 const LIFTED = 0.5;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -84,8 +94,7 @@ export function ice(shell: Shell): Program {
 
   const hands = new Map<number, Hand>();
   let waves: Wave[] = [];
-  /** The sheet that keeps sending waves, and the beat of its next one. */
-  let spring: { i: number; next: number; bar: number } | undefined;
+  const parts = new Parts(tempo);
   /** Sheets about to be moved by a wave: when, which, from where and how much. */
   let dips: { at: number; i: number; x: number; y: number; force: number }[] = [];
 
@@ -126,10 +135,10 @@ export function ice(shell: Shell): Program {
   };
 
   const timeline = new Timeline(tempo, (pitch) => tuning.describe(pitch).name);
-  const scope = new Scope(synth, timeline, {
+  const scope = new Scope<Part>(synth, timeline, {
     layers: ['Body', 'Shimmer', 'Touch', 'Room'],
     values: (s) => [`${Math.round(s.body)} Hz`, `${s.ring.toFixed(1)} s`, `${Math.round(s.rub * 100)}%`, `${s.reverb.toFixed(1)} s`],
-    other: 'Waves', mixable: false,
+    other: 'Waves', kept: 'Part',
     wave: '#8fc4c6', whole: '#f0c795', panel: '#071a20', grid: '#14313a', bars: '#234a54', faint: '#7fa3a8', text: '#e2f0ef',
   });
 
@@ -140,31 +149,39 @@ export function ice(shell: Shell): Program {
   /** How strong it still is after this many beats. */
   const fade = (beats: number) => 0.8 * Math.exp(-0.6 * beats);
 
-  /** Cuts short what is still on its way. Fast playing is heard by itself, and the last note is the one that is answered. */
-  function hush() {
+  /** Cuts short waves still on their way: those your hands sent, or all of them. */
+  function hush(all = false) {
     for (const w of waves)
-      if (w.ended === undefined) {
+      if (w.ended === undefined && (all || !w.kept)) {
         w.ended = synth.time;
         w.left.clear();
       }
-    synth.send({ type: 'calm' });
+    synth.send(all ? { type: 'calm' } : { type: 'calm', hand: true });
   }
-  function spread(i: number, force: number, born: number, slots?: Set<number>) {
+  function spread(i: number, force: number, born: number, kept = false) {
     const { x, y } = pond.floes[i];
-    waves.push({ from: i, x, y, born, force, slots, left: new Set(pond.floes.keys()) });
-    waves.at(-1)!.left.delete(i);
-    if (waves.length > WAVES) waves.shift();
+    const away = (j: number) => Math.hypot(pond.floes[j].x - x, pond.floes[j].y - y);
+    const others = [...pond.floes.keys()].filter((j) => j !== i).sort((a, b) => away(a) - away(b));
+    // The waves of a bar share its answers, each with those nearest to it.
+    const bar = parts.list.reduce((n, p) => n + (+sends(p) * p.calls.length * BAR) / p.beats, 0);
+    const loud = new Set(kept ? others.slice(0, Math.max(2, Math.round(ANSWERS / Math.max(1, bar)))) : others);
+    waves.push({ x, y, born, force, kept, left: new Set(others), loud });
   }
 
+  /** A sheet becomes yours: it opens, and what was on its way to it is dropped. */
+  function take(i: number) {
+    close(i, 0);
+    synth.send({ type: 'calm', voice: i });
+  }
   /** A hand strikes a sheet. */
   function strike(i: number, vel: number, out: number, x: number, y: number) {
     if (early()) return;
-    close(i, 0);
+    take(i);
     send({ type: 'tap', voice: i, vel, bright: out ** 1.5 });
     pond.press(i, x, y, 2.4 * vel);
+    // Fast playing is heard by itself, and the last note is the one that is answered.
     hush();
     spread(i, vel, synth.time);
-    spring = { i, next: tempo.beatAt(synth.time) + 4, bar: 0 };
   }
 
   pond.onBump = (a, b, speed) => {
@@ -179,50 +196,141 @@ export function ice(shell: Shell): Program {
     pond.press(b, p.x, p.y, vel);
   };
 
-  /** Plays the waves that arrive before `until`. */
+  /** Sixteenths that already have an answer to a kept wave, and the beat each sheet last answered one. */
+  const taken = new Set<number>();
+  const answered = new Float64Array(SHEETS).fill(-Infinity);
+
+  /** Plays what is kept, and the answers to the waves that arrive before `until`. */
   function arrive(until: number) {
-    const beat = 60 / tempo.bpm;
-    if (settings.swellOn && spring && !holding() && spring.i < pond.floes.length) {
-      // Bars that went by while it was paused are gone.
-      const late = tempo.beatAt(synth.time) - spring.next;
-      if (late > 0) spring.next += 4 * Math.ceil(late / 4);
-      const at = tempo.timeAt(spring.next);
-      if (at < until) {
-        // No two the same: they come and go over several bars.
-        const force = 0.3 + 0.16 * Math.sin(spring.bar * 1.1) + 0.12 * Math.random();
-        send({ type: 'tap', voice: spring.i, vel: force, bright: 0.15, soft: true, source: 1, at });
-        const { x, y } = pond.floes[spring.i];
-        dips.push({ at, i: spring.i, x, y: y + 20, force });
-        spread(spring.i, force * 1.6, at, new Set());
-        spring.next += 4;
-        spring.bar++;
-      }
-    }
+    const hushed = quieting();
+    const free = (i: number) => !hushed && !touched(i);
+    parts.tick(synth.time, until, {
+      hit(part, { i, vel, bright }, beat) {
+        if (!gains[part.slot + 2] || !free(i)) return;
+        const at = tempo.timeAt(beat);
+        close(i, 0);
+        send({ type: 'tap', voice: i, vel: vel * 0.85, bright, source: part.slot + 2, at });
+        const { x, y } = pond.floes[i];
+        dips.push({ at, i, x, y: y + 20, force: vel });
+      },
+      rub(part, { i, speed, bright }, beat) {
+        if (!gains[part.slot + 2] || !free(i)) return;
+        close(i, 0);
+        send({ type: 'rub', voice: i, speed: speed * 0.9, bright, source: part.slot + 2, at: tempo.timeAt(beat) });
+      },
+      call(part, { i, force }, beat) {
+        if (sends(part) && free(i)) spread(i, force, tempo.timeAt(beat), true);
+      },
+    });
     for (const [key, { press, timbre = 0.4 }] of pressed) if (press) send({ type: 'rub', voice: keys.get(key)!, speed: press, bright: timbre });
+
+    const now = tempo.beatAt(synth.time);
+    for (const slot of taken) if (slot < now * 4 - 1) taken.delete(slot);
+    waves = waves.filter((w) => now - tempo.beatAt(w.born) < LIFE);
+    // The more is kept, the softer each answer, so that a full pond is no louder than one sheet and its echoes.
+    const share = 1 / Math.sqrt(1 + 0.4 * Math.max(0, parts.list.filter(sends).length - 1));
     for (const w of waves)
       for (const i of w.left) {
         const f = pond.floes[i];
-        let beats = Math.max(0.12, (Math.hypot(f.x - w.x, f.y - w.y) - f.r * 0.5) / pace());
-        let slot = Math.max(1, Math.round(beats * 4));
+        const beats = Math.max(0.12, (Math.hypot(f.x - w.x, f.y - w.y) - f.r * 0.5) / pace());
+        const born = tempo.beatAt(w.born);
+        let slot = Math.max(Math.round((born + beats) * 4), Math.floor(born * 4) + 1);
         // Two at once would be a chord; the second waits for the next sixteenth.
-        if (w.slots?.has(slot)) slot++;
-        if (w.slots) beats = slot / 4;
-        const at = w.born + beats * beat;
+        if (w.kept && taken.has(slot)) slot++;
+        const beat = w.kept ? slot / 4 : born + beats;
+        const at = tempo.timeAt(beat);
         if (at >= until) continue;
-        w.slots?.add(slot);
         w.left.delete(i);
-        const vel = w.force * fade(beats) * settings.answer * 1.5;
+        // Missed while another program played, or when the tempo jumped. A bunch of late ones is worse than none.
+        if (at < synth.time - 0.05) continue;
+        if (w.kept) {
+          // However many waves there are, there is one answer a sixteenth, and no sheet stutters.
+          if (w.loud.has(i) && (taken.has(slot) || beat - answered[i] < 1)) continue;
+        }
+        const vel = w.force * fade(beats) * settings.answer * 1.5 * share * (0.85 + 0.3 * Math.random());
         if (vel < 0.03) continue;
-        // Close by it is a tap; far off, only a swell.
-        if (!resting(i)) send({ type: 'tap', voice: i, vel: Math.min(0.7, vel), bright: 0.2, soft: beats > 1.1 || vel < 0.2, source: 1, at });
-        if (closed[i] && !resting(i)) close(i, 0);
         dips.push({ at, i, x: w.x, y: w.y, force: 0.4 + vel });
+        if (!w.loud.has(i) || !gains[1] || !free(i) || resting(i)) continue;
+        if (w.kept) {
+          taken.add(slot);
+          answered[i] = beat;
+        }
+        // Close by it is a tap; far off, only a swell.
+        send({ type: 'tap', voice: i, vel: Math.min(0.7, vel), bright: 0.2, soft: beats > 1.1 || vel < 0.2, source: 1, at, hand: !w.kept });
+        if (closed[i]) close(i, 0);
       }
   }
 
+  // ---- What is kept ----
+
+  const waveTrack = { mute: false, solo: false };
+  /** Who gets through: those soloed if there are any, otherwise those not muted. You always do. */
+  const gains = Array<number>(SOURCES).fill(1);
+  /** Waves heard alone still need whoever sends them. */
+  const sends = (p: Part) => !!gains[p.slot + 2] || (waveTrack.solo && !p.mute);
+  const soloed = () => waveTrack.solo || parts.list.some((p) => p.solo);
+  function mix() {
+    const was = [...gains];
+    const soloing = soloed();
+    gains[1] = +(soloing ? waveTrack.solo : !waveTrack.mute);
+    for (const p of parts.list) {
+      gains[p.slot + 2] = +(soloing ? p.solo : !p.mute);
+      if (was[p.slot + 2] && !gains[p.slot + 2]) settle(p);
+    }
+    if (was[1] && !gains[1]) synth.send({ type: 'calm', source: 1 });
+    scope.show(parts.list, waveTrack, gains);
+  }
+  /** Lets the sheets of a part fall silent, within about a second. */
+  function settle(p: Part) {
+    synth.send({ type: 'calm', source: p.slot + 2 });
+    const held = [...keys.values(), ...sustained];
+    for (const i of parts.sheets(p)) if (!touched(i) && !held.includes(i)) close(i, 1);
+  }
+  scope.onMix = (what, part) => {
+    const track = part ?? waveTrack;
+    const on = !track[what];
+    track.mute = track.solo = false;
+    track[what] = on;
+    mix();
+  };
+  let pointed: Part | undefined;
+  scope.onPoint = (part) => (pointed = part);
+
+  const partsEl = document.getElementById('parts')!;
+  /** Each part's button, which floats with the sheet it began on. */
+  const signs = new Map<Part, HTMLButtonElement>();
+  parts.onChange = () => {
+    for (const [p, sign] of signs)
+      if (!parts.list.includes(p)) {
+        sign.remove();
+        signs.delete(p);
+        if (pointed === p) pointed = undefined;
+      }
+    for (const p of parts.list) {
+      if (signs.has(p)) continue;
+      // Whoever had this place may have been muted. Nor is what you have just played cut off because another is soloed.
+      gains[p.slot + 2] = +!soloed();
+      const sign = Object.assign(document.createElement('button'), { type: 'button', title: `Take part ${p.slot + 1} off`, ariaLabel: `Take part ${p.slot + 1} off` });
+      sign.append(String(p.slot + 1), Object.assign(document.createElement('span'), { textContent: '×' }));
+      sign.style.setProperty('--trail', TRAIL_COLOURS[p.slot]);
+      sign.onclick = () => {
+        settle(p);
+        parts.remove(p);
+      };
+      sign.onpointerenter = () => (pointed = p);
+      sign.onpointerleave = () => (pointed = undefined);
+      signs.set(p, sign);
+      partsEl.append(sign);
+    }
+    mix();
+  };
+
   // ---- Hands ----
 
-  const holding = () => [...hands.values()].some((h) => h.kind === 'ice' || (!h.gone && clock() - h.from > REST));
+  /** Whether a hand resting on open water is keeping everything quiet. */
+  const quieting = () => [...hands.values()].some((h) => h.kind === 'water' && !h.gone && clock() - h.from > REST);
+  /** A sheet under your hand is yours; what is kept on it waits. */
+  const touched = (i: number) => [...hands.values()].some((h) => h.kind === 'ice' && h.on === i);
   /** Whether a still hand is keeping this sheet from ringing. */
   const resting = (i: number) => [...hands.values()].some((h) => h.kind === 'ice' && h.on === i && clock() - h.moved > REST);
   let hover: { i: number; out: number } | undefined;
@@ -237,9 +345,11 @@ export function ice(shell: Shell): Program {
     canvas.setPointerCapture(e.pointerId);
     const [x, y, now] = [e.clientX, e.clientY, clock()];
     const on = pond.at(x, y);
-    hands.set(e.pointerId, { kind: on ? 'ice' : 'water', x, y, vx: 0, vy: 0, speed: 0, on: on?.i, out: on?.out ?? 0, from: now, moved: now, rubbing: false, gone: false });
     // Real pressure only: a mouse reports a constant 0.5.
-    if (on) strike(on.i, e.pointerType === 'pen' ? 0.25 + 0.75 * e.pressure : 0.62, on.out, x, y);
+    const vel = e.pointerType === 'pen' ? 0.25 + 0.75 * e.pressure : 0.62;
+    const took = on && { from: tempo.beatAt(synth.time), hits: [{ i: on.i, beat: 0, vel, bright: on.out ** 1.5 }], rubs: [] };
+    hands.set(e.pointerId, { kind: on ? 'ice' : 'water', x, y, vx: 0, vy: 0, speed: 0, on: on?.i, out: on?.out ?? 0, from: now, moved: now, sent: tempo.beatAt(synth.time), gone: false, took, keep: settings.keepOn !== e.shiftKey });
+    if (on) strike(on.i, vel, on.out, x, y);
     hover = undefined;
     showCursor();
     shell.touched();
@@ -270,6 +380,7 @@ export function ice(shell: Shell): Program {
     if (!h) return;
     hands.delete(e.pointerId);
     if (h.kind === 'ice' && h.on !== undefined) close(h.on, 0);
+    if (h.keep && h.took && !early()) parts.keep(h.took, synth.time);
     if (h.kind === 'water') pond.floes.forEach((_, i) => close(i, 0));
     showCursor();
   };
@@ -282,20 +393,30 @@ export function ice(shell: Shell): Program {
   function rub(h: Hand) {
     const on = pond.at(h.x, h.y);
     if (h.on !== undefined && h.on !== on?.i) close(h.on, 0);
+    if (on && h.on !== on.i) take(on.i);
     h.on = on?.i;
     if (!on) return;
     h.out = on.out;
     h.speed = clamp(Math.hypot(h.vx, h.vy) / 1100) ** 0.62;
     if (h.speed < 0.06) return;
-    // What you are rubbing sings alone.
-    if (!h.rubbing && clock() - h.from > 0.1) {
-      h.rubbing = true;
-      hush();
-    }
     close(on.i, 0);
-    send({ type: 'rub', voice: on.i, speed: h.speed, bright: on.out });
-    // The note that is being sung is the one that will be repeated.
-    spring = { i: on.i, next: tempo.beatAt(synth.time) + 4, bar: 0 };
+    sing(h);
+  }
+  /** The sheet under a hand sounds, and what was played is noted down. */
+  function sing(h: Hand) {
+    const { on: i, speed, out: bright } = h;
+    if (i === undefined) return;
+    send({ type: 'rub', voice: i, speed, bright });
+    const beat = tempo.beatAt(synth.time);
+    h.took ??= { from: beat, hits: [], rubs: [] };
+    // The same waves as when it comes round.
+    if (beat - h.sent >= BAR && !early()) {
+      h.sent = beat;
+      spread(i, push(speed), synth.time);
+    }
+    const f = pond.floes[i];
+    const [dx, dy, c, s] = [(h.x - f.x) / f.r, (h.y - f.y) / f.r, Math.cos(f.turn), Math.sin(f.turn)];
+    h.took.rubs.push({ i, beat: beat - h.took.from, speed, bright, x: dx * c + dy * s, y: dy * c - dx * s });
   }
 
   // ---- Keys ----
@@ -350,11 +471,10 @@ export function ice(shell: Shell): Program {
     pond.resize(width, height, width < 700 ? 64 : 66, height - (width < 700 && !shell.watching() ? 84 : 46));
     pushPlaces();
   }
-  const swellButton = document.getElementById('swell')!;
-  const syncButtons = () => swellButton.setAttribute('aria-pressed', String(settings.swellOn));
-  swellButton.onclick = () => {
-    settings.swellOn = !settings.swellOn;
-    if (!settings.swellOn) hush();
+  const keepButton = document.getElementById('keep')!;
+  const syncButtons = () => keepButton.setAttribute('aria-pressed', String(settings.keepOn));
+  keepButton.onclick = () => {
+    settings.keepOn = !settings.keepOn;
     save(STORE, settings);
     syncButtons();
   };
@@ -364,13 +484,15 @@ export function ice(shell: Shell): Program {
   };
 
   let written = 0;
+  let quieted = false;
   return {
     settings, store: STORE, groups: GROUPS, scope,
     changed(which) {
       if (!which || which === 'sheets') {
         if (pond.floes.length !== settings.sheets) {
-          hush();
-          spring = undefined;
+          hush(true);
+          waves = [];
+          parts.limit(settings.sheets);
           hover = undefined;
           hands.clear();
           dips = [];
@@ -383,7 +505,7 @@ export function ice(shell: Shell): Program {
       if (!which || ['key', 'scale', 'octave', 'sheets', 'temperament', 'names'].includes(which)) tune();
       pushSound();
     },
-    hint: () => ({ mouse: 'Rub the ice to make it sing. Tap it to send a wave.', touch: 'Rub the ice to make it sing. Tap it to send a wave.' }),
+    hint: () => ({ mouse: 'Rub the ice to make it sing. Tap it to send a wave. What you play stays.', touch: 'Rub the ice to make it sing. Tap it to send a wave. What you play stays.' }),
     reset() {
       Object.assign(settings, DEFAULTS);
       Object.assign(shift, { col: 0, row: 0 });
@@ -394,7 +516,7 @@ export function ice(shell: Shell): Program {
       tune();
       pushSound();
       pushPlaces();
-      scope.show([], { mute: false, solo: false }, [1, 1]);
+      mix();
     },
     layout(width, height) {
       sized = { width, height };
@@ -444,8 +566,9 @@ export function ice(shell: Shell): Program {
     draw(dt, now) {
       const heard = synth.time - synth.latency;
       // Everything goes quiet while a hand rests on open water.
-      const quiet = [...hands.values()].some((h) => h.kind === 'water' && !h.gone && now - h.from > REST);
-      if (quiet && closed[0] < 1) hush();
+      const quiet = quieting();
+      if (quiet && !quieted) hush(true);
+      quieted = quiet;
       for (const h of hands.values()) {
         const still = now - h.moved;
         if (still > 0.05) {
@@ -455,7 +578,7 @@ export function ice(shell: Shell): Program {
           h.speed *= ease;
         } else if (h.kind === 'ice' && h.on !== undefined && h.speed > 0.06) {
           // Moving steadily but between two reports of it.
-          send({ type: 'rub', voice: h.on, speed: h.speed, bright: h.out });
+          sing(h);
         }
         if (h.kind !== 'ice' || h.on === undefined) continue;
         const f = pond.floes[h.on];
@@ -463,12 +586,19 @@ export function ice(shell: Shell): Program {
         f.vx += h.vx * dt * 0.22;
         f.vy += h.vy * dt * 0.22;
         pond.press(h.on, h.x, h.y, dt * 5);
-        if (still > REST) close(h.on, clamp((still - REST) * 2.5));
+        if (still <= REST) continue;
+        const shut = clamp((still - REST) * 2.5);
+        close(h.on, shut);
+        // Rested until it is quiet, a sheet gives up what was kept on it, and nothing of this is kept.
+        if (shut === 1 && (h.took || parts.on(h.on))) {
+          h.took = undefined;
+          parts.clear(h.on);
+        }
       }
       if (quiet) for (let i = 0; i < VOICES; i++) close(i, 1);
 
       const pushes = [...hands.values()].filter((h) => h.kind === 'water').map((h) => ({ x: h.x, y: h.y, r: 20, vx: h.vx, vy: h.vy }));
-      pond.step(dt, pushes, calm ? 0 : settings.swellOn && spring ? 10 : 4);
+      pond.step(dt, pushes, calm ? 0 : parts.list.length ? 10 : 4);
       dips = dips.filter((d) => {
         if (d.at > heard) return true;
         // Nothing is drawn in a hidden tab; what was missed there stays missed.
@@ -478,16 +608,35 @@ export function ice(shell: Shell): Program {
 
       const speed = (pace() * tempo.bpm) / 60;
       const rings: Ring[] = waves.map((w) => {
+        // A part's wave is sent off a moment ahead of time.
         const far = Math.max(0, (heard - w.born) * speed);
         const cut = w.ended === undefined ? 1 : Math.exp((w.ended - heard) * 5);
         return { x: w.x, y: w.y, far, force: heard < w.born ? 0 : cut * Math.min(1, w.force * 1.5) * Math.min(1, far / 30) * Math.exp((-0.5 * far) / pace()) };
       });
-      waves = waves.filter((w, i) => heard < w.born + 0.5 || rings[i].force > 0.01);
+      rings.sort((a, b) => b.force - a.force);
 
-      const lit = new Set([...hands.values()].flatMap((h) => (h.on === undefined ? [] : [h.on])));
-      if (hover) lit.add(hover.i);
-      const touches: Touch[] = [...hands.values()].slice(0, HANDS).filter((h) => h.kind === 'water' || h.on !== undefined).map((h) => ({ x: h.x, y: h.y, ice: h.kind === 'ice', speed: h.speed }));
-      scene.draw(dt, now, pond, synth.detail, lit, notes.map((n) => n.tonic), rings, touches);
+      const lit = new Float32Array(pond.floes.length);
+      const ghosts: Touch[] = [];
+      const beat = tempo.beatAt(heard);
+      for (const p of parts.list) {
+        const on = gains[p.slot + 2];
+        for (const i of parts.sheets(p)) lit[i] = p === pointed ? 1 : on ? 0.45 : 0;
+        // Where you rubbed is seen again as it is heard again.
+        const r = on && !quiet ? parts.hand(p, beat) : undefined;
+        if (r && !touched(r.i)) {
+          const f = pond.floes[r.i];
+          const [c, s] = [Math.cos(f.turn) * f.r, Math.sin(f.turn) * f.r];
+          ghosts.push({ x: f.x + r.x * c - r.y * s, y: f.y + r.y * c + r.x * s, ice: true, speed: r.speed });
+        }
+        const { x, y, r: size } = pond.floes[(p.hits[0] ?? p.rubs[0]).i];
+        const sign = signs.get(p)!;
+        sign.style.translate = `${x.toFixed(1)}px ${(y + size * 0.85 - 28).toFixed(1)}px`;
+        sign.classList.toggle('off', !on);
+      }
+      for (const h of hands.values()) if (h.on !== undefined) lit[h.on] = 1;
+      if (hover) lit[hover.i] = 1;
+      const played: Touch[] = [...hands.values()].slice(0, HANDS).filter((h) => h.kind === 'water' || h.on !== undefined).map((h) => ({ x: h.x, y: h.y, ice: h.kind === 'ice', speed: h.speed }));
+      scene.draw(dt, now, pond, synth.detail, lit, notes.map((n) => n.tonic), rings, [...played, ...ghosts].slice(0, HANDS));
 
       if (settings.names !== 'none')
         pond.floes.forEach((f, i) => {
@@ -513,10 +662,11 @@ export function ice(shell: Shell): Program {
     },
     stop() {
       hands.clear();
-      hush();
+      waveTrack.mute = waveTrack.solo = false;
+      parts.empty();
+      hush(true);
       waves = [];
       dips = [];
-      spring = undefined;
       this.keys.silence();
       showCursor();
     },

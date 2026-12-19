@@ -74,7 +74,7 @@ export function grass(shell: Shell): Program {
   };
 
   const timeline = new Timeline(tempo, (pitch) => field.describe(pitch).name);
-  const scope = new Scope(synth, timeline, {
+  const scope = new Scope<Trail>(synth, timeline, {
     layers: ['Waves', 'Strings', 'Halo', 'Echo', 'Reverb'],
     values: (s) => [
       s.cutoff < 1000 ? `${Math.round(s.cutoff / 10) * 10} Hz` : `${(s.cutoff / 1000).toFixed(1)} kHz`,
@@ -83,7 +83,7 @@ export function grass(shell: Shell): Program {
       `${Math.round(s.echo * 1000)} ms`,
       `${s.reverb.toFixed(1)} s`,
     ],
-    other: 'Wind', mixable: true,
+    other: 'Wind', kept: 'Trail',
     wave: '#b9bd8a', whole: '#f0cd74', panel: '#171c10', grid: '#2b3120', bars: '#4a5135', faint: '#9aa07c', text: '#e9e7c9',
   });
   // Pointing at a trail's lane lights that trail in the grass.

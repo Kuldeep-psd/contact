@@ -169,7 +169,9 @@ class Sheet implements Sounder {
       return;
     }
     this.target = pitch;
-    this.wake(e.source ?? 0);
+    const source = e.source ?? 0;
+    // An answer softer than what a part still has ringing here is not heard as a player of its own.
+    this.wake(source === 1 && this.source > 1 && this.active && e.vel ** 1.3 * this.loud() < this.amp[0] ? this.source : source);
     this.id = this.fresh();
     const strike = e.soft ? 0 : p.strike;
     this.rise = ease(e.soft ? 0.045 : 0.0012 * 14 ** (1 - strike), this.sr);
@@ -192,7 +194,7 @@ class Sheet implements Sounder {
   rub(e: Rub, p: IceParams, now: number) {
     // A hand that rests on silent ice makes no sound.
     if (this.ending || (!this.active && !e.speed)) return;
-    this.wake(0);
+    this.wake(e.source ?? 0);
     if (now - this.rubbed >= 0.5) this.id = this.fresh();
     this.rubbed = now;
     this.hold = LAPSE;
@@ -275,8 +277,8 @@ class Sheet implements Sounder {
     this.slow *= eases.slow;
     this.quick *= eases.quick;
     const friction0 = this.friction;
-    // The hand is heard best before the ice starts to sing.
-    const friction = rubbing ? 0.2 * this.speed ** 0.7 * (2.5 - 1.5 * this.hand) : 0;
+    // The hand is heard best before the ice starts to sing. What was kept comes round without it: there is no hand then.
+    const friction = rubbing && !this.source ? 0.2 * this.speed ** 0.7 * (2.5 - 1.5 * this.hand) : 0;
     this.friction += (friction - friction0) * (friction > friction0 ? eases.on : eases.off);
     const touching = this.slow > QUIET || this.friction > QUIET;
     if (touching) {
@@ -351,7 +353,7 @@ export class IceEngine implements Instrument<IceEvent> {
   /** The level of every partial of every voice, about 1 at most. */
   readonly detail = new Float32Array(VOICES * PARTIALS);
   private readonly p: IceParams = { ...ICE_SOUND };
-  private readonly queue: Tap[] = [];
+  private queue: (Tap | Rub)[] = [];
   private readonly bus = new Bus();
   private readonly owns = Array.from({ length: SOURCES }, () => new Float64Array(CHUNK));
   /** Which sources have a voice sounding in this chunk; the others are silent and need no mixing. */
@@ -394,11 +396,10 @@ export class IceEngine implements Instrument<IceEvent> {
         e.ys.forEach((y, i) => (this.voices[i].toY = y));
         return;
       case 'tap':
-        if (e.at !== undefined && e.at > this.time) this.queue.push(e);
-        else this.voices[e.voice].tap(e, this.p);
-        return;
       case 'rub':
-        this.voices[e.voice].rub(e, this.p, this.time);
+        if (e.at !== undefined && e.at > this.time) this.queue.push(e);
+        else if (e.type === 'tap') this.voices[e.voice].tap(e, this.p);
+        else this.voices[e.voice].rub(e, this.p, this.time);
         return;
       case 'damp':
         this.voices[e.voice].damp = e.amount;
@@ -410,7 +411,7 @@ export class IceEngine implements Instrument<IceEvent> {
         this.furnish();
         return;
       case 'calm':
-        this.queue.length = 0;
+        this.queue = this.queue.filter((q) => (e.source ?? q.source ?? 0) !== (q.source ?? 0) || (e.voice ?? q.voice) !== q.voice || (e.hand && !(q.type === 'tap' && q.hand)));
         return;
       case 'panic':
         this.queue.length = 0;

@@ -214,3 +214,37 @@ test.each([0.35, 1])('at space %d the room rings as long as it says', (space) =>
   expect(60 / fell / e.inside.reverb).toBeGreaterThan(0.7);
   expect(60 / fell / e.inside.reverb).toBeLessThan(1.3);
 });
+
+test('rubbing can be asked for ahead of time, by whoever kept it, and one part can be called off alone', () => {
+  const kept = (at: number, source: number, voice: number): Timed[] => Array.from({ length: 30 }, (_, i) => [0, { type: 'rub', voice, speed: 0.6, bright: 0.3, source, at: at + i * 0.05 }]);
+  const all = render(3, [...kept(0.5, 4, 0), ...kept(0.5, 5, 1)], DRY);
+  const [a, b] = [all.layers[LAYERS + 4], all.layers[LAYERS + 5]];
+  expect(rms(a, 0, 0.45 * SR)).toBe(0);
+  expect(rms(a, 1.5 * SR, 1.75 * SR)).toBeGreaterThan(0.001);
+  expect(all.layers[LAYERS].every((x) => x === 0)).toBe(true);
+  const one = render(3, [...kept(0.5, 4, 0), ...kept(0.5, 5, 1), [0.1, { type: 'calm', source: 4 }]], DRY);
+  expect(one.layers[LAYERS + 4].every((x) => x === 0)).toBe(true);
+  expect(rms(one.layers[LAYERS + 5], 1.5 * SR, 1.75 * SR)).toBeGreaterThan(rms(b, 1.5 * SR, 1.75 * SR) * 0.8);
+});
+
+test('a faint answer on a sheet that a part still has ringing stays in the part', () => {
+  const source = (answer: number) => render(0.6, [[0, tap(0, 0.6, { source: 3 })], [0.4, tap(0, answer, { source: 1, soft: true })]], DRY).e.voices[0].source;
+  expect(source(0.1)).toBe(3);
+  expect(source(0.9)).toBe(1);
+});
+
+test('the rustle of a hand is heard while you rub, and never when a kept part comes round', () => {
+  const hands = rub(0, 1, 0, 0.6);
+  const touch = (events: Timed[]) => rms(render(1, events, DRY).layers[2]);
+  expect(touch(hands)).toBeGreaterThan(1e-4);
+  expect(touch(hands.map(([at, e]) => [at, { ...e, source: 2 } as IceEvent]))).toBe(0);
+});
+
+test('what is on its way can be dropped for one sheet, or only the answers to a hand', () => {
+  const asked: Timed[] = [[0, tap(0, 0.6, { source: 2, at: 0.1 })], [0, tap(1, 0.6, { source: 1, at: 0.1, hand: true })], [0, tap(2, 0.6, { source: 1, at: 0.1 })]];
+  const sounding = (e: IceEvent) => render(0.3, [...asked, [0.05, e]], DRY).e.voices.slice(0, 3).map((v) => v.active);
+  expect(sounding({ type: 'calm', voice: 0 })).toEqual([false, true, true]);
+  expect(sounding({ type: 'calm', hand: true })).toEqual([true, false, true]);
+  expect(sounding({ type: 'calm', source: 1 })).toEqual([true, false, false]);
+  expect(sounding({ type: 'calm' })).toEqual([false, false, false]);
+});

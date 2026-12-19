@@ -162,8 +162,8 @@ export class Scene {
     return Math.min(1, this.level[i * PARTIALS] * 1.3);
   }
 
-  /** `partials` are the engine's own levels, and `lit` says which sheets are pointed at. */
-  draw(dt: number, time: number, pond: Pond, partials: Float32Array | undefined, lit: Set<number>, tonic: boolean[], rings: Ring[], hands: Touch[]) {
+  /** `partials` are the engine's own levels, and `lit` is how much light to put on each sheet, 0..1. */
+  draw(dt: number, time: number, pond: Pond, partials: Float32Array | undefined, lit: ArrayLike<number>, tonic: boolean[], rings: Ring[], hands: Touch[]) {
     const { rows, level, uniforms } = this;
     uniforms.uTime.value = time % 1000;
     uniforms.uWaves.value.forEach((v, i) => {
@@ -191,7 +191,7 @@ export class Scene {
       // Frost walks quickly to its lines, and takes its time to settle again.
       const form = Math.min(1, (sum * 9) ** 0.6);
       this.formed[i] += (form - this.formed[i]) * Math.min(1, dt * (form > this.formed[i] ? 7 : 0.8));
-      this.lit[i] += (+lit.has(i) - this.lit[i]) * Math.min(1, dt * 12);
+      this.lit[i] += (lit[i] - this.lit[i]) * Math.min(1, dt * 12);
       put('aPlace', i, [f.x, f.y, f.r, f.turn]);
       put('aNxA', i, f.nx);
       put('aNxB', i, f.nx, 4);

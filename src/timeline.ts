@@ -16,6 +16,12 @@ export interface Loop {
   beats: number;
 }
 
+/** One that is there because you kept it, with its own buttons in the Sound panel. At most one of these is on. */
+export interface Kept extends Loop {
+  mute: boolean;
+  solo: boolean;
+}
+
 /** What has sounded lately: how loud every part was, where notes began, where beats fell and where trails came round. */
 export class Timeline {
   readonly times = new Float64Array(COLUMNS).fill(-Infinity);
@@ -43,9 +49,10 @@ export class Timeline {
     const { tempo } = this;
     const [from, to] = [this.last, tempo.beatAt(time)];
     this.last = to;
-    for (let b = Math.floor(from) + 1; b <= to; b++) {
-      this.beats.push(tempo.timeAt(b));
-      for (const t of trails) if (b >= t.start && (b - t.start) % t.beats === 0) this.loops.push({ source: t.slot + 2, time: tempo.timeAt(b) });
+    for (let b = Math.floor(from) + 1; b <= to; b++) this.beats.push(tempo.timeAt(b));
+    for (const t of trails) {
+      const pass = t.start + Math.floor((to - t.start) / t.beats) * t.beats;
+      if (pass > from && pass >= t.start) this.loops.push({ source: t.slot + 2, time: tempo.timeAt(pass) });
     }
     const recent = (t: number) => t > time - SPAN;
     this.beats = this.beats.filter(recent);

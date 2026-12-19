@@ -26,12 +26,12 @@ export type IceEvent =
   /** Where each voice is from 0 up: left to right, near to far. */
   | { type: 'place'; xs: number[]; ys: number[] }
   /** `soft` is a wave arriving rather than a hand: no knock, and a slower rise. `pitch` retunes a spare voice first. */
-  | { type: 'tap'; voice: number; vel: number; bright: number; soft?: boolean; source?: number; pitch?: number; at?: number }
+  | { type: 'tap'; voice: number; vel: number; bright: number; soft?: boolean; source?: number; pitch?: number; at?: number; hand?: boolean }
   /** A hand moving on the ice. It lapses after 0.15 s unless sent again. */
-  | { type: 'rub'; voice: number; speed: number; bright: number }
+  | { type: 'rub'; voice: number; speed: number; bright: number; source?: number; at?: number }
   /** A hand resting on the ice: 0 rings freely, 1 closes it within about a second. */
   | { type: 'damp'; voice: number; amount: number }
   | { type: 'params'; values: Partial<IceParams> }
-  /** Drops waves still on their way. */
-  | { type: 'calm' }
+  /** Drops what has been asked for but is yet to sound: all of it, or only one source's, one voice's, or the answers to a hand. */
+  | { type: 'calm'; source?: number; voice?: number; hand?: boolean }
   | { type: 'panic' };

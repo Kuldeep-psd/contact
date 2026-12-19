@@ -39,3 +39,9 @@ test('it keeps a full span and no more, and a new trail starts with an empty pas
   expect(new Set(line.notes.map((n) => n.source))).toEqual(new Set([3]));
   expect(line.loops).toEqual([]);
 });
+
+test('what comes round is marked wherever in the beat it begins', () => {
+  const line = new Timeline(new Tempo(60), String);
+  for (let t = 0; t < 12; t += 0.032) line.record(t, quiet, [], [{ slot: 1, start: 1.49, beats: 4 }]);
+  expect(line.loops.map((l) => l.time)).toEqual([1.49, 5.49, 9.49]);
+});

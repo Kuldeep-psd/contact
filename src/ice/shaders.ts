@@ -1,5 +1,5 @@
 /** Waves drawn at once, and hands. */
-export const WAVES = 6;
+export const WAVES = 8;
 export const HANDS = 4;
 
 /** Everything is in pixels from the top left of the stage. */
@@ -69,7 +69,11 @@ void main() {
 }
 `;
 
+/** Half the box a sheet is drawn in: the sheet, and room for its glow and shadow to fade out. */
+const BOX = /* glsl */ `float box(float r) { return r * 1.65 + 34.; }`;
+
 export const ICE_VERT = /* glsl */ `
+${BOX}
 uniform vec2 uRes;
 // Place, size, turn. The sides: facing and distance. Levels of the five partials, then how formed the figure is,
 // how lit it is, how loud. Lean, seed, whether it is the key note.
@@ -77,7 +81,7 @@ in vec4 aPlace, aNxA, aNxB, aNyA, aNyB, aHA, aHB, aLevel, aMore, aLook;
 out vec2 vAt;
 flat out vec4 vPlace, nxA, nxB, nyA, nyB, hA, hB, vLevel, vMore, vLook;
 void main() {
-  vAt = position.xy * (aPlace.z * 1.3 + 34.);
+  vAt = position.xy * box(aPlace.z);
   vPlace = aPlace; nxA = aNxA; nxB = aNxB; nyA = aNyA; nyB = aNyB; hA = aHA; hB = aHB;
   vLevel = aLevel; vMore = aMore; vLook = aLook;
   vec2 p = (aPlace.xy + vAt) / uRes * 2. - 1.;
@@ -87,6 +91,7 @@ void main() {
 
 export const ICE_FRAG = /* glsl */ `
 ${SHARED}
+${BOX}
 uniform sampler2D uCracks;
 in vec2 vAt;
 flat in vec4 vPlace, nxA, nxB, nyA, nyB, hA, hB, vLevel, vMore, vLook;
@@ -141,9 +146,11 @@ void main() {
   vec2 drop = vec2(.35, 1.) * (2.5 + r * .034) - lean * 5.;
   float wall = edge(p - spin(drop, vPlace.w), r).x + chip;
   float below = 1. - smoothstep(-1.5, 2., wall);
-  float shade = .62 * exp(-max(wall, 0.) / 13.);
+  // Whatever spreads out from it is gone before the box ends, or its edge would show.
+  float room = 1. - smoothstep(.74, .99, length(vAt) / box(r));
+  float shade = .62 * exp(-max(wall, 0.) / 13.) * room;
   vec3 under = mix(vec3(.02, .12, .14), vec3(.07, .33, .35), .5 + .5 * rough.r) * below * (1. + .5 * lit);
-  under += vec3(.16, .46, .48) * exp(-max(d, 0.) / (7. + r * .13)) * loud * .75;
+  under += vec3(.16, .46, .48) * exp(-max(d, 0.) / (7. + r * .13)) * loud * .75 * room;
   float cover = max(below, shade);
   if (top <= 0.) {
     colour = vec4(under, cover);

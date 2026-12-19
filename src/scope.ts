@@ -1,6 +1,5 @@
-import type { Trail } from './grass/trails';
 import type { Synth } from './synth/synth';
-import { COLUMNS, FIRST_SOURCE, SPAN, type Timeline } from './timeline';
+import { COLUMNS, FIRST_SOURCE, SPAN, type Kept, type Timeline } from './timeline';
 
 /** One colour a trail, in this order: told apart by colour-blind eyes too, and always beside a number. */
 export const TRAIL_COLOURS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#9085e9', '#d55181', '#008300', '#e66767'];
@@ -10,8 +9,8 @@ export interface Look {
   layers: string[];
   values(inside: Record<string, number>): string[];
   other: string;
-  /** Whether that one can be muted and soloed. */
-  mixable: boolean;
+  /** What one that was kept is called, before its number. */
+  kept: string;
   wave: string;
   whole: string;
   panel: string;
@@ -158,17 +157,17 @@ class Wave {
 }
 
 /** The panel under the field. On the left, who has played what; on the right, the sound at this moment and what it is made of. */
-export class Scope {
+export class Scope<K extends Kept = Kept> {
   /** The trail whose track is being pointed at. */
-  onPoint: (trail: Trail | undefined) => void = () => {};
+  onPoint: (trail: K | undefined) => void = () => {};
   /** A track's button was pressed. No trail means the wind. */
-  onMix: (what: 'mute' | 'solo', trail?: Trail) => void = () => {};
+  onMix: (what: 'mute' | 'solo', trail?: K) => void = () => {};
   private readonly tracks = el('div', { className: 'tracks' });
   /** Its two halves, for the page. */
   readonly parts: HTMLElement[];
   private readonly you: Track;
   private readonly wind: Track;
-  private readonly trails = new Map<Trail, Track>();
+  private readonly trails = new Map<K, Track>();
   private readonly tempo = el('p');
   private readonly loud = el('p');
   private readonly whole: Wave;
@@ -178,7 +177,7 @@ export class Scope {
 
   constructor(private readonly synth: Synth, private readonly line: Timeline, private readonly look: Look) {
     this.you = new Track('You', 0, false, look);
-    this.wind = new Track(look.other, 1, look.mixable, look);
+    this.wind = new Track(look.other, 1, true, look);
     this.whole = new Wave(synth.probes[0], look.whole, 2);
     this.layers = look.layers.map((_, i) => ({ wave: new Wave(synth.probes[1 + i], look.wave, 1.5), value: el('p') }));
     this.wire(this.wind);
@@ -190,13 +189,13 @@ export class Scope {
     ];
   }
 
-  private wire(track: Track, trail?: Trail) {
+  private wire(track: Track, trail?: K) {
     if (track.mute) track.mute.onclick = () => this.onMix('mute', trail);
     if (track.solo) track.solo.onclick = () => this.onMix('solo', trail);
   }
 
   /** Matches the tracks to the trails there are and to whether the wind is on, and the buttons to what is muted. `gains` is how loud each source is let through. */
-  show(list: Trail[], wind: { mute: boolean; solo: boolean } | null, gains: number[]) {
+  show(list: K[], wind: { mute: boolean; solo: boolean } | null, gains: number[]) {
     for (const [trail, track] of this.trails)
       if (!list.includes(trail)) {
         track.el.remove();
@@ -207,7 +206,7 @@ export class Scope {
       if (!track) {
         const colour = TRAIL_COLOURS[trail.slot];
         this.line.forget(trail.slot + 2);
-        this.trails.set(trail, (track = new Track(`Trail ${trail.slot + 1}`, trail.slot + 2, true, this.look, colour)));
+        this.trails.set(trail, (track = new Track(`${this.look.kept} ${trail.slot + 1}`, trail.slot + 2, true, this.look, colour)));
         this.wire(track, trail);
         track.el.style.setProperty('--trail', colour);
         track.el.onpointerenter = () => this.onPoint(trail);

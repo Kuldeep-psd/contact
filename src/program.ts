@@ -45,7 +45,7 @@ export interface Program {
   readonly store: string;
   // Each program has settings of its own; the panel only passes their names back.
   readonly groups: Group<any>[];
-  readonly scope: Scope;
+  readonly scope: Scope<any>;
   readonly keys: Keys;
   hint(): { mouse: string; touch: string };
   /** One setting changed, or with no name, any of them may have. */

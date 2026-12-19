@@ -12,11 +12,12 @@
       <canvas id="field" role="application" aria-label="A field of grass you can play. Notes rise to the right and going away from you. The rows of keys on your keyboard play its rows, and the space bar sustains." tabindex="0"></canvas>
       <div id="labels" aria-hidden="true"></div>
       <svg id="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
-      <div id="trails"></div>
+      <div id="trails" class="kept"></div>
     </main>
     <main id="ice" data-for="ice" hidden>
       <canvas role="application" aria-label="Sheets of ice on water that you can play. Big sheets are low and small ones high. The letter and number keys on your keyboard play them, and the space bar sustains." tabindex="0"></canvas>
       <div class="names" aria-hidden="true"></div>
+      <div id="parts" class="kept"></div>
     </main>
 
     <header>
@@ -29,7 +30,7 @@
         <button id="hover" data-for="grass" class="switch" type="button" aria-pressed="true" title="On: moving over the grass plays it. Off: only pressing does.">Hover</button>
         <button id="trail" data-for="grass" class="switch" type="button" aria-pressed="true" title="On: dragging or holding leaves a trail that keeps playing. Off: nothing is left behind. Hold Shift for the other.">Trail</button>
         <button id="wind" data-for="grass" class="switch" type="button" aria-pressed="true" title="Let the wind play the field">Wind</button>
-        <button id="swell" data-for="ice" hidden class="switch" type="button" aria-pressed="true" title="On: the sheet you played last keeps sending waves">Swell</button>
+        <button id="keep" data-for="ice" hidden class="switch" type="button" aria-pressed="true" title="On: what you play on a sheet stays and comes round. Off: it is heard once. Hold Shift for the other.">Keep</button>
         <button id="tidy" data-for="ice" hidden type="button" title="Put the sheets back in order">Tidy</button>
         <button id="record" type="button" aria-pressed="false" title="Record what you play to a WAV file" disabled>Record</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
@@ -55,8 +56,9 @@
         </div>
         <div data-for="ice" hidden>
           <p>Rub a sheet in any direction and it sings: faster is louder, nearer the edge is brighter. Lift and it rings on. Stay still and it closes.</p>
-          <p>Tap a sheet to send a wave. The others answer as it reaches them, so where they lie is the rhythm. With Swell on, the last one you played sends a wave every bar.</p>
-          <p>Start on the water to push sheets about. Press and hold the water to quiet everything.</p>
+          <p>Tap a sheet to send a wave. The others answer as it reaches them, so where they lie is the rhythm.</p>
+          <p>With Keep on, what you play stays on the sheet and comes round at the same moment, with its waves. Tap again elsewhere in the bar to add a note; rub to replace it. Rest a finger on a sheet until it is quiet to take it off. With Keep off, you play over what is there. Hold <kbd>Shift</kbd> for the other one.</p>
+          <p>Start on the water to push sheets about. Press and hold the water and everything waits until you let go.</p>
           <p>The rows of keys from <kbd>Z</kbd>, <kbd>A</kbd>, <kbd>Q</kbd> and <kbd>1</kbd> play notes, an octave apart, and the arrows move them. <kbd>Space</kbd> sustains, <kbd>Esc</kbd> stops everything.</p>
         </div>
         <button id="midi" type="button">Connect MIDI keyboard</button>
