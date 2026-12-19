@@ -89,6 +89,8 @@ async function choose(next: ProgramId) {
   // The wheel may have come back by the time this program does.
   last?.keys.bend(0);
   last?.letGo();
+  // From here on nothing that is said reaches the engine of the one that was left.
+  const ready = synth.use(next);
   id = next;
   document.body.dataset.program = next;
   for (const e of document.querySelectorAll<HTMLElement>('[data-for]')) e.hidden = e.dataset.for !== next;
@@ -130,7 +132,7 @@ async function choose(next: ProgramId) {
     layout();
   }
   try {
-    await synth.use(next);
+    await ready;
   } catch {
     hint.textContent = 'Sound could not start. Reload the page, or try a current version of Chrome, Safari or Firefox.';
     document.body.classList.add('fresh');
