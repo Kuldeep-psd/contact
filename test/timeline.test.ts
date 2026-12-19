@@ -4,7 +4,7 @@ import { SOURCES } from '../src/synth/engine';
 import { Tempo } from '../src/tempo';
 import { COLUMNS, FIRST_SOURCE, SPAN, Timeline } from '../src/timeline';
 
-const trail = { slot: 0, mute: false, solo: false, points: [], beats: 4, start: 2, done: 0, seg: 1, notes: [] } satisfies Trail;
+const trail = { slot: 0, mute: false, solo: false, points: [], beats: 4, start: 2, done: 0, seg: 1, held: 0, notes: [] } satisfies Trail;
 const quiet = new Float32Array(FIRST_SOURCE + SOURCES);
 const note = (id: number, source: number) => ({ id, source, pitch: 60, x: 0, y: 0, level: 0.1 });
 

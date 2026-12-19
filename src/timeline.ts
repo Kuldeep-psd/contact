@@ -1,14 +1,20 @@
-import type { Trail } from './grass/trails';
-import { SOURCES } from './synth/engine';
+import { LAYERS, SOURCES } from './synth/instrument';
 import type { Sounding } from './synth/synth';
 import type { Tempo } from './tempo';
 
 /** Seconds of the past it keeps. */
 export const SPAN = 16;
-/** The whole, its five layers, then each source: the order the engine reports loudness in. */
-export const FIRST_SOURCE = 6;
+/** The whole, its layers, then each source: the order the engine reports loudness in. */
+export const FIRST_SOURCE = 1 + LAYERS;
 /** A report comes every 32 ms; this is a little over SPAN of them. */
 export const COLUMNS = 512;
+
+/** Something that comes round every so many beats, in its place among the sources after you and the wind. */
+export interface Loop {
+  slot: number;
+  start: number;
+  beats: number;
+}
 
 /** What has sounded lately: how loud every part was, where notes began, where beats fell and where trails came round. */
 export class Timeline {
@@ -26,7 +32,7 @@ export class Timeline {
   constructor(readonly tempo: Tempo, private readonly noteName: (pitch: number) => string) {}
 
   /** Takes one report from the engine. Beats are kept as times, so a change of tempo leaves the past where it was. */
-  record(time: number, peaks: Float32Array, voices: Sounding[], trails: Trail[]) {
+  record(time: number, peaks: Float32Array, voices: Sounding[], trails: Loop[]) {
     this.times[this.at] = time;
     this.peaks.forEach((p, i) => (p[this.at] = peaks[i]));
     this.at = (this.at + 1) % COLUMNS;

@@ -1,7 +1,7 @@
-import type { Field, Tuft } from './grass/field';
-import type { Touch } from './grass/sway';
-import { crossed } from './grass/trails';
-import type { SynthEvent } from './synth/engine';
+import type { Field, Tuft } from './field';
+import type { Touch } from './sway';
+import { crossed } from './trails';
+import type { SynthEvent } from '../synth/engine';
 
 interface Place {
   x: number;

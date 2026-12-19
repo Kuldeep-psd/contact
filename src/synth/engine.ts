@@ -1,4 +1,5 @@
 import { Cloud, Echo, Ensemble, Master, Noise } from './effects';
+import { SOURCES, type Instrument } from './instrument';
 import { Reverb } from './reverb';
 import { CHUNK, Voice, type Bus, type Kind, type Macros } from './voice';
 import { Wavetable } from './wavetable';
@@ -24,8 +25,7 @@ export const DEFAULTS: Params = {
   tone: 0.42, motion: 0.5, space: 0.5, length: 0.5, wind: 0.6, volume: 0.8, bpm: 72, bend: 0, pedal: 0, windClock: 0,
 };
 
-/** You, the wind and eight trails. */
-export const SOURCES = 10;
+export { SOURCES };
 
 /** `at` is in seconds on the engine's clock; anything in the past plays now. `source` says who played it (0, you, if left out). */
 export type SynthEvent =
@@ -69,7 +69,7 @@ class Band {
 const decay = (space: number) => 1.5 * 6 ** space;
 const feedback = (space: number) => 0.3 + 0.28 * space;
 
-export class Engine {
+export class Engine implements Instrument<SynthEvent> {
   time = 0;
   readonly voices: Voice[];
   private readonly p: Params = { ...DEFAULTS };
@@ -146,7 +146,8 @@ export class Engine {
       case 'off': {
         const v = this.find(e.id);
         if (!v) return;
-        if (this.p.pedal && v.kind !== 'swell') v.sustained = true;
+        // The pedal is for hands and keys; what plays by itself would pile up under it.
+        if (this.p.pedal && !v.source && v.kind !== 'swell') v.sustained = true;
         else v.off();
         return;
       }

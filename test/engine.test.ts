@@ -245,3 +245,11 @@ test('a trail that takes the place of a muted one does not let out its last note
   e.send({ type: 'drop', source: 2 });
   expect(play(0.5)).toBeGreaterThan(0.01);
 });
+
+test('the pedal does not hold on to what a trail plays', () => {
+  const e = new Engine(SR, REVERB);
+  e.send({ type: 'params', values: { pedal: 1 } });
+  e.send({ type: 'on', id: 1, source: 2, kind: 'hold', pitch: 60, vel: 0.5, timbre: 0.4, x: 0.5, y: 0.5 });
+  e.send({ type: 'off', id: 1 });
+  expect(e.voices.some((v) => v.sustained)).toBe(false);
+});

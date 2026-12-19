@@ -2,12 +2,25 @@ import type { Trail } from './grass/trails';
 import type { Synth } from './synth/synth';
 import { COLUMNS, FIRST_SOURCE, SPAN, type Timeline } from './timeline';
 
-const LAYERS = ['Waves', 'Strings', 'Halo', 'Echo', 'Reverb'];
 /** One colour a trail, in this order: told apart by colour-blind eyes too, and always beside a number. */
 export const TRAIL_COLOURS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#9085e9', '#d55181', '#008300', '#e66767'];
-const PALE = '#b9bd8a';
-const GOLD = '#f0cd74';
-const PANEL = '#171c10';
+
+/** What one program puts in the panel: its parts and their readings, who plays beside you, and its colours. */
+export interface Look {
+  layers: string[];
+  values(inside: Record<string, number>): string[];
+  other: string;
+  /** Whether that one can be muted and soloed. */
+  mixable: boolean;
+  wave: string;
+  whole: string;
+  panel: string;
+  grid: string;
+  bars: string;
+  faint: string;
+  text: string;
+}
+
 const FONT = '"Instrument Sans Variable", sans-serif';
 const LOW = 40;
 const HIGH = 14000;
@@ -43,7 +56,7 @@ class Track {
   private readonly canvas = el('canvas', { ariaHidden: 'true' }) as HTMLCanvasElement;
   private level = 0;
 
-  constructor(name: string, private readonly source: number, mixable: boolean, private readonly colour = PALE) {
+  constructor(name: string, private readonly source: number, mixable: boolean, private readonly look: Look, private readonly colour = look.wave) {
     this.el = el('section', {}, el('h3', { textContent: name }));
     if (mixable) {
       const button = (textContent: string, what: string) => el('button', { type: 'button', textContent, title: `${what} ${name.toLowerCase()}`, ariaLabel: `${what} ${name.toLowerCase()}`, className: what.toLowerCase() }) as HTMLButtonElement;
@@ -53,8 +66,8 @@ class Track {
   }
 
   show(mute: boolean, solo: boolean, heard: boolean) {
-    this.mute!.ariaPressed = String(mute);
-    this.solo!.ariaPressed = String(solo);
+    if (this.mute) this.mute.ariaPressed = String(mute);
+    if (this.solo) this.solo.ariaPressed = String(solo);
     this.el.classList.toggle('off', !heard);
   }
 
@@ -68,7 +81,7 @@ class Track {
     const curve = (peak: number) => Math.min(1, peak / 0.14) ** 0.5;
 
     this.level = Math.max(curve(peaks[(line.at - 1 + COLUMNS) % COLUMNS]), this.level * 0.94);
-    g.fillStyle = '#2b3120';
+    g.fillStyle = this.look.grid;
     g.fillRect(w - 5, 1, 5, h - 2);
     g.fillStyle = this.colour;
     g.fillRect(w - 5, 1 + (h - 2) * (1 - this.level), 5, (h - 2) * this.level);
@@ -79,7 +92,7 @@ class Track {
     g.save();
     g.clip();
     const x = (time: number) => end - ((now - time) / SPAN) * end;
-    g.fillStyle = '#2b3120';
+    g.fillStyle = this.look.grid;
     for (const b of line.beats) g.fillRect(x(b), 0, 1, h);
 
     g.beginPath();
@@ -94,12 +107,12 @@ class Track {
     g.fillStyle = this.colour;
     g.fill();
 
-    g.fillStyle = '#e9e7c9';
+    g.fillStyle = this.look.text;
     for (const l of line.loops) if (l.source === this.source) g.fillRect(x(l.time) - 0.5, 0, 1.5, h);
     g.font = `600 11px ${FONT}`;
     g.lineWidth = 3;
     g.lineJoin = 'round';
-    g.strokeStyle = PANEL;
+    g.strokeStyle = this.look.panel;
     let free = -Infinity;
     for (const n of line.notes) {
       if (n.source !== this.source) continue;
@@ -151,8 +164,10 @@ export class Scope {
   /** A track's button was pressed. No trail means the wind. */
   onMix: (what: 'mute' | 'solo', trail?: Trail) => void = () => {};
   private readonly tracks = el('div', { className: 'tracks' });
-  private readonly you = new Track('You', 0, false);
-  private readonly wind = new Track('Wind', 1, true);
+  /** Its two halves, for the page. */
+  readonly parts: HTMLElement[];
+  private readonly you: Track;
+  private readonly wind: Track;
   private readonly trails = new Map<Trail, Track>();
   private readonly tempo = el('p');
   private readonly loud = el('p');
@@ -161,21 +176,23 @@ export class Scope {
   private readonly bins = new Float32Array(1024);
   private written = 0;
 
-  constructor(root: HTMLElement, private readonly synth: Synth, private readonly line: Timeline) {
-    this.whole = new Wave(synth.probes[0], GOLD, 2);
-    this.layers = LAYERS.map((_, i) => ({ wave: new Wave(synth.probes[1 + i], PALE, 1.5), value: el('p') }));
+  constructor(private readonly synth: Synth, private readonly line: Timeline, private readonly look: Look) {
+    this.you = new Track('You', 0, false, look);
+    this.wind = new Track(look.other, 1, look.mixable, look);
+    this.whole = new Wave(synth.probes[0], look.whole, 2);
+    this.layers = look.layers.map((_, i) => ({ wave: new Wave(synth.probes[1 + i], look.wave, 1.5), value: el('p') }));
     this.wire(this.wind);
     this.tracks.append(this.you.el, this.wind.el);
-    const parts = this.layers.map(({ wave, value }, i) => el('section', {}, el('h3', { textContent: LAYERS[i] }), wave.canvas, value));
-    root.append(
+    const parts = this.layers.map(({ wave, value }, i) => el('section', {}, el('h3', { textContent: look.layers[i] }), wave.canvas, value));
+    this.parts = [
       el('div', {}, el('header', {}, el('h2', { textContent: `Last ${SPAN} seconds` }), this.tempo), this.tracks),
       el('div', { className: 'now' }, el('header', {}, el('h2', { textContent: 'Right now' }), this.loud), this.whole.canvas, el('div', { className: 'parts' }, ...parts)),
-    );
+    ];
   }
 
   private wire(track: Track, trail?: Trail) {
-    track.mute!.onclick = () => this.onMix('mute', trail);
-    track.solo!.onclick = () => this.onMix('solo', trail);
+    if (track.mute) track.mute.onclick = () => this.onMix('mute', trail);
+    if (track.solo) track.solo.onclick = () => this.onMix('solo', trail);
   }
 
   /** Matches the tracks to the trails there are and to whether the wind is on, and the buttons to what is muted. `gains` is how loud each source is let through. */
@@ -190,7 +207,7 @@ export class Scope {
       if (!track) {
         const colour = TRAIL_COLOURS[trail.slot];
         this.line.forget(trail.slot + 2);
-        this.trails.set(trail, (track = new Track(`Trail ${trail.slot + 1}`, trail.slot + 2, true, colour)));
+        this.trails.set(trail, (track = new Track(`Trail ${trail.slot + 1}`, trail.slot + 2, true, this.look, colour)));
         this.wire(track, trail);
         track.el.style.setProperty('--trail', colour);
         track.el.onpointerenter = () => this.onPoint(trail);
@@ -203,6 +220,11 @@ export class Scope {
     }
     this.wind.el.hidden = !wind;
     if (wind) this.wind.show(wind.mute, wind.solo, gains[1] > 0);
+  }
+
+  /** Takes one report from the engine. */
+  record(time: number, peaks: Float32Array) {
+    this.line.record(time, peaks, this.synth.voices, [...this.trails.keys()]);
   }
 
   /** Call once a frame while the panel is open. */
@@ -219,13 +241,7 @@ export class Scope {
     say(this.tempo, `${Math.round(this.line.tempo.bpm)} bpm`);
     if (!s.reverb) return; // Not started yet.
     say(this.loud, peak < 0.001 ? 'silent' : `${Math.round(20 * Math.log10(peak))} dB`);
-    [
-      s.cutoff < 1000 ? `${Math.round(s.cutoff / 10) * 10} Hz` : `${(s.cutoff / 1000).toFixed(1)} kHz`,
-      `${s.ring.toFixed(1)} s`,
-      `${s.grains} ${s.grains === 1 ? 'grain' : 'grains'}`,
-      `${Math.round(s.echo * 1000)} ms`,
-      `${s.reverb.toFixed(1)} s`,
-    ].forEach((text, i) => say(this.layers[i].value, text));
+    this.look.values(s).forEach((text, i) => say(this.layers[i].value, text));
   }
 
   /** Low notes on the left, high on the right. */
@@ -235,7 +251,7 @@ export class Scope {
     const hz = probe.context.sampleRate / probe.fftSize;
     const bars = Math.floor(w / 5);
     const floor = h - 15;
-    g.fillStyle = '#4a5135';
+    g.fillStyle = this.look.bars;
     for (let b = 0; b < bars; b++) {
       const at = (k: number) => (LOW * (HIGH / LOW) ** (k / bars)) / hz;
       let top = -120;
@@ -243,7 +259,7 @@ export class Scope {
       const tall = Math.max(0, Math.min(1, (top + 95) / 75)) * floor;
       g.fillRect(b * 5, floor - tall, 3, tall);
     }
-    g.fillStyle = '#9aa07c';
+    g.fillStyle = this.look.faint;
     g.font = `450 11px ${FONT}`;
     for (const [f, name] of [[100, '100 Hz'], [1000, '1 kHz'], [10000, '10 kHz']] as const) g.fillText(name, (Math.log(f / LOW) / Math.log(HIGH / LOW)) * w - 12, h - 3);
   }

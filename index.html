@@ -5,28 +5,38 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#a3b0aa" />
     <title>Contact</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%234d5c2c' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M10 30C10 18 8 10 4 5M16 30C16 16 17 9 20 2M22 30c0-9 2-15 7-19'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23467a7a' stroke-width='3'%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23467a7a' stroke='none'/%3E%3Ccircle cx='16' cy='16' r='8.5'/%3E%3Ccircle cx='16' cy='16' r='14' stroke-opacity='.45'/%3E%3C/svg%3E" />
   </head>
   <body>
-    <canvas id="field" role="application" aria-label="A field of grass you can play. Notes rise to the right and going away from you. The rows of keys on your keyboard play its rows, and the space bar sustains." tabindex="0"></canvas>
-    <div id="labels" aria-hidden="true"></div>
-    <svg id="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
-    <div id="trails"></div>
+    <main id="grass" data-for="grass">
+      <canvas id="field" role="application" aria-label="A field of grass you can play. Notes rise to the right and going away from you. The rows of keys on your keyboard play its rows, and the space bar sustains." tabindex="0"></canvas>
+      <div id="labels" aria-hidden="true"></div>
+      <svg id="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div id="trails"></div>
+    </main>
+    <main id="ice" data-for="ice" hidden>
+      <canvas role="application" aria-label="Sheets of ice on water that you can play. Big sheets are low and small ones high. The letter and number keys on your keyboard play them, and the space bar sustains." tabindex="0"></canvas>
+      <div class="names" aria-hidden="true"></div>
+    </main>
 
     <header>
       <div class="program">
-        <h1>Grass</h1>
+        <h1><button id="program" type="button" aria-controls="programs" aria-haspopup="menu" aria-expanded="false" title="Change program"></button></h1>
         <button id="place" type="button" title="Change key and scale"></button>
       </div>
       <output id="readout" aria-live="off"></output>
       <nav>
-        <button id="hover" class="switch" type="button" aria-pressed="true" title="On: moving over the grass plays it. Off: only pressing does.">Hover</button>
-        <button id="trail" class="switch" type="button" aria-pressed="true" title="On: dragging leaves a trail that keeps playing. Off: dragging just plays what you cross. Hold Shift for the other.">Trail</button>
-        <button id="wind" class="switch" type="button" aria-pressed="true" title="Let the wind play the field">Wind</button>
+        <button id="hover" data-for="grass" class="switch" type="button" aria-pressed="true" title="On: moving over the grass plays it. Off: only pressing does.">Hover</button>
+        <button id="trail" data-for="grass" class="switch" type="button" aria-pressed="true" title="On: dragging leaves a trail that keeps playing. Off: dragging just plays what you cross. Hold Shift for the other.">Trail</button>
+        <button id="wind" data-for="grass" class="switch" type="button" aria-pressed="true" title="Let the wind play the field">Wind</button>
+        <button id="swell" data-for="ice" hidden class="switch" type="button" aria-pressed="true" title="On: the sheet you played last keeps sending waves">Swell</button>
+        <button id="tidy" data-for="ice" hidden type="button" title="Put the sheets back in order">Tidy</button>
         <button id="record" type="button" aria-pressed="false" title="Record what you play to a WAV file" disabled>Record</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
     </header>
+
+    <div id="programs" role="menu" aria-label="Programs" hidden></div>
 
     <p id="hint"><span class="mouse"></span><span class="touch"></span></p>
 
@@ -37,10 +47,18 @@
       <div id="controls"></div>
       <fieldset>
         <legend>Playing</legend>
-        <p class="mouse">With Hover on, moving over the grass plays it. With it off, only pressing does.</p>
-        <p>With Trail on, dragging leaves a line that keeps playing. Drag a trail to shift its notes. Press and stay put to hold a note.</p>
-        <p>With Trail off, dragging plays each clump you cross and keeps nothing. To bend the note instead, choose that under Dragging a held note. Let go while moving fast to throw a gust. Hold <kbd>Shift</kbd> for the other one.</p>
-        <p>The keys from <kbd>Z</kbd>, <kbd>A</kbd>, <kbd>Q</kbd> and <kbd>1</kbd> are rows of the field, and the arrows move them. <kbd>Space</kbd> sustains, <kbd>Esc</kbd> stops everything.</p>
+        <div data-for="grass">
+          <p class="mouse">With Hover on, moving over the grass plays it. With it off, only pressing does.</p>
+          <p>With Trail on, dragging leaves a line that keeps playing. Drag a trail to shift its notes. Press and stay put to hold a note, then drag if you want a trail from it.</p>
+          <p>With Trail off, dragging plays each clump you cross and keeps nothing. To bend the note instead, choose that under Dragging a held note. Let go while moving fast to throw a gust. Hold <kbd>Shift</kbd> for the other one.</p>
+          <p>The keys from <kbd>Z</kbd>, <kbd>A</kbd>, <kbd>Q</kbd> and <kbd>1</kbd> are rows of the field, and the arrows move them. <kbd>Space</kbd> sustains, <kbd>Esc</kbd> stops everything.</p>
+        </div>
+        <div data-for="ice" hidden>
+          <p>Rub a sheet in any direction and it sings: faster is louder, nearer the edge is brighter. Lift and it rings on. Stay still and it closes.</p>
+          <p>Tap a sheet to send a wave. The others answer as it reaches them, so where they lie is the rhythm. With Swell on, the last one you played sends a wave every bar.</p>
+          <p>Start on the water to push sheets about. Press and hold the water to quiet everything.</p>
+          <p>The rows of keys from <kbd>Z</kbd>, <kbd>A</kbd>, <kbd>Q</kbd> and <kbd>1</kbd> play notes, an octave apart, and the arrows move them. <kbd>Space</kbd> sustains, <kbd>Esc</kbd> stops everything.</p>
+        </div>
         <button id="midi" type="button">Connect MIDI keyboard</button>
         <p id="midi-status" role="status"></p>
       </fieldset>

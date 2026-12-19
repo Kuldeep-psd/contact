@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { narrow } from '../device';
+import { Pace } from '../pace';
 import { Noise } from '../synth/effects';
 import type { Field } from './field';
 import { gust } from './gust';
@@ -34,11 +36,7 @@ export class Scene {
   private readonly seeds: { x: number; y: number; depth: number; vx: number; vy: number; age: number; life: number; size: number }[] = [];
   private readonly seedAt = new THREE.BufferAttribute(new Float32Array(SEEDS * 3), 3).setUsage(THREE.DynamicDrawUsage);
   private readonly seedFade = new THREE.BufferAttribute(new Float32Array(SEEDS * 2), 2).setUsage(THREE.DynamicDrawUsage);
-  private ratio = Math.min(devicePixelRatio, innerWidth < 700 ? 1.75 : 2);
-  private pace = 1 / 60;
-  private frames = 0;
-  private settled = false;
-  private before: { pace: number; ratio: number } | null = null;
+  private readonly pace = new Pace(narrow);
 
   constructor(canvas: HTMLCanvasElement, sway: Sway, private readonly calm: boolean) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -135,10 +133,10 @@ export class Scene {
   resize(width: number, height: number) {
     this.width = width;
     this.height = height;
-    this.renderer.setPixelRatio(this.ratio);
+    this.renderer.setPixelRatio(this.pace.ratio);
     this.renderer.setSize(width, height, false);
     this.uniforms.uRes.value.set(width, height);
-    this.uniforms.uRatio.value = this.ratio;
+    this.uniforms.uRatio.value = this.pace.ratio;
   }
 
   /** Lets go of a few seeds at a place; they drift for as long as the note's tail does. */
@@ -184,30 +182,8 @@ export class Scene {
     this.uniforms.uTime.value = time;
     this.uniforms.uWind.value = wind;
     this.drift(dt, time, wind);
+    // Before drawing, since it wipes the canvas.
+    if (this.pace.step(dt)) this.resize(this.width, this.height);
     this.renderer.render(this.scene, this.camera);
-
-    this.keepPace(dt);
-  }
-
-  /**
-   * Gives up sharpness for smoothness, but only where that works: browsers also cap the frame rate themselves
-   * (low power mode, for one), and then a blurrier picture would be no faster.
-   */
-  private keepPace(dt: number) {
-    if (this.settled || dt > 0.2) return;
-    this.pace += (dt - this.pace) * 0.04;
-    if (++this.frames < 90) return;
-    this.frames = 0;
-    if (this.before && this.pace > this.before.pace * 0.85) {
-      this.ratio = this.before.ratio;
-      this.settled = true;
-    } else if (this.pace > 0.021 && this.ratio > 1) {
-      this.before = { pace: this.pace, ratio: this.ratio };
-      this.ratio = Math.max(1, this.ratio - 0.35);
-    } else {
-      this.before = null;
-      return;
-    }
-    this.resize(this.width, this.height);
   }
 }

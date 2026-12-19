@@ -5,7 +5,7 @@ import { Trails } from '../src/grass/trails';
 import { aim, pick } from '../src/grass/view';
 import { Wind } from '../src/grass/wind';
 import { SCALES } from '../src/panel';
-import { Player } from '../src/player';
+import { Player } from '../src/grass/player';
 import type { SynthEvent } from '../src/synth/engine';
 import { Tempo } from '../src/tempo';
 
@@ -337,4 +337,26 @@ test('dragging plays each clump it crosses, always in tune, and lets go in tune 
   p.press('a', field.at(2, 2)!, 0.3, 0);
   p.drag('a', field.at(2, 2)!, 0.8, 0.1);
   expect(sent).toContainEqual(expect.objectContaining({ type: 'set', press: 0.8 }));
+});
+
+test('a trail begins with the note that was pressed, and holds it for as long as you did', () => {
+  const sent: SynthEvent[] = [];
+  const trails = new Trails(field, new Tempo(60), (e) => sent.push(e));
+  const [a, b] = [field.at(1, 2)!, field.at(5, 2)!];
+  // Pressed between two clumps, held for three seconds, then drawn for three more.
+  const x = a.x + (field.at(2, 2)!.x - a.x) * 0.48;
+  const line = [{ x, y: a.y, t: 0 }, ...Array.from({ length: 31 }, (_, i) => ({ x: x + ((b.x - x) * i) / 30, y: a.y, t: 3 + i / 10 }))];
+  const trail = trails.add(line, 0, 3)!;
+  expect(trail.beats).toBe(6);
+  for (let now = 0; now < 13; now += 0.025) trails.tick(now, now + 0.15);
+  const held = ons(sent).filter((e) => e.kind === 'hold');
+  expect(held.length).toBeGreaterThanOrEqual(2);
+  for (const e of held) {
+    expect(e.pitch).toBe(a.pitch);
+    const off = sent.find((o) => o.type === 'off' && o.id === e.id) as { at: number };
+    expect(off.at - e.at!).toBeCloseTo(3, 5);
+  }
+  expect(trail.notes.slice(1).every((n) => !n.long && n.beat > 2.9)).toBe(true);
+  // A quick press is in it too, as a pluck.
+  expect(trails.add(line.slice(1).map((p) => ({ ...p, t: p.t - 3 })), 0, 0.05)!.notes[0]).toMatchObject({ beat: 0, tuft: a });
 });

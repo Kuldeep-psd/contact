@@ -22,10 +22,15 @@ export interface Trail {
   done: number;
   /** Which stretch of the line the playhead is on. */
   seg: number;
-  notes: { tuft: Tuft; beat: number; vel: number }[];
+  /** Seconds the note it was begun with was held before the hand set off. */
+  held: number;
+  /** `long` is how many beats a note is held for; without it, it is plucked. */
+  notes: { tuft: Tuft; beat: number; vel: number; long?: number }[];
 }
 
 const MOST = SOURCES - 2;
+/** A press shorter than this, in seconds, is heard as a pluck. */
+const TAP = 0.25;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** Every tuft whose heart a path passes over, in order. */
@@ -58,11 +63,11 @@ export class Trails {
   }
 
   /** Keeps a drawn line, or returns null if it was too short to be one. */
-  add(points: Point[], now: number): Trail | null {
+  add(points: Point[], now: number, held = 0): Trail | null {
     if (points.length < 2) return null;
     const seconds = points[points.length - 1].t;
     const beats = Math.min(32, Math.max(2, Math.round((seconds * this.tempo.bpm) / 60)));
-    const trail: Trail = { slot: 0, mute: false, solo: false, points, beats, start: 0, done: 0, seg: 1, notes: [] };
+    const trail: Trail = { slot: 0, mute: false, solo: false, points, beats, start: 0, done: 0, seg: 1, held, notes: [] };
     this.score(trail);
     if (trail.notes.length < 2) return null;
     // Passes line up on one shared beat, however late the line was finished.
@@ -78,7 +83,9 @@ export class Trails {
     const { points } = t;
     const seconds = Math.max(0.05, points[points.length - 1].t);
     const hits: { tuft: Tuft; raw: number; vel: number }[] = [];
-    let last: Tuft | null = null;
+    // It begins with the note that was pressed, wherever between the clumps that was.
+    let last = this.field.tuftAt(points[0].x, points[0].y);
+    hits.push({ tuft: last, raw: 0, vel: 0.5 });
     for (let i = 1; i < points.length; i++) {
       const [a, b] = [points[i - 1], points[i]];
       const speed = this.field.distance(a, b) / Math.max(0.005, b.t - a.t);
@@ -91,6 +98,7 @@ export class Trails {
     const grid = [4, 8].find((g) => new Set(hits.map((h) => Math.round(h.raw * g))).size === hits.length) ?? 16;
     // Mostly the grid's timing, with a little of yours left in so it breathes.
     t.notes = hits.map(({ tuft, raw, vel }) => ({ tuft, vel, beat: Math.min(t.beats - 0.02, Math.max(0, raw + (Math.round(raw * grid) / grid - raw) * 0.85)) }));
+    if (t.held > TAP) t.notes[0].long = (t.held / seconds) * t.beats;
   }
 
   /** The trail passing close to a place. */
@@ -152,7 +160,9 @@ export class Trails {
           const beat = pass + n.beat;
           if (beat < from || beat >= end) continue;
           const { x, y, pitch } = n.tuft;
-          this.send({ type: 'on', id: this.id++, source: 2 + t.slot, kind: 'pluck', pitch, vel: n.vel, timbre: 0.36, x, y, at: tempo.timeAt(beat) });
+          const id = this.id++;
+          this.send({ type: 'on', id, source: 2 + t.slot, kind: n.long ? 'hold' : 'pluck', pitch, vel: n.vel, timbre: 0.36, x, y, at: tempo.timeAt(beat) });
+          if (n.long) this.send({ type: 'off', id, at: tempo.timeAt(beat + n.long) });
         }
       t.done = Math.max(t.done, end);
     }
