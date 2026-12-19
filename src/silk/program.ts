@@ -8,7 +8,7 @@ import { Tuning } from '../tuning';
 import { bands, chord, VOICINGS } from './chords';
 import { Cloth, type Hold } from './cloth';
 import { GROUPS as CHORDS, type SilkEvent } from './events';
-import { Pins, type Pin } from './pins';
+import { blown, Pins, type Pin } from './pins';
 import { Scene, type Light } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { LIGHTS } from './shaders';
@@ -44,6 +44,8 @@ const HOLD = 0.35;
 const FOLD = 0.14;
 /** Pixels at the bottom that belong to buttons. */
 const BELOW = narrow ? 130 : 48;
+/** How loud the breeze's own notes are. */
+const BREATH = 0.5;
 /** Pixels around a pin that are the pin. */
 const NEAR = 34;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -133,9 +135,13 @@ export function silk(shell: Shell): Program {
   /** Who gets through: those soloed if there are any, otherwise those not muted. You always do. */
   const gains = Array<number>(SOURCES).fill(1);
   const signs = new Map<Pin, HTMLButtonElement>();
+  /** The breeze's track, there while it is on. */
+  const breezeTrack = { mute: false, solo: false };
   let pointed: Pin | undefined;
   function show() {
-    const soloing = pins.list.some((p) => p.solo);
+    const soloing = breezeTrack.solo || pins.list.some((p) => p.solo);
+    if (settings.breezeOn) gains[1] = +(soloing ? breezeTrack.solo : !breezeTrack.mute);
+    if (breath !== undefined) send({ type: 'level', group: breath, level: BREATH * gains[1] });
     for (const p of pins.list) gains[p.slot + 2] = +(soloing ? p.solo : !p.mute);
     for (const [p, sign] of signs)
       if (!pins.list.includes(p)) {
@@ -154,7 +160,7 @@ export function silk(shell: Shell): Program {
       signs.set(p, sign);
       pinsEl.append(sign);
     }
-    scope.show(pins.list, null, gains);
+    scope.show(pins.list, settings.breezeOn ? breezeTrack : null, gains);
   }
   /** Its chord fades, and a hand that still has it is left with nothing. */
   function drop(p: Pin) {
@@ -167,10 +173,10 @@ export function silk(shell: Shell): Program {
     show();
   }
   scope.onMix = (what, p) => {
-    if (!p) return;
-    const on = !p[what];
-    p.mute = p.solo = false;
-    p[what] = on;
+    const track = p ?? breezeTrack;
+    const on = !track[what];
+    track.mute = track.solo = false;
+    track[what] = on;
     show();
   };
   scope.onPoint = (p) => (pointed = p);
@@ -183,6 +189,34 @@ export function silk(shell: Shell): Program {
     if (held(p)) return 1;
     const sway = settings.breezeOn ? settings.breeze : 0;
     return (gains[p.slot + 2] * pins.swell(p, pins.front(time, settings.bars), sway)) / Math.sqrt(1 + 0.22 * (pins.list.length - 1));
+  }
+
+  // ---- Breeze ----
+
+  /** The chord the breeze is drawing a note from, and how many bands it has passed. */
+  let breath: number | undefined;
+  let passed: number | undefined;
+  function still() {
+    if (breath !== undefined) release(breath);
+    breath = passed = undefined;
+  }
+  /** As it passes the middle of each band it draws one soft note there: out of what is pinned, or else the band's own chord. */
+  function blow(now: number) {
+    const n = dyed.length;
+    const count = Math.floor((tempo.beatAt(now) / (settings.bars * 4)) * n - 0.5);
+    if (count === passed) return;
+    const first = passed === undefined;
+    if (breath !== undefined) release(breath);
+    breath = undefined;
+    passed = count;
+    if (first || count < 0) return;
+    const band = count % n;
+    const pinned = pins.list.filter((p) => gains[p.slot + 2]).flatMap((p) => p.pitches);
+    const pitch = blown(pinned.length ? pinned : dyed[band].pitches, band, Math.floor(count / n));
+    const x = (band + 0.5) / n;
+    breath = take();
+    lit[breath] = { u: x, v: 0.3 + 0.4 * ((count * 0.618) % 1), open: 0.9 };
+    send({ type: 'chord', group: breath, id: naming(tuning.describe(pitch).name), pitches: [pitch], source: 1, x, pull: 0.3, open: 0.15, level: BREATH * gains[1] });
   }
 
   // ---- Hands ----
@@ -324,14 +358,22 @@ export function silk(shell: Shell): Program {
     pinButton.setAttribute('aria-pressed', String(settings.pinOn));
     breezeButton.setAttribute('aria-pressed', String(settings.breezeOn));
   };
-  const flip = (button: HTMLElement, what: 'pinOn' | 'breezeOn') =>
-    (button.onclick = () => {
-      settings[what] = !settings[what];
-      save(STORE, settings);
-      syncButtons();
-    });
-  flip(pinButton, 'pinOn');
-  flip(breezeButton, 'breezeOn');
+  pinButton.onclick = () => {
+    settings.pinOn = !settings.pinOn;
+    save(STORE, settings);
+    syncButtons();
+  };
+  const setBreeze = (on: boolean) => {
+    settings.breezeOn = on;
+    if (!on) {
+      still();
+      breezeTrack.mute = breezeTrack.solo = false;
+    }
+    save(STORE, settings);
+    syncButtons();
+    show();
+  };
+  breezeButton.onclick = () => setBreeze(!settings.breezeOn);
 
   return {
     settings, store: STORE, groups: GROUPS, scope,
@@ -341,6 +383,8 @@ export function silk(shell: Shell): Program {
         retune();
       }
       if (!which || which === 'bars') pins.time(settings.bars, synth.time);
+      if (!settings.breezeOn) still();
+      show();
       syncButtons();
       pushSound();
     },
@@ -350,6 +394,7 @@ export function silk(shell: Shell): Program {
       Object.assign(shift, { col: 0, row: 0 });
     },
     wake() {
+      still();
       pushSound();
       said.clear();
       show();
@@ -364,6 +409,7 @@ export function silk(shell: Shell): Program {
       cloth.resize(width, height, narrow ? 56 : 72);
     },
     play() {
+      if (settings.breezeOn && synth.running) blow(synth.time);
       for (const p of said.keys()) if (!pins.list.includes(p)) said.delete(p);
       for (const p of pins.list) {
         const level = loud(p, synth.time);
@@ -427,7 +473,7 @@ export function silk(shell: Shell): Program {
 
       const lights: Light[] = lit.map((l, group) => ({ ...l, level: (synth.detail?.[group] ?? 0) + (group === pointed?.group ? 0.5 : 0) }));
       lights.sort((a, b) => b.level - a.level);
-      scene.draw(dt, now, cloth, lights.slice(0, LIGHTS), dyed.map((c) => c.tonic), front, settings.breezeOn && pins.list.length ? 1 : 0, hands.size || !hover ? undefined : bandAt(hover.u));
+      scene.draw(dt, now, cloth, lights.slice(0, LIGHTS), dyed.map((c) => c.tonic), front, settings.breezeOn ? 1 : 0, hands.size || !hover ? undefined : bandAt(hover.u));
 
       for (const [p, sign] of signs) {
         const { x, y } = place(p);
@@ -457,8 +503,8 @@ export function silk(shell: Shell): Program {
     stop() {
       this.keys.silence();
       pins.list.length = 0;
+      setBreeze(false);
       freed.fill(0);
-      show();
       synth.send({ type: 'panic' });
       showCursor();
     },

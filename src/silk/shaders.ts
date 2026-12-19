@@ -124,7 +124,7 @@ void main() {
   // The breeze carries a little light with it.
   // It leaves on the right as it comes in on the left.
   float gone = vOn.x - uFront;
-  c *= 1. + uGust * .2 * exp(-sq((gone - floor(gone + .5)) * 9.));
+  c *= 1. + uGust * .34 * exp(-sq((gone - floor(gone + .5)) * 9.));
 
   // The corners fall back, and the top, where there is writing.
   vec2 s = gl_FragCoord.xy / uRes;

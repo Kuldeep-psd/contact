@@ -19,6 +19,14 @@ export interface Pin extends Kept {
 
 const MOST = SOURCES - 2;
 
+/** The note the breeze draws from a band: one of these, another each time round, up where it floats over the chords. */
+export function blown(pitches: number[], band: number, turn: number) {
+  let pitch = pitches[(band * 2 + turn * 3) % pitches.length];
+  while (pitch < 65) pitch += 12;
+  while (pitch > 84) pitch -= 12;
+  return pitch;
+}
+
 export class Pins {
   readonly list: Pin[] = [];
   constructor(private readonly tempo: Tempo) {}

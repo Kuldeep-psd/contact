@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { Pins } from '../src/silk/pins';
+import { blown, Pins } from '../src/silk/pins';
 import { Tempo } from '../src/tempo';
 
 const at = (x: number) => ({ group: 0, id: 1, u: x, v: 0.5, from: { x, y: 0.5 }, to: { x, y: 0.4 }, pitches: [50], pull: 0.5, open: 0.5 });
@@ -32,4 +32,15 @@ test('the breeze crosses once in its bars, and a pin is loudest as it passes', (
   // Going round has no jump in it.
   expect(pins.swell(pin, 0.9999, 1)).toBeCloseTo(pins.swell(pin, 0, 1), 2);
   expect(pin).toMatchObject({ beats: 16, start: 4 });
+});
+
+test('the breeze only draws notes of the chords it is given, high up, and not always the same ones', () => {
+  const chord = [38, 45, 53, 62, 60];
+  const notes = Array.from({ length: 40 }, (_, i) => blown(chord, i % 8, Math.floor(i / 8)));
+  for (const n of notes) {
+    expect(chord.map((p) => p % 12)).toContain(n % 12);
+    expect(n).toBeGreaterThanOrEqual(65);
+    expect(n).toBeLessThanOrEqual(84);
+  }
+  expect(new Set(notes).size).toBeGreaterThan(3);
 });

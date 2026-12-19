@@ -45,7 +45,7 @@ A hanging sheet of cloth. Each band across it is a chord, low on the left and hi
 | Leave Pin on and let go | the fold stays, and goes on sounding. Up to eight |
 | Take hold of a pin | changes its chord's loudness and vowel. Bring it back to where it came from, or press its ×, and it is out |
 | Turn Pin off, or hold Shift | the cloth falls back when you let go |
-| Leave Breeze on | a breeze crosses the cloth in time, and each pinned chord swells as it passes |
+| Leave Breeze on | a breeze crosses the cloth in time. It draws a soft note from each band, out of what is pinned if anything is, and each pinned chord swells as it passes |
 | `Z` `A` `Q` `1` rows | play single notes over the chords, an octave a row; arrows move them |
 
 ## Run it
@@ -59,7 +59,7 @@ npm run dev
 
 `Space` sustains keys and `Esc` stops everything, whatever is playing by itself included.
 
-**Sound**, at the bottom, is a timeline of the last 16 seconds. You and whatever plays by itself (wind and trails, waves and what you kept, or pins) have tracks of their own, with names where notes or chords begin, and M and S to mute or solo all but you. Beside them is the sound at this moment: its wave and spectrum, and the parts it is made of.
+**Sound**, at the bottom, is a timeline of the last 16 seconds. You and whatever plays by itself (wind and trails, waves and what you kept, or breeze and pins) have tracks of their own, with names where notes or chords begin, and M and S to mute or solo all but you. Beside them is the sound at this moment: its wave and spectrum, and the parts it is made of.
 
 MIDI keyboards connect from **Tune** (velocity, aftertouch, pitch wheel ±2, sustain pedal, mod wheel and CC 74 for brightness). **Record** saves a 24-bit WAV.
 
