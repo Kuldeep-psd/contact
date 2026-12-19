@@ -22,7 +22,10 @@ export function tell(text: string, action = '', then = () => {}) {
   const notices = $('notices');
   notices.append(note);
   if (notices.children.length > 2) notices.children[0].remove();
-  setTimeout(() => note.remove(), action ? 12000 : 6000);
+  const stay = () => setTimeout(() => note.remove(), action ? 12000 : 6000);
+  // Its time begins when it can be read.
+  if (document.hidden) document.addEventListener('visibilitychange', stay, { once: true });
+  else stay();
   return note;
 }
 

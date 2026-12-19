@@ -456,11 +456,21 @@ document.addEventListener('click', (e) => {
 
 // ---- Running ----
 
+// Out of sight, phones slow or freeze the page while its sound runs on. Firefox slows the sound itself, and allows it no
+// longer buffer, so up to a fifth of it goes missing. There the music rests, and goes on from the same beat when you are back.
+const RESTS = coarse || navigator.userAgent.includes('Firefox');
+let resting = false;
+
 const hint = $('hint');
 synth.onState = (running) => {
   document.body.classList.toggle('awake', running);
   recording.show();
   if (!running) return;
+  if (RESTS && document.hidden) {
+    // It was still starting when the page was left.
+    resting = true;
+    return synth.rest();
+  }
   program.wake();
   // Much here plays with nobody touching it, and a phone that locks would end it. It asks again whenever the sound comes back.
   if (coarse) navigator.wakeLock?.request('screen').catch(() => {});
@@ -478,13 +488,13 @@ synth.onReport = (report) => {
   program.play(synth.time + 0.15);
 };
 
-// Phones slow or freeze a page that is out of sight while its sound runs on, so there the music rests until you are back.
-let resting = false;
-if (coarse)
+if (RESTS)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && synth.running) {
       resting = true;
       letGo();
+      // Otherwise there would be a hole in it.
+      recorder.stop(true);
       synth.send({ type: 'params', values: { volume: 0 } });
       setTimeout(() => document.hidden && synth.rest(), 250);
     } else if (!document.hidden && resting) {

@@ -439,8 +439,8 @@ export function ink(shell: Shell): Program {
     },
     wake() {
       dripped = undefined;
+      for (const { tone } of falling.splice(0)) release(tone);
       freed.fill(0);
-      falling.length = 0;
       pushSound();
       show();
       inks.forEach(sing);

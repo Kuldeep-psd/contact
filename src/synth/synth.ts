@@ -140,7 +140,8 @@ export class Synth {
 
   /** Must be called from a press, lift or key: browsers keep pages silent until then. */
   wake() {
-    if (this.ctx.state !== 'running') void this.ctx.resume();
+    // Asked for even when it says it is running, as it may have been told to stop and not have done so yet.
+    void this.ctx.resume();
   }
 
   /** Stops time, sound and all, until the next wake. */
