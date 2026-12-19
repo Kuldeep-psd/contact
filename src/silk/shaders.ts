@@ -7,7 +7,7 @@ precision highp float;
 uniform highp sampler2D uCloth;
 uniform vec2 uRes, uGrid;
 uniform float uMargin, uDeep;
-out vec2 vOn;
+out vec2 vOn, vAt;
 out vec3 vFace, vDown;
 out float vHigh;
 
@@ -32,7 +32,8 @@ void main() {
   vDown = down;
   vHigh = p.z;
   vOn = position.xy * (1. + 2. * uMargin) - uMargin;
-  vec2 at = p.xy / uRes * 2. - 1.;
+  vAt = p.xy / uRes;
+  vec2 at = vAt * 2. - 1.;
   gl_Position = vec4(at.x, -at.y, clamp(-p.z / uDeep, -1., 1.), 1.);
 }
 `;
@@ -44,7 +45,7 @@ uniform float uBands, uTime, uFront, uGust, uCell, uHover;
 // Where each chord is held on the cloth, how loud it is and how open.
 uniform vec4 uLights[${LIGHTS}];
 uniform float uTonic[16];
-in vec2 vOn;
+in vec2 vOn, vAt;
 in vec3 vFace, vDown;
 in float vHigh;
 out vec4 colour;
@@ -83,7 +84,7 @@ void main() {
   float soft = sq(.5 + .5 * facing);
   // Down in a fold less light arrives.
   float deep = smoothstep(-2.2, 1.6, vHigh / uCell);
-  vec3 c = base * (.13 + 1.15 * soft) * mix(.5, 1., deep);
+  vec3 c = base * (.08 + .6 * soft) * mix(.5, 1., deep);
 
   // Silk shines along its threads: a long gleam where they turn to face the light, sharper one way than the other.
   vec3 h1 = normalize(sun + eye), h2 = normalize(sky + eye);
@@ -96,6 +97,14 @@ void main() {
   // The two threads are dyed apart, so it changes colour where it turns away.
   float turn = 1. - n.z;
   c += mix(base, vec3(.3, .16, .5), .6) * turn * turn * .5 * (.35 + .65 * soft);
+
+  // A soft lamp hangs behind it. One layer of silk lets the light through in its own colour, and the more it is turned away the
+  // more cloth there is to get through, so the folds stay dark and the light moves over them as they move.
+  vec2 off = (vAt - vec2(.5, .42)) * vec2(1., .9);
+  float lamp = .05 + .95 * exp(-dot(off, off) * 9.);
+  float thin = exp(-3.2 * (1. / max(n.z, .12) - 1.)) * mix(.55, 1., deep);
+  float weave = .94 + .12 * noise(thread * vec2(1.1, .04)) * (.5 + noise(thread * vec2(.05, 1.2)));
+  c += ((base * 1.2 + sqrt(base) * .2) * lamp + vec3(.3, .17, .09) * exp(-dot(off, off) * 24.)) * vec3(1., .9, .78) * thin * weave;
 
   // A gold thread between one chord and the next, double beside the key note. Finer ones for the voicings.
   float px = fwidth(band) + 1e-5, py = fwidth(vOn.y * 5.) + 1e-5;
@@ -126,8 +135,6 @@ void main() {
   float gone = vOn.x - uFront;
   c *= 1. + uGust * .34 * exp(-sq((gone - floor(gone + .5)) * 9.));
 
-  // The corners fall back, and the top, where there is writing.
-  vec2 s = gl_FragCoord.xy / uRes;
   c = c / (1. + max(vec3(0.), c - .72) * .85);
   c += (hash(gl_FragCoord.xy + fract(uTime) * 91.) - .5) / 190.;
   colour = vec4(c, 1.);
