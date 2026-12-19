@@ -8,7 +8,7 @@ import type { Program, Shell } from './program';
 import { PROGRAMS } from './programs';
 import { Recording, tell } from './recording';
 import { COMMON, load, save, type Common } from './settings';
-import { view } from './stage';
+import { frame as framed, view } from './stage';
 import { Synth } from './synth/synth';
 import type { ProgramId } from './synth/worklet';
 import { Recorder } from './take';
@@ -54,13 +54,16 @@ function label() {
   touchHint.textContent = touch;
   $('place').textContent = `${program.settings.key} ${program.settings.scale}`;
 }
+/** The height of the panel that is open. */
+let taken = 0;
 function layout() {
-  const taken = drawer.offsetHeight + recorderEl.offsetHeight;
-  const height = innerHeight - taken;
-  document.body.style.setProperty('--drawer', `${taken}px`);
-  Object.assign(view, { width: innerWidth, height });
+  taken = drawer.offsetHeight + recorderEl.offsetHeight;
+  const { above, ...place } = framed(innerWidth, innerHeight, taken, $('head').offsetHeight);
+  document.body.classList.toggle('above', above);
+  for (const [name, n] of [['drawer', taken], ['left', place.left], ['top', place.top], ['tall', place.height]] as const) document.body.style.setProperty(`--${name}`, `${n}px`);
+  Object.assign(view, place, { under: innerWidth <= 700 && !taken });
   recorder.note({ do: 'view', with: { ...view } });
-  program.layout(innerWidth, height);
+  program.layout(view.width, view.height);
 }
 /** Something was set by hand. Defaults are not saved, so that they can still change with the screen or a new version. */
 const change = (which?: string) => {
@@ -527,7 +530,7 @@ function frame() {
 
 let resizing = 0;
 // The panels grow and shrink with what is in them. The stage follows at the start of a frame, as it is blank until it is drawn again.
-const measured = new ResizeObserver(() => (grown = drawer.offsetHeight + recorderEl.offsetHeight !== innerHeight - view.height));
+const measured = new ResizeObserver(() => (grown = drawer.offsetHeight + recorderEl.offsetHeight !== taken));
 measured.observe(drawer);
 measured.observe(recorderEl);
 // What is only drawn when the size changes is lost with the graphics card, as when a laptop sleeps.

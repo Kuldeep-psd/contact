@@ -3,7 +3,7 @@ import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
 import { load, save } from '../settings';
-import { at, below, shown, STAGE, view } from '../stage';
+import { at, below, inView, shown, STAGE, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
@@ -261,12 +261,14 @@ export function silk(shell: Shell): Program {
       sing(p);
     }
   }
-  /** The pin under a point in the window. How near that is, is how near it looks. */
-  const pinAt = (x: number, y: number) =>
-    pins.list.filter((p) => !held(p)).map((p) => {
+  /** The pin under a hand. How near that is, is how near it looks. */
+  const pinAt = (e: PointerEvent) => {
+    const { x, y } = inView(e);
+    return pins.list.filter((p) => !held(p)).map((p) => {
       const on = grip(p);
       return { p, far: Math.hypot(on.x - x, on.y - y) };
     }).filter(({ far }) => far < NEAR).sort((a, b) => a.far - b.far)[0]?.p;
+  };
   const showCursor = () => (canvas.dataset.cursor = hands.size ? 'pull' : overPin ? 'pin' : 'open');
 
   canvas.onpointerdown = (e) => {
@@ -274,7 +276,7 @@ export function silk(shell: Shell): Program {
     canvas.setPointerCapture(e.pointerId);
     const { x, y } = at(e);
     const keep = settings.pinOn !== e.shiftKey;
-    const pin = pinAt(e.clientX, e.clientY);
+    const pin = pinAt(e);
     if (pin) {
       const from = { x: pin.from.x * STAGE.width, y: pin.from.y * STAGE.height };
       const now = place(pin);
@@ -300,7 +302,7 @@ export function silk(shell: Shell): Program {
     const { x, y } = at(e);
     if (!h) {
       hover = e.pointerType === 'touch' ? undefined : cloth.under(x, y);
-      overPin = e.pointerType !== 'touch' && !!pinAt(e.clientX, e.clientY);
+      overPin = e.pointerType !== 'touch' && !!pinAt(e);
       showCursor();
       return;
     }

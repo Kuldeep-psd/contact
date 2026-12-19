@@ -91,32 +91,37 @@ body:not([data-program]) { background: #a3b0aa; }
 body:not([data-program]) :is(header, #tabs) { visibility: hidden; }
 .plain { position: fixed; inset: 30% 24px auto; text-align: center; }
 
-#field { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--drawer, 0px)); touch-action: none; cursor: grab; outline: none; }
+/* The stage. Above an open panel it is a smaller one of the same shape, on the colour of the panel. */
+main { position: fixed; inset: var(--top, 0px) var(--left, 0px) auto; height: var(--tall, 100%); }
+body.drawn { background: var(--panel); }
+.drawn main canvas { border-radius: 14px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--panel-ink) 12%, transparent); }
+
+#field { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
 #field:focus-visible { outline: 3px solid #fff6d8; outline-offset: -3px; }
 
-#ice canvas { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--drawer, 0px)); touch-action: none; outline: none; cursor: grab; }
+#ice canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: grab; }
 #ice canvas:focus-visible { outline: 3px solid #f0c795; outline-offset: -3px; }
 /* An open ring over ice, a filled one while rubbing. Water is pushed. */
 #ice canvas[data-cursor='ice'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' fill='none'%3E%3Ccircle cx='18' cy='18' r='11' stroke='%23062027' stroke-width='4.5'/%3E%3Ccircle cx='18' cy='18' r='11' stroke='%23f3fbfa' stroke-width='2'/%3E%3C/svg%3E") 18 18, pointer; }
 #ice canvas[data-cursor='rub'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' fill='none'%3E%3Ccircle cx='18' cy='18' r='14' stroke='%23ffe9cf' stroke-opacity='.6' stroke-width='2.5'/%3E%3Ccircle cx='18' cy='18' r='7.5' fill='%23ffe0bb' stroke='%23062027' stroke-width='1.6'/%3E%3C/svg%3E") 18 18, pointer; }
 #ice canvas[data-cursor='push'] { cursor: grabbing; }
-#ice .names { position: fixed; inset: 0; pointer-events: none; }
+#ice .names { position: absolute; inset: 0; pointer-events: none; }
 #ice .names span { position: absolute; left: 0; top: 0; font-weight: 600; line-height: 1; color: color-mix(in oklab, #cfe6e6, #fff calc(var(--lit, 0) * 100%)); text-shadow: 0 0 4px #062027, 0 0 12px #062027; }
 #ice .names .tonic { font-weight: 700; color: #ffe6c8; }
 
-#silk canvas { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--drawer, 0px)); touch-action: none; outline: none; cursor: grab; }
+#silk canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: grab; }
 #silk canvas:focus-visible { outline: 3px solid #ffd9a0; outline-offset: -3px; }
 #silk canvas[data-cursor='pull'] { cursor: grabbing; }
-#silk .names { position: fixed; inset: 0; pointer-events: none; }
+#silk .names { position: absolute; inset: 0; pointer-events: none; }
 #silk .names span { position: absolute; left: 0; top: 0; font-size: 17px; font-weight: 600; line-height: 1; color: #fbeee6; text-shadow: 0 0 4px #2b1024, 0 0 12px #2b1024; }
 #silk .names .tonic { font-weight: 700; color: #ffd9a0; }
 
-#beads canvas { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--drawer, 0px)); touch-action: none; outline: none; cursor: crosshair; }
+#beads canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: crosshair; }
 #beads canvas:focus-visible { outline: 3px solid #ffd48a; outline-offset: -3px; }
 #beads canvas[data-cursor='mouth'], #beads canvas[data-cursor='rod'] { cursor: grab; }
 #beads canvas[data-cursor='end'] { cursor: move; }
 #beads canvas[data-cursor='hold'] { cursor: grabbing; }
-#beads .names { position: fixed; inset: 0; pointer-events: none; }
+#beads .names { position: absolute; inset: 0; pointer-events: none; }
 #beads .names span { position: absolute; left: 0; top: 0; font-size: 15px; font-weight: 600; line-height: 1; color: #dfe6f2; text-shadow: 0 0 4px #1c2740; }
 #beads .names .tonic { font-weight: 700; color: #ffd48a; }
 /* What new beads are made of. */
@@ -125,10 +130,10 @@ body:not([data-program]) :is(header, #tabs) { visibility: hidden; }
 #material[data-material='wood']::before { background: radial-gradient(circle at 35% 30%, #c08a58, #6d4325 70%); }
 #material[data-material='metal']::before { background: radial-gradient(circle at 35% 30%, #fff, #b9c0cc 40%, #4b5468 85%); }
 
-#ink canvas { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--drawer, 0px)); touch-action: none; outline: none; cursor: crosshair; }
+#ink canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: crosshair; }
 #ink canvas:focus-visible { outline: 3px solid #2b5f9e; outline-offset: -3px; }
 #ink canvas[data-cursor='stir'] { cursor: grabbing; }
-#ink .names { position: fixed; inset: 0; pointer-events: none; }
+#ink .names { position: absolute; inset: 0; pointer-events: none; }
 #ink .names span { position: absolute; left: 0; top: 0; font-size: 15px; font-weight: 600; line-height: 1; color: #1b2733; text-shadow: 0 0 4px #fff, 0 0 10px #fff; }
 #ink .names .tonic { font-weight: 700; }
 /* Ink, ice and bright folds can come under these. */
@@ -136,13 +141,13 @@ body:is([data-program='ink'], [data-program='ice'], [data-program='silk']) :is(.
 body[data-program='ink'] #hint { text-shadow: 0 0 5px var(--halo), 0 0 12px var(--halo); }
 @media (min-width: 701px) { body:is([data-program='ink'], [data-program='ice'], [data-program='silk']) nav > button { text-shadow: 0 0 5px var(--halo), 0 0 12px var(--halo); } }
 
-#labels { position: fixed; inset: 0 0 var(--drawer, 0px); pointer-events: none; }
+#labels { position: absolute; inset: 0; pointer-events: none; }
 #labels span {
   position: absolute; transform: translate(-50%, 50%); font-weight: 600; line-height: 1;
   color: color-mix(in oklab, #d9dcb9, #fff6d8 calc(var(--lit, 0) * 100%)); text-shadow: 0 0 3px #1b2112, 0 0 8px #1b2112;
 }
 #labels .tonic { font-weight: 700; color: #fff3cf; }
-.kept { position: fixed; inset: 0 0 var(--drawer, 0px); pointer-events: none; }
+.kept { position: absolute; inset: 0; pointer-events: none; }
 .kept button {
   position: absolute; display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px 0 8px; transform: translate(-50%, 50%); pointer-events: auto;
   border-radius: 14px; background: var(--haze); font-size: 15px; font-weight: 600; line-height: 1;
@@ -151,7 +156,7 @@ body[data-program='ink'] #hint { text-shadow: 0 0 5px var(--halo), 0 0 12px var(
 .kept button span { font-size: 17px; font-weight: 500; color: var(--ink-soft); }
 .kept button:hover span { color: var(--ink); }
 /* With the Sound panel open, each trail shows its colour and where it has got to. */
-#lines { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--drawer, 0px)); pointer-events: none; visibility: hidden; }
+#lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
 .watching #lines { visibility: visible; }
 #lines polyline { fill: none; stroke: #fff6d8; stroke-opacity: 0.6; stroke-width: 5px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 #lines polyline + polyline { stroke: var(--trail); stroke-opacity: 1; stroke-width: 2.5px; }
@@ -180,16 +185,21 @@ button, select { font: inherit; color: inherit; border: 0; background: none; cur
 .kept button:focus-visible { box-shadow: 0 0 0 6px #000a !important; }
 
 header {
-  position: fixed; inset: 0 0 auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 12px;
+  position: fixed; inset: var(--top, 0px) var(--left, 0px) auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 12px;
   padding: max(18px, env(safe-area-inset-top)) var(--edge) 0; pointer-events: none;
 }
 header button { pointer-events: auto; }
+.drawn:not(.above) nav button { padding: 0 10px; }
+/* The stage is too small to hold it. */
+.above #hint { visibility: hidden; }
+.above #programs { inset: max(58px, calc(env(safe-area-inset-top) + 46px)) auto auto max(12px, env(safe-area-inset-left)); }
+.above #head { inset: 0 0 auto; --ink: var(--panel-ink); --ink-soft: var(--panel-soft); --halo: transparent; color: var(--ink); }
 .program { display: flex; align-items: baseline; gap: 12px; white-space: nowrap; }
 h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
 h1 button { position: relative; pointer-events: auto; font: inherit; letter-spacing: inherit; padding: 8px 18px 8px 0; margin: -8px 0; }
 h1 button::after { content: ''; position: absolute; right: 2px; top: 50%; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-65%) rotate(45deg); opacity: 0.7; }
 #programs {
-  position: fixed; z-index: 2; inset: max(58px, calc(env(safe-area-inset-top) + 46px)) auto auto max(12px, env(safe-area-inset-left)); margin: 0; padding: 6px; border: 0; border-radius: 14px;
+  position: fixed; z-index: 2; inset: calc(var(--top, 0px) + max(58px, calc(env(safe-area-inset-top) + 46px))) auto auto calc(var(--left, 0px) + max(12px, env(safe-area-inset-left))); margin: 0; padding: 6px; border: 0; border-radius: 14px;
   background: var(--haze); color: var(--ink); min-width: 230px;
   max-height: calc(100dvh - 70px); overflow-y: auto; overscroll-behavior: contain;
 }
@@ -214,17 +224,18 @@ nav button:disabled { opacity: 0.45; cursor: default; background: none; }
 @media (hover: none) { #hover, .mouse { display: none; } .touch { display: inline; } }
 
 #hint {
-  position: fixed; inset: max(15%, 72px) 24px auto; text-align: center; text-wrap: balance; pointer-events: none;
+  position: fixed; inset: calc(var(--top, 0px) + max(var(--tall, 100%) * 0.15, 72px)) calc(var(--left, 0px) + 24px) auto; text-align: center; text-wrap: balance; pointer-events: none;
   font-size: clamp(19px, 2.2vw, 26px); font-weight: 500; letter-spacing: -0.015em; transition: opacity 1.2s;
 }
+.drawn #hint { font-size: 19px; }
 .awake:not(.fresh) #hint { opacity: 0; }
 /* Beads come from up there. */
-body[data-program='beads'] #hint { inset: auto 24px calc(var(--drawer, 0px) + 60px); }
+body[data-program='beads'] #hint { inset: auto calc(var(--left, 0px) + 24px) calc(var(--drawer, 0px) + 60px); }
 @media (max-width: 700px) { body[data-program='beads'] #hint { bottom: calc(max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)) + 50px); } }
 /* Messages come up in the same place. */
 body[data-program='beads']:has(#notices > *) #hint { visibility: hidden; }
 /* These are too busy to read against. */
-body:is([data-program='ice'], [data-program='silk'], [data-program='beads']) #hint { width: fit-content; max-width: calc(100% - 48px); margin: 0 auto; padding: 12px 22px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
+body:is([data-program='ice'], [data-program='silk'], [data-program='beads']) #hint { width: fit-content; max-width: calc(100% - 2 * var(--left, 0px) - 48px); margin: 0 auto; padding: 12px 22px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
 
 #panel {
   position: fixed; inset: 72px max(12px, env(safe-area-inset-right)) calc(var(--drawer, 0px) + max(12px, env(safe-area-inset-bottom))) auto; width: 304px; overflow-y: auto; overscroll-behavior: contain;

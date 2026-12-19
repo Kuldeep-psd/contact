@@ -21,7 +21,7 @@ export type Make = (take: Take, width: number, height: number) => Film;
 const WARM = 1 / 30;
 
 const make: Make = ({ program: id, from, acts }, width, height) => {
-  const size = { width: width / fine, height: height / fine };
+  const size: typeof view = { left: 0, top: 0, width: width / fine, height: height / fine, under: width / fine <= 700 };
   let now = from.clock;
   /** What the page's clock is ahead of the sound's. */
   let ahead = from.clock - from.at;
@@ -72,7 +72,7 @@ const make: Make = ({ program: id, from, acts }, width, height) => {
       case 'pointer': {
         const { type, id: pointerId, kind: pointerType, button, buttons, shift: shiftKey, pressure, x: clientX, y: clientY } = a.with;
         if (type === 'pointerleave' || ((type === 'pointerup' || type === 'pointercancel') && pointerType === 'touch')) hands.delete(pointerId);
-        else hands.set(pointerId, { x: clientX / seen.width, y: clientY / seen.height, down: buttons > 0, since: a.at - from.at });
+        else hands.set(pointerId, { x: (clientX - seen.left) / seen.width, y: (clientY - seen.top) / seen.height, down: buttons > 0, since: a.at - from.at });
         return void canvas.dispatchEvent(new PointerEvent(type, { pointerId, pointerType, button, buttons, shiftKey, pressure, clientX, clientY, bubbles: true }));
       }
       case 'click':

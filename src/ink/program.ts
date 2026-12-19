@@ -317,7 +317,7 @@ export function ink(shell: Shell): Program {
   };
   canvas.onpointermove = (e) => {
     const h = hands.get(e.pointerId);
-    if (e.pointerType !== 'touch' || h) hover = e.clientX / view.width;
+    if (e.pointerType !== 'touch' || h) hover = at(e).x / STAGE.width;
     if (!h) return;
     Object.assign(h, at(e));
     if (h.does === 'nothing yet' && Math.hypot(e.clientX - h.down.x, e.clientY - h.down.y) > TAP) {

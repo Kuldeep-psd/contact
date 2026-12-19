@@ -20,6 +20,19 @@ test.each([[1440, 810], [1440, 520], [900, 1000], [2560, 1300]])('in a window of
   expect(at({ clientX: x, clientY: y }).y).toBeCloseTo(222, 6);
 });
 
+test.each([[1440, 790, 290], [1920, 1012, 290], [1024, 768, 290], [390, 844, 388], [844, 390, 195]])('in a window of %i by %i, a panel makes the stage smaller and leaves its shape', async (width, height, taken) => {
+  const { at, frame, STAGE, view } = await open(width);
+  expect(frame(width, height, 0, 58)).toMatchObject({ left: 0, top: 0, width, height });
+  const { above, ...place } = frame(width, height, taken, 58);
+  expect(Math.abs((place.width / place.height) * (height / width) - 1)).toBeLessThan(0.01);
+  expect(place.left * 2 + place.width).toBe(width);
+  expect(place.top).toBeGreaterThanOrEqual(above ? 58 : 12);
+  expect(place.top + place.height).toBeLessThanOrEqual(height - taken - 11);
+  Object.assign(view, place);
+  const { x, y } = at({ clientX: place.left + place.width / 2, clientY: place.top + place.height / 2 });
+  expect([x, y]).toEqual([STAGE.width / 2, STAGE.height / 2]);
+});
+
 test('every computer and tablet has one stage whatever its window, and every phone another whichever way it is held', async () => {
   const computer = (await open(2560)).STAGE;
   expect((await open(500)).STAGE).toEqual(computer);

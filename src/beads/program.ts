@@ -4,7 +4,7 @@ import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
 import { load, save } from '../settings';
-import { at as onStage, below, shown, STAGE, view } from '../stage';
+import { at as onStage, below, inView, shown, STAGE, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
@@ -238,8 +238,9 @@ export function beads(shell: Shell): Program {
     return { ax: a.x, ay: a.y, bx: b.x, by: b.y };
   };
   /** What is under a point in the window. How near that is, is how near it looks. */
-  function under(x: number, y: number, touch: boolean): { stream: Stream } | { rod: Rod; end: 'a' | 'b' | 'all' } | undefined {
-    const near = NEAR[touch ? 'touch' : 'mouse'];
+  function under(e: PointerEvent): { stream: Stream } | { rod: Rod; end: 'a' | 'b' | 'all' } | undefined {
+    const { x, y } = inView(e);
+    const near = NEAR[e.pointerType === 'touch' ? 'touch' : 'mouse'];
     const nearest = <T>(all: { what: T; far: number }[], within: number) => all.filter((a) => a.far < within).sort((a, b) => a.far - b.far)[0]?.what;
     const stream = nearest(streams.list.map((s) => {
       const p = shown(s.x, s.y);
@@ -274,7 +275,7 @@ export function beads(shell: Shell): Program {
     if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
     const { x, y } = onStage(e);
-    const at = under(e.clientX, e.clientY, e.pointerType === 'touch');
+    const at = under(e);
     const base = { from: { x, y }, down: { x: e.clientX, y: e.clientY }, x, y, moved: false };
     if (!at) hands.set(e.pointerId, { ...base, has: 'nothing', keep: settings.streamOn !== e.shiftKey });
     else if ('stream' in at) hands.set(e.pointerId, { ...base, has: 'stream', stream: at.stream, was: { x: at.stream.x, y: at.stream.y } });
@@ -293,7 +294,7 @@ export function beads(shell: Shell): Program {
     if (!h) {
       if (e.pointerType === 'touch') return;
       hover = x;
-      over = under(e.clientX, e.clientY, false);
+      over = under(e);
       if (over && 'rod' in over) choose(over.rod);
       return showCursor();
     }

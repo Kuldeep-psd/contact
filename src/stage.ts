@@ -5,12 +5,39 @@ import { narrow } from './device';
  * these units, so that opening the Sound panel or resizing the window only changes how it is shown.
  */
 export const STAGE = narrow ? { width: 390, height: 720 } : { width: 1920, height: 1012 };
-/** The part of the window it is shown in. */
-export const view = { width: STAGE.width, height: STAGE.height };
+/** The part of the window it is shown in, and whether buttons lie over the bottom of it, as on a phone. */
+export const view = { left: 0, top: 0, width: STAGE.width, height: STAGE.height, under: false };
 
+/** Room left around it above a panel, and the least width that holds the name and the buttons at its top. */
+const GAP = 12;
+const HOLDS = 700;
+/** The same below it on a phone, where the tabs would cover a corner of it. */
+const TABS = 44;
+/**
+ * Where it is shown. It has the window to itself, and above an open panel it is smaller but of the same shape.
+ * `taken` is the height of the panel and `head` that of the name and buttons, which go above it if it is too small for them.
+ */
+export function frame(width: number, height: number, taken: number, head: number) {
+  if (!taken) return { left: 0, top: 0, width, height, above: false };
+  const foot = width <= 700 ? TABS : GAP;
+  const within = (top: number) => {
+    const part = Math.max(0.1, Math.min(1 - (2 * GAP) / width, (height - taken - top - foot) / height));
+    // The same on both sides, in whole pixels, so that it stays sharp.
+    const left = Math.round((width * (1 - part)) / 2);
+    return { left, top, width: width - 2 * left, height: Math.round(height * part) };
+  };
+  const inside = within(GAP);
+  return inside.width < HOLDS ? { ...within(head + 8), above: true } : { ...inside, above: false };
+}
+
+/** From the window to the part of it that shows the stage. */
+export const inView = (e: { clientX: number; clientY: number }) => ({ x: e.clientX - view.left, y: e.clientY - view.top });
 /** From the window to the stage. */
-export const at = (e: { clientX: number; clientY: number }) => ({ x: (e.clientX * STAGE.width) / view.width, y: (e.clientY * STAGE.height) / view.height });
-/** From the stage to the window. */
+export const at = (e: { clientX: number; clientY: number }) => {
+  const { x, y } = inView(e);
+  return { x: (x * STAGE.width) / view.width, y: (y * STAGE.height) / view.height };
+};
+/** From the stage to the part of the window that shows it. */
 export const shown = (x: number, y: number) => ({ x: (x * view.width) / STAGE.width, y: (y * view.height) / STAGE.height });
-/** Pixels at the bottom of the window that belong to buttons, which are there when it is as narrow as a phone. */
-export const below = (wide: number, tight: number) => (view.width <= 700 ? tight : wide);
+/** Pixels at the bottom of it that belong to buttons. */
+export const below = (wide: number, tight: number) => (view.under ? tight : wide);

@@ -4,7 +4,7 @@ import type { Program, Shell } from '../program';
 import { load, save } from '../settings';
 import { Scope, TRAIL_COLOURS } from '../scope';
 import type { SynthEvent } from '../synth/engine';
-import { view } from '../stage';
+import { inView, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Field } from './field';
@@ -185,7 +185,10 @@ export function grass(shell: Shell): Program {
 
   // ---- Hands ----
 
-  const place = (e: PointerEvent) => pick(e.clientX / view.width, 1 - e.clientY / view.height);
+  const place = (e: PointerEvent) => {
+    const { x, y } = inView(e);
+    return pick(x / view.width, 1 - y / view.height);
+  };
   /** Real pressure only: a mouse reports a constant 0.5. */
   const force = (e: PointerEvent) => (e.pointerType === 'pen' ? e.pressure : 0);
   /**

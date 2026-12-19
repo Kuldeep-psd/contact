@@ -1,4 +1,5 @@
 import type { Arrangement } from './arrangement';
+import type { view } from './stage';
 import type { Synth } from './synth/synth';
 import type { Taped } from './synth/tape';
 import { to24, wav } from './synth/wav';
@@ -10,8 +11,8 @@ export interface Touched { type: string; id: number; kind: string; button: numbe
 /** One thing that was done, or that the engine said. */
 export type Act =
   | { do: 'pointer'; with: Touched }
-  /** The size of the window's stage, from then on. */
-  | { do: 'view'; with: { width: number; height: number } }
+  /** Where the stage is in the window, from then on. */
+  | { do: 'view'; with: typeof view }
   /** A button, by its place on the page. */
   | { do: 'click' | 'pointerenter' | 'pointerleave'; with: string }
   | { do: 'key'; with: [name: string, args: unknown[]] }
@@ -31,7 +32,7 @@ export interface Take {
   /** The loudest of every PEAK moments. */
   peaks: Float32Array;
   /** How things stood when it began. */
-  from: { at: number; clock: number; set: Pick<Arrangement, 'settings' | 'kept' | 'stage'>; tempo: Tempo; shift: { col: number; row: number }; view: { width: number; height: number } };
+  from: { at: number; clock: number; set: Pick<Arrangement, 'settings' | 'kept' | 'stage'>; tempo: Tempo; shift: { col: number; row: number }; view: typeof view };
   acts: Noted[];
 }
 export const PEAK = 512;
