@@ -29,7 +29,8 @@ export interface Settings {
   bpm: number;
 }
 
-const coarse = matchMedia('(pointer: coarse)').matches;
+/** Phones and tablets. */
+export const coarse = matchMedia('(pointer: coarse)').matches;
 const narrow = innerWidth < 700;
 
 export const DEFAULT_SETTINGS: Settings = {

@@ -94,6 +94,11 @@ export class Synth {
     if (this.ctx.state !== 'running') void this.ctx.resume();
   }
 
+  /** Stops time, sound and all, until the next wake. */
+  rest() {
+    void this.ctx.suspend();
+  }
+
   /** Phones can report a running context that is in fact stuck after a call or a lock. Restart it if so. */
   private async revive() {
     if (this.checking || this.ctx.state === 'closed') return;

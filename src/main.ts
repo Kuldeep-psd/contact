@@ -10,7 +10,7 @@ import { connectMidi } from './midi';
 import { buildPanel } from './panel';
 import { Player } from './player';
 import { Scope, TRAIL_COLOURS } from './scope';
-import { DEFAULT_SETTINGS, LATENCY, loadSettings, POLYPHONY, saveSettings, type Settings } from './settings';
+import { coarse, DEFAULT_SETTINGS, LATENCY, loadSettings, POLYPHONY, saveSettings, type Settings } from './settings';
 import { SOURCES, type SynthEvent } from './synth/engine';
 import { Synth } from './synth/synth';
 import { Timeline } from './timeline';
@@ -78,8 +78,11 @@ const pushSound = () => {
 const soundButton = $<HTMLButtonElement>('sound');
 const drawer = $('scope');
 const timeline = new Timeline(tempo, (pitch) => field.describe(pitch).name);
-// Kept even while the panel is shut, so opening it shows what was just played.
-synth.onReport = (time, peaks) => timeline.record(time, peaks, synth.voices, trails.list);
+synth.onReport = (time, peaks) => {
+  // Kept even while the panel is shut, so opening it shows what was just played.
+  timeline.record(time, peaks, synth.voices, trails.list);
+  playAhead();
+};
 const scope = new Scope(drawer, synth, timeline);
 // Pointing at a trail's lane lights that trail in the grass.
 scope.onPoint = (trail) => (hot = trail);
@@ -217,7 +220,7 @@ let takeFrom = 0;
 synth.onRecording = (on) => {
   record.setAttribute('aria-pressed', String(on));
   record.textContent = on ? 'Stop 0:00' : 'Record';
-  takeFrom = clock();
+  takeFrom = synth.time;
 };
 record.onclick = async () => {
   if (!synth.recording) {
@@ -485,14 +488,30 @@ synth.ready.then(
   () => (hint.textContent = 'Sound could not start. Reload the page, or try a current version of Chrome, Safari or Firefox.'),
 );
 
-// A timer, not the frame loop, so loops keep time when frames drop. Hidden pages run timers once a second.
-setInterval(() => {
-  if (synth.recording && clock() - takeFrom >= MAX_TAKE) record.click();
+/** Run by the sound engine's reports, every 32 ms: browsers slow timers and frames down in hidden pages, but not these. */
+function playAhead() {
   if (!synth.running) return;
-  const until = synth.time + (document.hidden ? 1.5 : 0.15);
+  if (synth.recording && synth.time - takeFrom >= MAX_TAKE) record.click();
+  const until = synth.time + 0.15;
   trails.tick(synth.time, until);
   if (settings.windOn) wind.tick(synth.time, until, player.notes, player.activity(clock()), windClock);
-}, 25);
+}
+
+// Phones slow or freeze a page that is out of sight while its sound runs on, so there the music rests until you are back.
+let resting = false;
+if (coarse)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && synth.running) {
+      resting = true;
+      letGo();
+      synth.send({ type: 'params', values: { volume: 0 } });
+      setTimeout(() => document.hidden && synth.rest(), 250);
+    } else if (!document.hidden && resting) {
+      resting = false;
+      synth.wake();
+      pushSound();
+    }
+  });
 
 let seen = new Set<number>();
 let last = clock();
@@ -550,7 +569,7 @@ function frame() {
   }
   if (text !== shown) readout.textContent = shown = text;
   if (synth.recording) {
-    const t = Math.floor(now - takeFrom);
+    const t = Math.floor(synth.time - takeFrom);
     const label = `Stop ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
     if (record.textContent !== label) record.textContent = label;
   }
