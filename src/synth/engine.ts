@@ -33,6 +33,17 @@ export type SynthEvent =
   | { type: 'params'; values: Partial<Params> }
   | { type: 'panic' };
 
+/** What the engine is doing right now, for display. Times in seconds, squeeze in dB. */
+export interface Inside {
+  cutoff: number;
+  ring: number;
+  grains: number;
+  echo: number;
+  feedback: number;
+  reverb: number;
+  squeeze: number;
+}
+
 /** State-variable band-pass used for the stem body and the rustle. */
 class Band {
   private a = 0;
@@ -47,6 +58,9 @@ class Band {
     return this.b;
   }
 }
+
+const decay = (space: number) => 1.5 * 6 ** space;
+const feedback = (space: number) => 0.3 + 0.28 * space;
 
 export class Engine {
   time = 0;
@@ -70,8 +84,6 @@ export class Engine {
   private rustleE = 0;
   private rustleX = 0.5;
   private ticks = 0;
-  private haloL = 0;
-  private haloR = 0;
   /** 1 down to 0 while a panic fades the echo and reverb out, then they are emptied. */
   private cutting = 0;
   private readonly mixL = new Float64Array(CHUNK);
@@ -86,7 +98,7 @@ export class Engine {
     this.body = [0, 1].map((ch) => [
       [new Band(f(178 + ch * 5), 0.16), 0.2],
       [new Band(f(412 - ch * 9), 0.12), 0.16],
-      [new Band(f(690 + ch * 14), 0.14), 0.08],
+      [new Band(f(1130 + ch * 24), 0.1), 0.09],
     ]);
     this.rub = [new Band(f(2600), 0.5), new Band(f(4300), 0.45)];
     this.ensemble = new Ensemble(sampleRate);
@@ -159,11 +171,22 @@ export class Engine {
     return free ?? victim ?? this.voices[0];
   }
 
-  process(outL: Float32Array, outR: Float32Array) {
-    for (let at = 0; at < outL.length; at += CHUNK) this.chunk(outL, outR, at, Math.min(CHUNK, outL.length - at));
+  /** `layers`, if given, receives waves, strings, halo, echo and reverb on their own, in mono. They add up to the mix. */
+  process(outL: Float32Array, outR: Float32Array, layers?: Float32Array[]) {
+    for (let at = 0; at < outL.length; at += CHUNK) this.chunk(outL, outR, at, Math.min(CHUNK, outL.length - at), layers);
   }
 
-  private chunk(outL: Float32Array, outR: Float32Array, at: number, n: number) {
+  /** Settings as they are this moment; the filter and strings are the loudest note's. */
+  get inside(): Inside {
+    const { s } = this;
+    const loudest = this.voices.reduce((a, v) => (v.level > a.level ? v : a));
+    return {
+      cutoff: loudest.cutoff, ring: loudest.ring, grains: s.motion > 0.005 ? this.cloud.grains : 0, echo: this.echo.target / this.sampleRate,
+      feedback: feedback(s.space), reverb: decay(s.space), squeeze: 20 * Math.log10(this.master.squeeze),
+    };
+  }
+
+  private chunk(outL: Float32Array, outR: Float32Array, at: number, n: number, layers?: Float32Array[]) {
     const { s, p, bus, sampleRate: sr } = this;
     for (let i = 0; i < this.queue.length; ) {
       const e = this.queue[i];
@@ -183,8 +206,8 @@ export class Engine {
     m.tone = s.tone; m.motion = s.motion; m.length = s.length; m.wind = s.wind;
     m.bend = s.bend;
     if ((this.ticks++ & 63) === 0) {
-      this.reverb.set('t60', 1.8 * 6.5 ** s.space);
-      this.reverb.set('damp', 0.55 - 0.4 * s.tone);
+      this.reverb.set('t60', decay(s.space));
+      this.reverb.set('damp', 0.4 - 0.3 * s.tone);
       let t = 45 / p.bpm;
       while (t > 1.9) t /= 2;
       this.echo.target = t * sr;
@@ -194,9 +217,8 @@ export class Engine {
     for (const v of this.voices) if (v.active) v.render(bus, n, m, this.time + p.windClock);
 
     const space = s.space;
-    const decay = Math.exp(-1 / (sr * 0.07));
+    const calm = Math.exp(-1 / (sr * 0.07));
     const [bl, br] = this.body;
-    const soft = 1 - Math.exp((-2 * Math.PI * 1800) / sr);
     for (let i = 0; i < n; i++) {
       let sl = bus.strL[i];
       let sr_ = bus.strR[i];
@@ -208,7 +230,7 @@ export class Engine {
       }
 
       // Dry stalks brushing past each other: sparse ticks over a whisper.
-      this.rustleE *= decay;
+      this.rustleE *= calm;
       const e = this.rustleE;
       const tick = this.noise.next() > 1 - e * 0.03 ? this.noise.next() * 1.6 : 0;
       const rub = this.rub[0].process(tick + this.noise.next() * e * 0.12) + this.rub[1].process(tick * 0.7);
@@ -222,23 +244,26 @@ export class Engine {
       const dryR = this.ensemble.r + sr_ + rr - floor;
 
       this.cloud.process(dryL, dryR, 5 + 13 * s.motion);
-      // The halo: grains of what was just played, some an octave up, with their edge taken off.
-      const cg = 0.75 * s.motion;
-      this.haloL += soft * (this.cloud.l - this.haloL);
-      this.haloR += soft * (this.cloud.r - this.haloR);
-      const cl = this.haloL * cg;
-      const cr = this.haloR * cg;
+      const cg = 0.5 * s.motion;
+      const cl = this.cloud.l * cg;
+      const cr = this.cloud.r * cg;
 
       const es = 0.1 + 0.4 * space;
       // Sends are taken per voice, so near grass stays close while far grass sits in the room.
       const farL = bus.farL[i] + rl;
       const farR = bus.farR[i] + rr;
-      this.echo.process((farL + cl * 0.4) * es, (farR + cr * 0.4) * es, 0.3 + 0.28 * space);
-      const vs = 0.18 + 0.72 * space;
+      this.echo.process((farL + cl * 0.4) * es, (farR + cr * 0.4) * es, feedback(space));
+      const vs = 0.16 + 0.5 * space;
       this.reverb.inL[i] = farL * vs + cl * 0.8 + this.echo.l * 0.45;
       this.reverb.inR[i] = farR * vs + cr * 0.8 + this.echo.r * 0.45;
       this.mixL[i] = dryL + cl * 0.35 + this.echo.l * 0.8;
       this.mixR[i] = dryR + cr * 0.35 + this.echo.r * 0.8;
+      if (layers) {
+        layers[0][at + i] = this.ensemble.l + this.ensemble.r;
+        layers[1][at + i] = sl + sr_ + rl + rr;
+        layers[2][at + i] = (cl + cr) * 0.35;
+        layers[3][at + i] = (this.echo.l + this.echo.r) * 0.8;
+      }
     }
 
     this.reverb.process(n);
@@ -252,13 +277,17 @@ export class Engine {
       this.master.process((this.mixL[i] + this.reverb.outL[i] * wet) * c, (this.mixR[i] + this.reverb.outR[i] * wet) * c);
       outL[at + i] = this.master.l;
       outR[at + i] = this.master.r;
+      if (layers) {
+        layers[4][at + i] = (this.reverb.outL[i] + this.reverb.outR[i]) * wet;
+        for (const x of layers) x[at + i] *= c * 0.5;
+      }
     }
     if (this.cutting && this.cutting <= 1e-6) {
       this.echo.clear();
       this.cloud.clear();
       this.reverb.clear();
       for (const side of this.body) for (const [band] of side) band.clear();
-      this.haloL = this.haloR = this.cutting = 0;
+      this.cutting = 0;
     }
     this.time += n / sr;
   }

@@ -142,7 +142,7 @@ export class Player {
     // Land in tune, however roughly you aim, and bend from there. With snap at 0, land exactly where you press.
     const raw = this.field.pitchAt(p.x, p.y);
     const nudge = (this.field.tuftAt(p.x, p.y).pitch - raw) * Math.min(1, this.field.o.snap * 2);
-    this.down(key, raw + nudge, force ? 0.1 + 0.9 * force : 0.6 + swing, p, now);
+    this.down(key, raw + nudge, force ? 0.25 + 0.75 * force : 0.58 + swing, p, now);
     this.held.get(key)!.nudge = nudge;
   }
 

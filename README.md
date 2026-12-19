@@ -25,6 +25,8 @@ npm run dev
 | `Z` `A` `Q` `1` rows | play the field's first four rows; arrows move them |
 | `Space`, `Esc` | sustain, stop everything (trails and wind too) |
 
+**Sound**, at the bottom, shows every layer as the engine makes it (waves, strings, halo, echo, reverb) and their sum.
+
 MIDI keyboards connect from **Tune** (velocity, aftertouch, pitch wheel ±2, sustain pedal, mod wheel and CC 74 for brightness). **Record** saves a 24-bit WAV.
 
 ## How it is put together

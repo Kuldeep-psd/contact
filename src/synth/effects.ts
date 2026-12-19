@@ -144,6 +144,9 @@ export class Cloud {
     this.bufL = new Delay(sr * 5);
     this.bufR = new Delay(sr * 5);
   }
+  get grains() {
+    return this.ph.reduce((n, p) => n + (p < 1 ? 1 : 0), 0);
+  }
   clear() {
     this.bufL.buf.fill(0);
     this.bufR.buf.fill(0);
@@ -228,6 +231,8 @@ export class Master {
   private sum: number;
   private readonly rel: number;
   static readonly CEILING = 0.89;
+  /** How far the output is being turned down right now, as a factor. */
+  squeeze = 1;
   l = 0;
   r = 0;
   constructor(private readonly sr: number) {
@@ -275,6 +280,7 @@ export class Master {
     this.dl.write(l);
     this.dr.write(r);
     const g = this.sum / this.look;
+    this.squeeze = this.gain * g;
     this.l = this.dl.tap(this.look - 1) * g;
     this.r = this.dr.tap(this.look - 1) * g;
   }

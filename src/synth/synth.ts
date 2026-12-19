@@ -1,4 +1,4 @@
-import type { SynthEvent } from './engine';
+import type { Inside, SynthEvent } from './engine';
 import reverbUrl from './reverb.wasm?url';
 import { encodeWav } from './wav';
 import type { FromWorklet, ToWorklet } from './worklet';
@@ -14,6 +14,10 @@ export interface Sounding {
 /** The page's side of the instrument: owns the audio context and survives interruptions. */
 export class Synth {
   voices: Sounding[] = [];
+  inside: Inside = { cutoff: 0, ring: 0, grains: 0, echo: 0, feedback: 0, reverb: 0, squeeze: 0 };
+  /** One for each layer of the sound, then one for the whole. They only receive sound while watching. */
+  readonly probes: AnalyserNode[];
+  private watching = false;
   recording = false;
   onState: (running: boolean) => void = () => {};
   onRecording: (on: boolean) => void = () => {};
@@ -32,6 +36,7 @@ export class Synth {
     if (session) session.type = 'playback';
     // One rate everywhere, so it sounds the same on every machine.
     this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
+    this.probes = Array.from({ length: 6 }, () => new AnalyserNode(this.ctx, { fftSize: 2048, smoothingTimeConstant: 0.75 }));
     this.ctx.onstatechange = () => this.onState(this.running);
     this.ready = this.load(polyphony);
     document.addEventListener('visibilitychange', () => {
@@ -41,10 +46,11 @@ export class Synth {
 
   private async load(polyphony: number) {
     const [reverb] = await Promise.all([fetch(reverbUrl).then((r) => r.arrayBuffer()), this.ctx.audioWorklet.addModule(workletUrl)]);
-    const node = new AudioWorkletNode(this.ctx, 'grass', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { reverb, polyphony } });
+    const node = new AudioWorkletNode(this.ctx, 'grass', { numberOfInputs: 0, numberOfOutputs: 6, outputChannelCount: [2, 1, 1, 1, 1, 1], processorOptions: { reverb, polyphony } });
     node.port.onmessage = ({ data }: MessageEvent<FromWorklet>) => {
       if ('voices' in data) {
         const v = data.voices;
+        this.inside = data.inside;
         this.voices = Array.from({ length: v.length / 4 }, (_, i) => ({ id: v[i * 4], x: v[i * 4 + 1], y: v[i * 4 + 2], level: v[i * 4 + 3] }));
       } else if (data.take) this.takes.push(data.take);
       else {
@@ -55,6 +61,7 @@ export class Synth {
     node.onprocessorerror = () => console.error('The audio engine stopped. Reload the page to restart it.');
     node.connect(this.ctx.destination);
     this.node = node;
+    if (this.watching) this.watch(true);
     if (this.pending.length) this.post({ events: this.pending.splice(0) });
   }
 
@@ -102,6 +109,16 @@ export class Synth {
     if (!this.outbox.length) queueMicrotask(() => this.post({ events: this.outbox.splice(0) }));
     this.outbox.push(e);
   };
+
+  /** Starts or stops feeding the probes. The whole is the node's first output; the layers are the rest. */
+  watch(on: boolean) {
+    this.watching = on;
+    this.probes.forEach((p, i) => {
+      const output = (i + 1) % this.probes.length;
+      if (on) this.node?.connect(p, output);
+      else this.node?.disconnect(p, output);
+    });
+  }
 
   startRecording() {
     this.takes = [];

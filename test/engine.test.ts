@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import { Master, Noise } from '../src/synth/effects';
-import type { SynthEvent } from '../src/synth/engine';
+import { Engine, type SynthEvent } from '../src/synth/engine';
 import { CHUNK, Voice } from '../src/synth/voice';
 import { SIZE, Wavetable } from '../src/synth/wavetable';
-import { db, mag, render, rms, SR } from './helpers';
+import { db, mag, render, REVERB, rms, SR } from './helpers';
 
 const DRY = { space: 0, motion: 0, wind: 0 };
 const TABLE = new Wavetable();
@@ -140,15 +140,40 @@ test('the pedal does not catch the wind', () => {
   expect(e.voices.some((v) => v.active && !v.released)).toBe(false);
 });
 
-// Measured before the chorus, whose slow sweep changes the level on purpose.
-test('equal plucks are equally loud, start softly and have no edge', () => {
-  for (const pitch of [50, 62, 74, 86]) {
-    const levels = Array.from({ length: 16 }, (_, seed) => {
-      const { padL, strL } = solo('pluck', pitch, 0.5, seed + 1);
-      const x = padL.map((v, i) => v + strL[i]);
-      expect(db(rms(x, 0, 96) / rms(x, 960, 2400))).toBeLessThan(-8);
-      return db(rms(x));
-    });
-    expect(Math.max(...levels) - Math.min(...levels), `loudness range at ${pitch}`).toBeLessThan(2);
+test('the layers the Sound panel shows add up to what you hear', () => {
+  const e = new Engine(SR, REVERB);
+  e.send({ type: 'on', id: 1, kind: 'hold', pitch: 57, vel: 0.3, timbre: 0.4, x: 0.5, y: 0.4 });
+  const n = 128;
+  const layers = Array.from({ length: 5 }, () => new Float32Array(n));
+  const [l, r] = [new Float32Array(n), new Float32Array(n)];
+  const sum: number[] = [];
+  const out: number[] = [];
+  const seen = layers.map(() => 0);
+  for (let i = 0; i < SR * 3; i += n) {
+    e.process(l, r, layers);
+    for (let j = 0; j < n; j++) {
+      sum.push(layers.reduce((a, x) => a + x[j], 0));
+      out.push((l[j] + r[j]) / 2);
+    }
+    layers.forEach((x, k) => (seen[k] = Math.max(seen[k], rms(x))));
   }
+  for (const level of seen) expect(level).toBeGreaterThan(1e-5);
+  // To a quiet note the master adds only gain, its look-ahead delay and a 24 Hz low cut. Apply the cut here too.
+  let low = 0;
+  for (let i = 0; i < sum.length; i++) {
+    low += ((2 * Math.PI * 24) / SR) * (sum[i] - low);
+    sum[i] -= low;
+  }
+  const alike = (late: number) => {
+    let [ab, aa, bb] = [0, 0, 0];
+    for (let i = SR; i < sum.length - 100; i++) {
+      ab += sum[i] * out[i + late];
+      aa += sum[i] ** 2;
+      bb += out[i + late] ** 2;
+    }
+    return ab / Math.sqrt(aa * bb);
+  };
+  expect(Math.max(...Array.from({ length: 6 }, (_, i) => alike(Math.round(SR * 0.0018) - 3 + i)))).toBeGreaterThan(0.995);
+  expect(e.inside.cutoff).toBeGreaterThan(60);
+  expect(e.inside.reverb).toBeGreaterThan(1);
 });

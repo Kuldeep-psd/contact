@@ -48,6 +48,9 @@ export class Voice {
   y = 0.5;
 
   kind: Kind = 'hold';
+  /** For display: the filter's cutoff in Hz, and how long the strings ring in seconds. */
+  cutoff = 0;
+  ring = 0;
   private vel = 0.7;
   private timbreS = 0.5;
   private pressS = 0;
@@ -81,7 +84,6 @@ export class Voice {
   private lenR = 100;
   private burst = 0;
   private burstLen = 1;
-  private burstTurns = 1;
   private burstLp = 0;
   private burstK = 0.5;
   private blowL = 0;
@@ -112,7 +114,7 @@ export class Voice {
     this.born = now;
     this.age = this.sinceOff = this.env = this.bloom = this.level = 0;
     this.gate = this.fade = this.pluckEnv = 1;
-    for (let i = 0; i < UNISON; i++) this.ph[i] = kind === 'pluck' ? i * 0.07 + 0.015 * (this.noise.next() + 1) : this.noise.next() * 0.5 + 0.5;
+    for (let i = 0; i < UNISON; i++) this.ph[i] = this.noise.next() * 0.5 + 0.5;
     this.lfoA = this.noise.next() * 3;
     this.lfoB = this.noise.next() * 3;
     this.subPh = 0;
@@ -123,11 +125,8 @@ export class Voice {
     this.lpL = this.lpR = this.burstLp = this.blowL = this.blowR = 0;
     this.G = -1;
     const period = this.sr / Voice.hz(pitch);
-    // At least a few milliseconds long, turning at the note's own pitch, so a high string swells in and never ticks.
-    const push = this.sr * (kind === 'pluck' ? 0.009 : 0.022);
-    this.burstTurns = Math.max(1, Math.round(push / period));
-    this.burst = this.burstLen = Math.round(period * Math.max(1.5, this.burstTurns));
-    this.burstK = 1 - Math.exp((-2 * Math.PI * (260 + 5200 * this.vel ** 1.8 * (0.25 + 0.75 * timbre))) / this.sr);
+    this.burst = this.burstLen = Math.max(24, Math.round(period * 1.5));
+    this.burstK = 1 - Math.exp((-2 * Math.PI * (500 + 7500 * this.vel ** 1.5 * (0.35 + 0.65 * timbre))) / this.sr);
   }
 
   off() {
@@ -169,12 +168,12 @@ export class Voice {
       this.env -= this.env * glide(tau);
       this.gate -= this.gate * glide(tau * 1.15);
     } else if (hold) {
-      this.env += (1 - this.env) * glide(this.kind === 'swell' ? 0.9 : 0.06 + 0.22 * (1 - this.vel));
+      this.env += (1 - this.env) * glide(this.kind === 'swell' ? 0.9 : 0.05 + 0.16 * (1 - this.vel));
     } else {
       if (!this.attacked) {
-        this.env += (1.05 - this.env) * glide(0.03 - 0.022 * this.vel);
+        this.env += (1.05 - this.env) * glide(0.006);
         if (this.env > 0.98) this.attacked = true;
-      } else this.env -= this.env * glide(0.3 + 1.1 * m.length);
+      } else this.env -= this.env * glide(0.18 + 0.7 * m.length);
     }
     this.bloom += (1 - this.bloom) * glide(1.6);
     this.pluckEnv -= this.pluckEnv * glide(0.28 + 0.4 * m.length);
@@ -193,16 +192,17 @@ export class Voice {
     // Timbre: where on the blade, how hard, how long held, and the wind over it.
     const open = this.timbreS * 1.9 + this.pressS * 1.1 + wind * 1.1;
     const pos = clamp(
-      0.1 + m.tone * 1.9 + open * 0.5 + this.vel * 0.35 + (hold ? this.bloom * 0.9 * m.motion : 0) + slow * 0.75 * m.motion,
+      0.35 + m.tone * 1.5 + open * 0.75 + this.vel * 0.5 + (hold ? this.bloom * 0.9 * m.motion : 0) + slow * 0.75 * m.motion,
       0,
       FRAMES - 1.001,
     );
     const octaves =
-      m.tone * 3 + open * 0.85 + this.vel * this.pluckEnv * (hold ? 1.2 : 0.8) + (hold ? this.bloom * 0.7 * m.motion : 0) + slow * 0.45 * m.motion + ((this.pitch - 60) / 12) * 0.48 - far * 0.7;
-    const fc = clamp(165 * 2 ** octaves, 60, Math.min(17000, sr * 0.42));
+      m.tone * 2.4 + open + this.vel * this.pluckEnv * 1.7 + (hold ? this.bloom * 0.7 * m.motion : 0) + slow * 0.45 * m.motion + ((this.pitch - 60) / 12) * 0.6 - far * 0.7;
+    const fc = clamp(230 * 2 ** octaves, 60, Math.min(17000, sr * 0.42));
+    this.cutoff = fc;
     const g = Math.tan((Math.PI * fc) / sr);
     const G1 = g / (1 + g);
-    const K1 = 0.3 + 0.7 * this.timbreS + 0.5 * this.pressS;
+    const K1 = 0.5 + 0.9 * this.timbreS + 0.5 * this.pressS;
     if (this.G < 0) this.G = G1;
     const dG = (G1 - this.G) / n;
     const dK = (K1 - this.K) / n;
@@ -229,16 +229,17 @@ export class Voice {
     const inc2 = (f0 * 2 ** (DETUNE[2] * spread + this.drift[2])) / sr;
     const inc3 = (f0 * 2 ** (DETUNE[3] * spread + this.drift[3])) / sr;
 
-    const loud = (hold ? 0.04 + 0.96 * this.vel : (0.3 + 0.7 * this.vel ** 1.4) * 2 ** ((this.pitch - 56) / 96)) * (1 + 0.25 * this.pressS);
-    const padAmp = loud * (hold ? 0.23 : 0.19) * (1 - 0.15 * this.timbreS);
-    const subAmp = (hold ? 0.36 : 0.12) * (1 - 0.75 * this.timbreS) * clamp((108 - this.pitch) / 24, 0, 1);
+    const loud = (0.3 + 0.7 * this.vel ** 1.4) * (1 + 0.25 * this.pressS);
+    const padAmp = loud * (hold ? 0.2 : 0.1) * (1 - 0.15 * this.timbreS);
+    const subAmp = (hold ? 0.36 : 0.12) * (1 - 0.75 * this.timbreS);
     const airy = this.timbreS * 0.55;
 
     // Strings: tuned loops whose damping is the blade's. Loop-filter delay is compensated to stay in tune.
     const w = (2 * Math.PI * f0) / sr;
-    const d = clamp(0.72 - 0.3 * this.vel - 0.2 * this.timbreS - 0.3 * m.tone, 0.03, 0.6) * (1 / (1 + f0 / 1800));
+    const d = clamp(0.5 - 0.3 * this.vel - 0.18 * this.timbreS - 0.12 * m.tone, 0.03, 0.6) * (1 / (1 + f0 / 1800));
     const lag = Math.atan2(d * Math.sin(w), 1 - d * Math.cos(w)) / w;
     const t60 = (hold ? 4 : 1.3 + 3.4 * m.length) * 2 ** (-(this.pitch - 57) / 22);
+    this.ring = t60;
     const loss = 10 ** (-3 / (t60 * f0));
     const toL = sr / (f0 * 1.0009) - 1 - lag;
     const toR = sr / (f0 * 0.9991) - 1 - lag;
@@ -248,14 +249,14 @@ export class Voice {
     }
     const dL = (toL - this.lenL) / n;
     const dR = (toR - this.lenR) / n;
-    const blow = Math.sqrt(1 - loss * loss) * (hold ? (0.1 + 0.5 * this.timbreS + 0.8 * wind + 0.5 * this.pressS) * this.env * 0.22 : 0);
-    const pluck = (this.kind === 'swell' ? 0.05 : hold ? 0.3 : 0.62) * this.vel * this.burstTurns ** -0.7;
+    const blow = Math.sqrt(1 - loss * loss) * (hold ? (0.1 + 0.5 * this.timbreS + 0.8 * wind + 0.5 * this.pressS) * this.env * 0.3 : 0);
+    const pluck = (this.kind === 'swell' ? 0.05 : hold ? 0.42 : 0.75) * this.vel;
     const strAmp = loud * 0.6;
     const bw = Math.min(0.9, 2 * Math.sin((Math.PI * Math.min(f0 * 2, sr * 0.2)) / sr));
     const breath = (hold ? 0.009 : 0.004) * (0.25 + this.timbreS + wind * 1.5);
 
     // Breath is filtered to about three harmonics, so it feeds the note instead of hissing over it.
-    const blowK = 1 - Math.exp((-2 * Math.PI * Math.min(5000, f0 * 2)) / sr);
+    const blowK = 1 - Math.exp((-2 * Math.PI * Math.min(9000, f0 * 3)) / sr);
 
     let peak = 0;
     for (let i = 0; i < n; i++) {
@@ -323,10 +324,8 @@ export class Voice {
       let ex = blow * this.blowL;
       if (this.burst > 0) {
         this.burst--;
-        // Mostly a fixed pulse, so equal touches are equally loud, with some noise for the rasp of the blade.
-        const turn = this.burst / this.burstLen;
-        this.burstLp += this.burstK * (0.42 * Math.sin(2 * Math.PI * turn * this.burstTurns) + 0.05 * noise.next() - this.burstLp);
-        ex += this.burstLp * pluck * Math.sin(Math.PI * turn);
+        this.burstLp += this.burstK * (noise.next() - this.burstLp);
+        ex += this.burstLp * pluck * Math.sin((Math.PI * this.burst) / this.burstLen);
       }
       this.lenL += dL;
       this.lenR += dR;

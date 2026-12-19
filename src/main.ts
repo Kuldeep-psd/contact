@@ -9,6 +9,7 @@ import { Wind } from './grass/wind';
 import { connectMidi } from './midi';
 import { buildPanel } from './panel';
 import { Player } from './player';
+import { Scope } from './scope';
 import { DEFAULT_SETTINGS, loadSettings, POLYPHONY, saveSettings, type Settings } from './settings';
 import type { SynthEvent } from './synth/engine';
 import { Synth } from './synth/synth';
@@ -73,11 +74,25 @@ const pushSound = () => {
   player.slide = settings.slide;
 };
 
+const soundButton = $<HTMLButtonElement>('sound');
+const drawer = $('scope');
+const scope = new Scope(drawer, synth);
+soundButton.onclick = () => {
+  drawer.hidden = !drawer.hidden;
+  soundButton.setAttribute('aria-expanded', String(!drawer.hidden));
+  synth.watch(!drawer.hidden);
+  layout();
+};
+
 let marks: HTMLElement[] = [];
+/** Height of the field: the page, less the Sound panel when it is open. */
+let stage = innerHeight;
 function layout() {
-  scene.resize(innerWidth, innerHeight);
+  stage = innerHeight - drawer.offsetHeight;
+  document.body.style.setProperty('--drawer', `${drawer.offsetHeight}px`);
+  scene.resize(innerWidth, stage);
   scene.plant(field, settings.blades);
-  sway.aspect = innerWidth / (innerHeight * RISE);
+  sway.aspect = innerWidth / (stage * RISE);
   marks = field.tufts.map((t) => {
     const m = document.createElement('span');
     m.textContent = t.name;
@@ -193,7 +208,7 @@ else {
 
 // ---- Hands ----
 
-const place = (e: PointerEvent) => pick(e.clientX / innerWidth, 1 - e.clientY / innerHeight);
+const place = (e: PointerEvent) => pick(e.clientX / innerWidth, 1 - e.clientY / stage);
 /** Real pressure only: a mouse reports a constant 0.5. */
 const force = (e: PointerEvent) => (e.pointerType === 'pen' ? e.pressure : 0);
 /**
@@ -463,6 +478,7 @@ function frame() {
       const lit = sway.glowAt(field.tufts[i].x, field.tufts[i].y).toFixed(1);
       if (m.dataset.lit !== lit) m.style.setProperty('--lit', (m.dataset.lit = lit));
     });
+  if (!drawer.hidden) scope.draw(now);
   let text = '';
   if (player.pitch !== null && player.activity(now)) {
     const { name, cents } = field.describe(player.pitch);

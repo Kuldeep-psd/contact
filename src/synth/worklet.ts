@@ -1,4 +1,4 @@
-import { Engine, type SynthEvent } from './engine';
+import { Engine, type Inside, type SynthEvent } from './engine';
 
 declare const sampleRate: number;
 declare const currentTime: number;
@@ -13,7 +13,7 @@ interface Options {
 }
 export type ToWorklet = { events: SynthEvent[] } | { record: boolean };
 /** voices: id, x, y, level for each sounding voice. */
-export type FromWorklet = { voices: Float32Array } | { take: Float32Array | null };
+export type FromWorklet = { voices: Float32Array; inside: Inside } | { take: Float32Array | null };
 
 const REPORT_EVERY = 12;
 const TAKE_BLOCK = 8192;
@@ -44,9 +44,10 @@ class GrassProcessor extends AudioWorkletProcessor {
     this.port.postMessage(m);
   }
 
-  process(_: Float32Array[][], [[l, r]]: Float32Array[][]) {
+  process(_: Float32Array[][], [[l, r], ...layers]: Float32Array[][]) {
     this.engine.time = currentTime;
-    this.engine.process(l, r);
+    // An output nobody is listening to has no channels.
+    this.engine.process(l, r, layers.every((x) => x.length) ? layers.map((x) => x[0]) : undefined);
     if (this.take)
       for (let i = 0; i < l.length; i++) {
         this.take[this.filled++] = l[i];
@@ -61,7 +62,7 @@ class GrassProcessor extends AudioWorkletProcessor {
       const on = this.engine.voices.filter((v) => v.active);
       const voices = new Float32Array(on.length * 4);
       on.forEach((v, i) => voices.set([v.id, v.x, v.y, v.level], i * 4));
-      this.post({ voices });
+      this.post({ voices, inside: this.engine.inside });
     }
     return true;
   }
