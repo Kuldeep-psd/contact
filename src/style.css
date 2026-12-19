@@ -14,7 +14,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; backgrou
 body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 [hidden] { display: none !important; }
 
-#field { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline: none; }
+#field { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
 #field:focus-visible { box-shadow: inset 0 0 0 3px var(--seed); }
 
 #labels { position: fixed; inset: 0; pointer-events: none; }
@@ -29,7 +29,8 @@ body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color
   border-radius: 50%; background: var(--haze); font-size: 18px; line-height: 26px; padding: 0;
 }
 #trails button::after { content: ''; position: absolute; inset: -8px; }
-.drawing #field { cursor: cell; }
+#field:active { cursor: grabbing; }
+.drawing #field { cursor: crosshair; }
 
 button, select { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 :where(button, select, input):focus-visible { outline: 2px solid var(--seed); outline-offset: 3px; }

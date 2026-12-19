@@ -355,7 +355,7 @@ function frame() {
   const own = synth.running ? player.notes.map((n) => ({ ...n, level: 0.16 })) : [];
   sway.light([...synth.voices, ...own]);
   player.step(dt, now);
-  const heads = synth.running ? trails.heads(synth.time - synth.latency).map((h) => ({ ...h, held: false })) : [];
+  const heads = synth.running ? trails.heads(synth.time - synth.latency).map((h) => ({ ...h, held: false, wake: 0 })) : [];
   sway.update(dt, [...player.touches(now), ...heads]);
   scene.draw(dt, now, settings.windOn ? 0.35 + 0.65 * settings.wind : 0.12);
 

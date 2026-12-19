@@ -16,6 +16,8 @@ interface Held extends Place {
   stir: number;
   tuft: Tuft;
   moved: number;
+  /** Semitones added so that a press lands in tune; worn away by dragging. */
+  nudge: number;
   /** Sounding only because the pedal is down. */
   let: boolean;
 }
@@ -74,9 +76,9 @@ export class Player {
 
   /** What is touching the grass right now, for the picture. */
   touches(now: number): Touch[] {
-    const out: Touch[] = [...this.held.values()].filter((h) => !h.let).map(({ x, y, vx, vy }) => ({ x, y, vx, vy, held: true }));
-    for (const { x, y, vx, vy } of this.thrown) out.push({ x, y, vx, vy, held: false });
-    if (this.hover && now - this.hover.t < 0.12) out.push({ ...this.hover, held: false });
+    const out: Touch[] = [...this.held.values()].filter((h) => !h.let).map(({ x, y, vx, vy }) => ({ x, y, vx, vy, held: true, wake: 1 }));
+    for (const { x, y, vx, vy } of this.thrown) out.push({ x, y, vx, vy, held: false, wake: 0.6 });
+    if (this.hover && now - this.hover.t < 0.12) out.push({ ...this.hover, held: false, wake: 0.35 });
     return out;
   }
 
@@ -90,7 +92,7 @@ export class Player {
     this.up(key);
     const id = this.next++;
     const { x, y } = p;
-    this.held.set(key, { id, pitch, x, y, vx: 0, vy: 0, stir: 0, tuft: this.field.tuftAt(x, y), moved: now, let: false });
+    this.held.set(key, { id, pitch, x, y, vx: 0, vy: 0, stir: 0, tuft: this.field.tuftAt(x, y), moved: now, nudge: 0, let: false });
     this.host.send({ type: 'on', id, kind: 'hold', pitch, vel: clamp(vel, 0.05, 1), timbre, x, y });
     this.host.onNote(p, vel);
     this.pitch = pitch;
@@ -136,7 +138,11 @@ export class Player {
   press(key: string, p: Place, force: number, now: number) {
     const swing = this.hover && now - this.hover.t < 0.1 ? Math.min(0.3, this.speed(this.hover) * 0.015) : 0;
     this.hover = null;
-    this.down(key, this.field.pitchAt(p.x, p.y), force ? 0.25 + 0.75 * force : 0.58 + swing, p, now);
+    // Land in tune, however roughly you aim, and bend from there. With snap at 0, land exactly where you press.
+    const raw = this.field.pitchAt(p.x, p.y);
+    const nudge = (this.field.tuftAt(p.x, p.y).pitch - raw) * Math.min(1, this.field.o.snap * 2);
+    this.down(key, raw + nudge, force ? 0.25 + 0.75 * force : 0.58 + swing, p, now);
+    this.held.get(key)!.nudge = nudge;
   }
 
   drag(key: string, p: Place, force: number, now: number) {
@@ -160,7 +166,10 @@ export class Player {
     }
     // Working the grass back and forth digs in, as pressing harder would.
     h.stir += (Math.min(1, this.speed({ vx, vy }) / 7) - h.stir) * 0.12;
-    Object.assign(h, { ...p, vx, vy, moved: now, pitch: this.field.pitchAt(p.x, p.y) });
+    h.nudge *= Math.exp(-this.field.distance(h, p) / 0.35);
+    const tuft = this.field.tuftAt(p.x, p.y);
+    if (tuft !== h.tuft) this.host.onNote(tuft, 0.5);
+    Object.assign(h, { ...p, vx, vy, tuft, moved: now, pitch: this.field.pitchAt(p.x, p.y) + h.nudge });
     this.pitch = h.pitch;
     this.lastPlayed = now;
     this.host.send({ type: 'set', id: h.id, pitch: h.pitch, press: Math.max(force, h.stir), x: p.x, y: p.y });

@@ -5,6 +5,8 @@ export interface Touch {
   vx: number;
   vy: number;
   held: boolean;
+  /** How strongly its path stays pressed for a moment, 0..1. */
+  wake: number;
 }
 
 export const GRID_X = 72;
@@ -22,6 +24,8 @@ export class Sway {
   private readonly vel = new Float32Array(CELLS * 2);
   private readonly lit = new Float32Array(CELLS);
   private worn = new Float32Array(CELLS * 3);
+  /** The path a moving hand leaves: lean across, lean away, strength. It springs back by itself. */
+  private readonly wake = new Float32Array(CELLS * 3);
   private left = 0;
   /** Field shape on screen: width over depth. */
   aspect = 2;
@@ -70,8 +74,28 @@ export class Sway {
     this.worn = worn;
   }
 
+  private leaveWake(dt: number, touches: Touch[]) {
+    const { wake } = this;
+    const fade = Math.exp(-dt / 1.5);
+    for (let i = 0; i < wake.length; i++) wake[i] *= fade;
+    for (const t of touches) {
+      const dx = t.vx * this.aspect * dt;
+      const dy = t.vy * dt;
+      const length = Math.hypot(dx, dy);
+      if (!t.wake || length < 0.0008) continue;
+      // Fill in between frames, so a fast drag leaves a line and not a row of dots.
+      const steps = Math.min(12, Math.ceil(length / 0.025));
+      for (let s = 0; s < steps; s++)
+        this.around(t.x - (t.vx * dt * s) / steps, t.y - (t.vy * dt * s) / steps, 0.058, (c, w) => {
+          const on = w * t.wake;
+          if (on > wake[c * 3 + 2]) wake.set([(1.35 * dx * on) / length, (1.35 * dy * on) / length, on], c * 3);
+        });
+    }
+  }
+
   update(dt: number, touches: Touch[]) {
-    const { state, vel, worn } = this;
+    this.leaveWake(dt, touches);
+    const { state, vel, worn, wake } = this;
     const pullX = new Float32Array(CELLS);
     const pullY = new Float32Array(CELLS);
     const grip = new Float32Array(CELLS);
@@ -98,7 +122,7 @@ export class Sway {
         for (let a = 0; a < 2; a++) {
           const bend = state[c * 4 + a];
           const v = vel[c * 2 + a];
-          const force = STIFF * (worn[c * 3 + a] - bend) - LOOSE * v + g * (900 * ((a ? pullY[c] : pullX[c]) - bend) - 42 * v);
+          const force = STIFF * ((wake[c * 3 + 2] > worn[c * 3 + 2] ? wake : worn)[c * 3 + a] - bend) - LOOSE * v + g * (900 * ((a ? pullY[c] : pullX[c]) - bend) - 42 * v);
           vel[c * 2 + a] = v + force * STEP;
           state[c * 4 + a] = Math.max(-LIMIT, Math.min(LIMIT, bend + vel[c * 2 + a] * STEP));
         }
@@ -109,8 +133,10 @@ export class Sway {
     const settle = 1 - Math.exp(-dt / 0.25);
     for (let c = 0; c < CELLS; c++) {
       const glow = state[c * 4 + 2];
-      state[c * 4 + 2] = glow + (this.lit[c] - glow) * (this.lit[c] > glow ? rise : fall);
-      state[c * 4 + 3] += (worn[c * 3 + 2] - state[c * 4 + 3]) * settle;
+      const lit = Math.max(this.lit[c], 0.8 * wake[c * 3 + 2]);
+      state[c * 4 + 2] = glow + (lit - glow) * (lit > glow ? rise : fall);
+      const flat = Math.max(worn[c * 3 + 2], wake[c * 3 + 2]);
+      state[c * 4 + 3] += (flat - state[c * 4 + 3]) * (flat > state[c * 4 + 3] ? rise : settle);
     }
   }
 

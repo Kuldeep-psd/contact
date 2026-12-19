@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { Field, type FieldOptions } from '../src/grass/field';
+import { GRID_X, GRID_Y, Sway } from '../src/grass/sway';
 import { Trails } from '../src/grass/trails';
 import { aim, pick } from '../src/grass/view';
 import { Wind } from '../src/grass/wind';
@@ -163,4 +164,28 @@ test('the wind plays in key at a musical pace, and arpeggiates held notes', () =
   expect(arp.length).toBeGreaterThan(50);
   expect(arp.every((e) => e.pitch % 12 === 50 % 12 || e.pitch % 12 === 57 % 12)).toBe(true);
   expect(run([], 0)).toHaveLength(0);
+});
+
+test('a press lands in tune, a drag leaves that behind, and snap 0 does neither', () => {
+  const t = field.at(5, 2)!;
+  const off = { x: t.x + 0.3 / 12, y: t.y };
+  const { p } = hand();
+  p.press('a', off, 0, 0);
+  expect(p.notes[0].pitch).toBeCloseTo(t.pitch, 6);
+  for (let i = 1; i <= 60; i++) p.drag('a', { x: off.x + i * 0.004, y: off.y }, 0, i * 0.016);
+  expect(p.notes[0].pitch).toBeCloseTo(field.pitchAt(off.x + 0.24, off.y), 1);
+  const free = new Field({ ...BASE, snap: 0 });
+  const q = new Player(free, { send() {}, onNote() {} });
+  q.press('a', off, 0, 0);
+  expect(q.notes[0].pitch).toBeCloseTo(free.pitchAt(off.x, off.y), 6);
+});
+
+test('dragging leaves an unbroken path that springs back', () => {
+  const s = new Sway();
+  const trodden = (x: number) => s.state[(Math.floor(0.5 * GRID_Y) * GRID_X + Math.floor(x * GRID_X)) * 4 + 3];
+  // A fast hand at only 30 frames a second.
+  for (let i = 0; i <= 10; i++) s.update(1 / 30, [{ x: 0.2 + i * 0.06, y: 0.5, vx: 1.8, vy: 0, held: true, wake: 1 }]);
+  for (let x = 0.25; x < 0.75; x += 0.02) expect(trodden(x)).toBeGreaterThan(0.35);
+  for (let i = 0; i < 300; i++) s.update(1 / 30, []);
+  expect(Math.max(...s.state.filter((_, i) => i % 4 === 3))).toBeLessThan(0.02);
 });
