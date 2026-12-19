@@ -173,7 +173,16 @@ describe('cloth', () => {
     }
     for (let i = 2; i < c.at.length; i += 4) deep = Math.max(deep, Math.abs(c.at[i]));
     expect(c.at.every(Number.isFinite)).toBe(true);
-    expect(off).toBeLessThan(45);
+    // Its own weight draws it down a little.
+    expect(off).toBeLessThan(55);
+    // The folds run down all the way to the bottom: it hangs, and does not crumple there as if it lay on something.
+    let [across, down] = [0, 0];
+    for (let j = Math.floor(c.rows * 0.65); j < c.rows * 0.92; j++) for (let k = 1; k < c.cols - 2; k++) {
+      const p = (j * c.cols + k) * 4 + 2;
+      across += Math.abs(c.at[p + 4] - c.at[p]);
+      down += Math.abs(c.at[p + c.cols * 4] - c.at[p]);
+    }
+    expect(across / down).toBeGreaterThan(4);
     expect(deep).toBeGreaterThan(8);
     expect(deep).toBeLessThan(120);
   });
@@ -240,6 +249,7 @@ describe('cloth', () => {
     expect(c.at.every((x) => Number.isFinite(x) && Math.abs(x) < 5000)).toBe(true);
     // Its border never comes into view.
     for (let k = 0; k < c.cols; k++) expect(c.at[k * 4 + 1]).toBeLessThan(0);
+    for (let k = 0; k < c.cols; k++) expect(c.at[((c.rows - 1) * c.cols + k) * 4 + 1]).toBeGreaterThan(900);
     for (let j = 0; j < c.rows; j++) expect(c.at[j * c.cols * 4]).toBeLessThan(0);
     c.resize(375, 812, 56);
     run(c, 3);

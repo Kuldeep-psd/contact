@@ -9,7 +9,7 @@ const MARGIN = 0.1;
 const STEP = 1 / 60;
 const ROUNDS = 5;
 
-/** A hanging sheet: points joined by threads. Positions are in pixels, `z` towards you. Places on it run 0..1 over the screen. */
+/** A sheet hanging from its top edge, the hem free below the screen: points joined by threads. Positions are in pixels, `z` towards you. Places on it run 0..1 over the screen. */
 export class Cloth {
   cols = 0;
   rows = 0;
@@ -19,6 +19,8 @@ export class Cloth {
   private home = new Float32Array(0);
   /** Where each point is drawn to, x and y, and how firmly: home, unless cloth near it is pulled. */
   private rest = new Float32Array(0);
+  /** How deep the pleats are along the top, where it is gathered. */
+  private pleats = new Float32Array(0);
   /** Pixels from one point to the next. */
   cell = 1;
   readonly margin = MARGIN;
@@ -42,6 +44,7 @@ export class Cloth {
     this.at = new Float32Array(n * 4);
     this.home = new Float32Array(n * 2);
     this.rest = new Float32Array(n * 3);
+    this.pleats = Float32Array.from({ length: cols }, (_, k) => this.cell * (1.5 * Math.sin(k * 0.95 + 0.6 * Math.sin(k * 0.31)) + 0.7 * Math.sin(k * 0.43)));
     const [gx, gy] = [(width * (1 + 2 * MARGIN)) / (cols - 1), (height * (1 + 2 * MARGIN)) / (rows - 1)];
     for (let j = 0, i = 0; j < rows; j++)
       for (let k = 0; k < cols; k++, i++) {
@@ -49,8 +52,8 @@ export class Cloth {
         this.home[i * 2] = x;
         this.home[i * 2 + 1] = y;
         this.at.set(old ? [(old[i * 4] * width) / w, (old[i * 4 + 1] * height) / h, old[i * 4 + 2]] : [x, y, 0], i * 4);
-        // Folds have to begin somewhere: tall ones, a little uneven.
-        if (!old) this.at[i * 4 + 2] = this.cell * (1.3 * Math.sin(k * 0.95 + 1.1 * Math.sin(j * 0.07) + 0.6 * Math.sin(k * 0.31)) + 0.6 * Math.sin(k * 0.43 + j * 0.05));
+        // Each fold falls from its pleat.
+        if (!old) this.at[i * 4 + 2] = this.pleats[k];
       }
     this.was = this.at.slice();
     this.left = 0;
@@ -191,9 +194,10 @@ export class Cloth {
       let d = k / cols - front;
       d -= Math.floor(d + 0.5);
       const wave = front < 0 ? 0 : Math.exp(-d * d * 120);
-      const air = gust * cell * (0.004 * Math.sin(t * 0.9 + k * 0.11 + j * 0.06) + 0.03 * wave * (0.7 + 0.3 * Math.sin(j * 0.16 + t * 1.3)));
+      // It hangs from the top, so the further down the more it sways.
+      const air = gust * cell * (0.35 + (1.1 * j) / rows) * (0.004 * Math.sin(t * 0.9 + k * 0.11 + j * 0.06) + 0.03 * wave * (0.7 + 0.3 * Math.sin(j * 0.16 + t * 1.3)));
       at[q] = x + (x - was[q]) * 0.95 + (hx - x) * tether;
-      at[q + 1] = y + (y - was[q + 1]) * 0.95 + (hy - y) * tether + cell * 0.012;
+      at[q + 1] = y + (y - was[q + 1]) * 0.95 + (hy - y) * tether + cell * (j === rows - 1 ? 0.1 : 0.015);
       at[q + 2] = z + (z - was[q + 2]) * 0.96 - z * 0.01 + air;
       was[q] = x;
       was[q + 1] = y;
@@ -257,15 +261,17 @@ export class Cloth {
     at[p] += (ay - by) * push; at[p + 1] += (bx - ax) * push;
   }
 
-  /** More cloth comes in from past the edges when it is pulled, but the border itself stays out of sight. */
+  /** It is gathered in pleats along the top, and the sides keep their distance. More comes in from there when it is pulled, but no border is ever seen. */
   private hang() {
-    const { at, rest, cols, rows, width, height } = this;
+    const { at, rest, pleats, cols, rows, width, height } = this;
     for (let j = 0; j < rows; j++)
       for (let k = 0; k < cols; k += j && j < rows - 1 ? cols - 1 : 1) {
         const i = j * cols + k;
         const [x, y] = [rest[i * 3], rest[i * 3 + 1]];
-        at[i * 4] = k === 0 ? Math.min(x, -8) : k === cols - 1 ? Math.max(x, width + 8) : x;
-        at[i * 4 + 1] = j === 0 ? Math.min(y, -8) : j === rows - 1 ? Math.max(y, height + 8) : y;
+        at[i * 4] = k === 0 ? Math.min(x, -8) : k === cols - 1 ? Math.max(x, width + 8) : j === 0 ? x : at[i * 4];
+        // The sides fall as they like, and so does the heavy hem. It only never comes into view.
+        at[i * 4 + 1] = j === 0 ? Math.min(y, -8) : j === rows - 1 ? Math.max(at[i * 4 + 1], height + 8) : at[i * 4 + 1];
+        if (!j) at[i * 4 + 2] = pleats[k];
       }
   }
 
