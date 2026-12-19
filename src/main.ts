@@ -83,28 +83,24 @@ synth.onReport = (time, peaks) => timeline.record(time, peaks, synth.voices, tra
 const scope = new Scope(drawer, synth, timeline);
 // Pointing at a trail's lane lights that trail in the grass.
 scope.onPoint = (trail) => (hot = trail);
-let windSolo = false;
+/** The wind's track, there while the wind is on. */
+const windTrack = { mute: false, solo: false };
 scope.onMix = (what, trail) => {
-  if (trail) {
-    const on = !trail[what];
-    trail.mute = trail.solo = false;
-    trail[what] = on;
-  } else if (what === 'mute') setWind(!settings.windOn);
-  else {
-    windSolo = !windSolo;
-    if (windSolo && !settings.windOn) setWind(true);
-  }
+  const track = trail ?? windTrack;
+  const on = !track[what];
+  track.mute = track.solo = false;
+  track[what] = on;
   showTrails();
 };
-/** How loud each source is let through. A removed trail's place keeps its last value, so a muted one stays silent as it goes. */
+/** How loud each source is let through. One that has gone keeps its last value, so if it was muted it stays silent as it goes. */
 const gains = Array<number>(SOURCES).fill(1);
 /** Who gets through: those soloed if there are any, otherwise those not muted. You always do. */
 function mix() {
-  const soloing = windSolo || trails.list.some((t) => t.solo);
-  gains[1] = +(!soloing || windSolo);
+  const soloing = windTrack.solo || trails.list.some((t) => t.solo);
+  if (settings.windOn) gains[1] = +(soloing ? windTrack.solo : !windTrack.mute);
   for (const t of trails.list) gains[t.slot + 2] = +(soloing ? t.solo : !t.mute);
   synth.send({ type: 'gains', values: [...gains] });
-  scope.show(trails.list, { mute: !settings.windOn, solo: windSolo }, gains);
+  scope.show(trails.list, settings.windOn ? windTrack : null, gains);
 }
 soundButton.onclick = () => {
   drawer.hidden = !drawer.hidden;
@@ -195,7 +191,8 @@ const setWind = (on: boolean) => {
   settings.windOn = on;
   if (!on) {
     wind.stop();
-    windSolo = false;
+    windTrack.mute = windTrack.solo = false;
+    synth.send({ type: 'drop', source: 1 });
   }
   mix();
   syncButtons();

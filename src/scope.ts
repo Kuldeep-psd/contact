@@ -178,8 +178,8 @@ export class Scope {
     track.solo!.onclick = () => this.onMix('solo', trail);
   }
 
-  /** Matches the tracks to the trails there are, and the buttons to what is muted. `gains` is how loud each source is let through. */
-  show(list: Trail[], wind: { mute: boolean; solo: boolean }, gains: number[]) {
+  /** Matches the tracks to the trails there are and to whether the wind is on, and the buttons to what is muted. `gains` is how loud each source is let through. */
+  show(list: Trail[], wind: { mute: boolean; solo: boolean } | null, gains: number[]) {
     for (const [trail, track] of this.trails)
       if (!list.includes(trail)) {
         track.el.remove();
@@ -201,12 +201,13 @@ export class Scope {
       }
       track.show(trail.mute, trail.solo, gains[trail.slot + 2] > 0);
     }
-    this.wind.show(wind.mute, wind.solo, gains[1] > 0 && !wind.mute);
+    this.wind.el.hidden = !wind;
+    if (wind) this.wind.show(wind.mute, wind.solo, gains[1] > 0);
   }
 
   /** Call once a frame while the panel is open. */
   draw(now: number) {
-    for (const t of [this.you, this.wind, ...this.trails.values()]) t.draw(this.line, this.synth.time);
+    for (const t of [this.you, this.wind, ...this.trails.values()]) if (!t.el.hidden) t.draw(this.line, this.synth.time);
     this.whole.draw((g, w, h) => this.spectrum(g, w, h));
     for (const l of this.layers) l.wave.draw();
     // Text that changes every frame cannot be read.
