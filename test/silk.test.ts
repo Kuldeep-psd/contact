@@ -228,9 +228,9 @@ describe('cloth', () => {
     const long: number[] = [];
     for (let u = 0.02; u < 0.97; u += 0.02) for (let v = 0.02; v < 0.97; v += 0.02) {
       const [a, b] = [c.where(u, v), c.where(u + 0.02, v)];
-      long.push(Math.hypot(a.x - b.x, a.y - b.y) / (0.02 * 1440 * 1.1));
+      long.push(Math.hypot(a.x - b.x, a.y - b.y) / (0.02 * 1440 * c.slackness.x));
     }
-    expect(Math.max(...long)).toBeLessThan(1.9);
+    expect(Math.max(...long)).toBeLessThan(1.5);
     // Nor does it lie over itself: hardly a cell has turned away from you.
     let turned = 0;
     const row = c.cols * 4;

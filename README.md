@@ -40,7 +40,7 @@ A hanging sheet of cloth. Each band across it is a chord, low on the left and hi
 
 | Do this | and |
 | --- | --- |
-| Pull the cloth | its chord opens: louder, with more notes. Upwards it sings "ah", downwards "oo". Silk does not stretch: it comes along until it is taut, and then the chord is fully open |
+| Pull the cloth | its chord opens: louder, with more notes. Upwards it sings "ah", downwards "oo". Silk does not stretch: it comes along until it is taut and its threads draw thin, and then the chord is fully open |
 | Tap it | the chord swells once and fades |
 | Leave Pin on and let go | the fold stays, and goes on sounding. Up to eight |
 | Take hold of a pin | changes its chord's loudness and vowel. Bring it back to where it came from, or press its ×, and it is out |

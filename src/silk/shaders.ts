@@ -6,10 +6,12 @@ export const SILK_VERT = /* glsl */ `
 precision highp float;
 uniform highp sampler2D uCloth;
 uniform vec2 uRes, uGrid;
-uniform float uMargin, uDeep;
+uniform vec2 uSpan, uBefore, uSlack;
+uniform float uDeep;
 out vec2 vOn, vAt;
 out vec3 vFace, vDown;
 out float vHigh;
+out vec2 vLong;
 
 vec4 weights(float t) { float s = 1. - t; return vec4(s * s * s, 3. * t * t * t - 6. * t * t + 4., 3. * s * s * s - 6. * s * s + 4., t * t * t) / 6.; }
 vec4 slopes(float t) { float s = 1. - t; return vec4(-s * s, 3. * t * t - 4. * t, -3. * s * s + 4. * s, t * t) * .5; }
@@ -31,7 +33,9 @@ void main() {
   vFace = cross(down, across);
   vDown = down;
   vHigh = p.z;
-  vOn = position.xy * (1. + 2. * uMargin) - uMargin;
+  vOn = position.xy * uSpan - uBefore;
+  // How much longer than it should be each thread is here: those that run across, and those that run down.
+  vLong = vec2(length(across), length(down)) * (uGrid - 1.) / (uRes * uSpan * uSlack);
   vAt = p.xy / uRes;
   vec2 at = vAt * 2. - 1.;
   gl_Position = vec4(at.x, -at.y, clamp(-p.z / uDeep, -1., 1.), 1.);
@@ -48,6 +52,7 @@ uniform float uTonic[16];
 in vec2 vOn, vAt;
 in vec3 vFace, vDown;
 in float vHigh;
+in vec2 vLong;
 out vec4 colour;
 
 float sq(float x) { return x * x; }
@@ -102,7 +107,7 @@ void main() {
   // more cloth there is to get through, so the folds stay dark and the light moves over them as they move.
   vec2 off = (vAt - vec2(.5, .42)) * vec2(1., .9);
   float lamp = .05 + .95 * exp(-dot(off, off) * 9.);
-  float thin = exp(-3.2 * (1. / max(n.z, .12) - 1.)) * mix(.55, 1., deep);
+  float thin = min(1.35, max(1., vLong.x) * max(1., vLong.y)) * exp(-3.2 * (1. / max(n.z, .12) - 1.)) * mix(.55, 1., deep);
   float weave = .94 + .12 * noise(thread * vec2(1.1, .04)) * (.5 + noise(thread * vec2(.05, 1.2)));
   c += ((base * 1.2 + sqrt(base) * .2) * lamp + vec3(.3, .17, .09) * exp(-dot(off, off) * 24.)) * vec3(1., .9, .78) * thin * weave;
 
@@ -111,7 +116,9 @@ void main() {
   int at = int(which);
   float edge = min(into, 1. - into);
   float key = into < .5 ? max(uTonic[at], at > 0 ? uTonic[at - 1] : 0.) : max(uTonic[at], at < 15 ? uTonic[at + 1] : 0.);
-  float seam = (1. - smoothstep(.3, 1.3, edge / px)) * step(.5, band) * step(band, uBands - .5);
+  // A thread that is pulled gets thinner.
+  vec2 fine = 1. / pow(max(vLong, 1.), vec2(2.5));
+  float seam = (1. - smoothstep(.3, 1.3, edge / px / fine.y)) * step(.5, band) * step(band, uBands - .5);
   seam += key * (1. - smoothstep(.3, 1.2, abs(edge - 6. * uBands / uRes.x) / px)) * step(.5, band) * step(band, uBands - .5);
   float level = fract(vOn.y * 5.);
   float rung = (1. - smoothstep(.2, 1.1, min(level, 1. - level) / py)) * step(.1, vOn.y) * step(vOn.y, .9);

@@ -16,7 +16,7 @@ export class Scene {
   private readonly sheet: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly uniforms = {
     uCloth: { value: null as THREE.DataTexture | null }, uRes: { value: new THREE.Vector2(1, 1) }, uGrid: { value: new THREE.Vector2(2, 2) },
-    uMargin: { value: 0 }, uDeep: { value: 1000 }, uBands: { value: 5 }, uTime: { value: 0 }, uFront: { value: 0 }, uGust: { value: 0 }, uCell: { value: 20 }, uHover: { value: -1 },
+    uSpan: { value: new THREE.Vector2(1, 1) }, uBefore: { value: new THREE.Vector2() }, uSlack: { value: new THREE.Vector2(1, 1) }, uDeep: { value: 1000 }, uBands: { value: 5 }, uTime: { value: 0 }, uFront: { value: 0 }, uGust: { value: 0 }, uCell: { value: 20 }, uHover: { value: -1 },
     uLights: { value: Array.from({ length: LIGHTS }, () => new THREE.Vector4()) }, uTonic: { value: new Float32Array(16) },
   };
 
@@ -56,7 +56,9 @@ export class Scene {
     if (u.uCloth.value?.image.data !== cloth.at) this.fit(cloth);
     u.uCloth.value!.needsUpdate = true;
     u.uTime.value = time % 100;
-    u.uMargin.value = cloth.margin;
+    u.uSpan.value.copy(cloth.span);
+    u.uBefore.value.copy(cloth.before);
+    u.uSlack.value.copy(cloth.slackness);
     u.uCell.value = cloth.cell;
     u.uBands.value = tonic.length;
     u.uFront.value = front;
