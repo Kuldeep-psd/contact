@@ -13,7 +13,8 @@ export interface Settings {
   temperament: 'equal' | 'just';
   a4: number;
   /** What dragging a held note does. */
-  slide: 'glide' | 'strum';
+  /** What dragging a held note does. Once called `slide`, with the other default, so what was saved then is left behind. */
+  drag: 'strum' | 'glide';
   tone: number;
   motion: number;
   space: number;
@@ -34,7 +35,7 @@ const narrow = innerWidth < 700;
 
 export const DEFAULT_SETTINGS: Settings = {
   key: 'D', scale: 'minor pentatonic', octave: 2, across: narrow ? 5 : 12, rows: narrow ? 8 : 6, climb: '2', blades: narrow ? 4000 : 9000, snap: 0.5,
-  temperament: 'equal', a4: 440, slide: 'glide',
+  temperament: 'equal', a4: 440, drag: 'strum',
   tone: 0.42, motion: 0.5, space: 0.5, length: 0.5, volume: 0.8, wind: 0.6, windOn: true, hoverOn: true, trailOn: true, names: 'key', bpm: 72,
 };
 

@@ -31,7 +31,7 @@ const GROUPS: [string, (Range | Choice)[]][] = [
     { kind: 'range', id: 'rows', label: 'Rows going away', min: 2, max: 10, step: 1, show: String },
     { kind: 'choice', id: 'climb', label: 'Each row climbs', options: [['1', '1 note'], ['2', '2 notes'], ['3', '3 notes'], ['4', '4 notes'], ['0', 'An octave']] },
     unit('snap', 'Snap to notes', 'Low: pitch slides freely between clumps. High: it jumps from note to note'),
-    { kind: 'choice', id: 'slide', label: 'Dragging a held note', options: [['glide', 'Glides'], ['strum', 'Strums']] },
+    { kind: 'choice', id: 'drag', label: 'Dragging a held note', options: [['strum', 'Plays each clump'], ['glide', 'Bends it']] },
     { kind: 'choice', id: 'temperament', label: 'Tuning', options: [['equal', 'Equal'], ['just', 'Pure intervals']] },
     { kind: 'choice', id: 'names', label: 'Note names', options: [['key', 'Key note only'], ['all', 'All'], ['none', 'None']] },
     { kind: 'range', id: 'blades', label: 'Blades', min: 2000, max: 20000, step: 500, show: (v) => v.toLocaleString() },

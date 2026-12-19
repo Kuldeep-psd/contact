@@ -72,7 +72,7 @@ const pushSound = () => {
   });
   wind.amount = settings.wind;
   tempo.set(bpm, synth.time);
-  player.slide = settings.slide;
+  player.slide = settings.drag;
 };
 
 const soundButton = $<HTMLButtonElement>('sound');

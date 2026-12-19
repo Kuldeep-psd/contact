@@ -21,7 +21,7 @@
       <output id="readout" aria-live="off"></output>
       <nav>
         <button id="hover" class="switch" type="button" aria-pressed="true" title="On: moving over the grass plays it. Off: only pressing does.">Hover</button>
-        <button id="trail" class="switch" type="button" aria-pressed="true" title="On: dragging leaves a trail that keeps playing. Off: dragging bends the note. Hold Shift for the other.">Trail</button>
+        <button id="trail" class="switch" type="button" aria-pressed="true" title="On: dragging leaves a trail that keeps playing. Off: dragging just plays what you cross. Hold Shift for the other.">Trail</button>
         <button id="wind" class="switch" type="button" aria-pressed="true" title="Let the wind play the field">Wind</button>
         <button id="record" type="button" aria-pressed="false" title="Record what you play to a WAV file" disabled>Record</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
@@ -38,8 +38,8 @@
       <fieldset>
         <legend>Playing</legend>
         <p class="mouse">With Hover on, moving over the grass plays it. With it off, only pressing does.</p>
-        <p>With Trail on, dragging leaves a line that keeps playing. Drag a trail to shift its notes. Press and stay put to hold a note, then move to bend it.</p>
-        <p>With Trail off, every drag bends the note. Let go while moving fast to throw a gust. Hold <kbd>Shift</kbd> for the other one.</p>
+        <p>With Trail on, dragging leaves a line that keeps playing. Drag a trail to shift its notes. Press and stay put to hold a note.</p>
+        <p>With Trail off, dragging plays each clump you cross and keeps nothing. To bend the note instead, choose that under Dragging a held note. Let go while moving fast to throw a gust. Hold <kbd>Shift</kbd> for the other one.</p>
         <p>The keys from <kbd>Z</kbd>, <kbd>A</kbd>, <kbd>Q</kbd> and <kbd>1</kbd> are rows of the field, and the arrows move them. <kbd>Space</kbd> sustains, <kbd>Esc</kbd> stops everything.</p>
         <button id="midi" type="button">Connect MIDI keyboard</button>
         <p id="midi-status" role="status"></p>

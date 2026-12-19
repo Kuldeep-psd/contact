@@ -164,6 +164,7 @@ export class Player {
         return;
       }
       Object.assign(h, { ...p, vx, vy, moved: now });
+      if (force) this.host.send({ type: 'set', id: h.id, press: force });
       return;
     }
     // Working the grass back and forth digs in, as pressing harder would.

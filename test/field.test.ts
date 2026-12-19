@@ -320,3 +320,21 @@ test('resting between two clumps while hovering does not swallow the next note o
     expect(ons(sent).map((e) => e.pitch)).toEqual([a.pitch, b.pitch]);
   }
 });
+
+test('dragging plays each clump it crosses, always in tune, and lets go in tune wherever it stops', () => {
+  for (const stop of [0.2, 0.45, 0.7, 0.95]) {
+    const { p, sent } = hand('strum');
+    const [a, b] = [field.at(2, 2)!, field.at(6, 3)!];
+    p.press('a', a, 0, 0);
+    for (let i = 1; i <= 60 * stop; i++) p.drag('a', { x: a.x + ((b.x - a.x) * i) / 60, y: a.y + ((b.y - a.y) * i) / 60 }, 0, i / 60);
+    const tuned = (pitch: number) => field.tufts.some((t) => t.pitch === pitch);
+    expect(p.notes.every((n) => tuned(n.pitch))).toBe(true);
+    expect(ons(sent).every((e) => tuned(e.pitch))).toBe(true);
+    expect(sent.some((e) => e.type === 'set' && e.pitch !== undefined)).toBe(false);
+  }
+  // A pen still swells the note by pressing harder.
+  const { p, sent } = hand('strum');
+  p.press('a', field.at(2, 2)!, 0.3, 0);
+  p.drag('a', field.at(2, 2)!, 0.8, 0.1);
+  expect(sent).toContainEqual(expect.objectContaining({ type: 'set', press: 0.8 }));
+});

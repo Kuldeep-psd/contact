@@ -3,7 +3,7 @@
 A synthesizer you play by hand, in a field. The grass is the keyboard, and it has two dimensions.
 
 - **Across** the field climbs the scale one note at a time. **Away** from you climbs in larger steps, so chords are shapes and every direction is a different line.
-- Pitch is continuous. Clumps stand on the in-tune notes and you can slide anywhere between them.
+- Clumps stand on the notes of the scale, so whatever you cross is in tune. To slide between them instead, set **Dragging a held note** to *Bends it* in Tune.
 - Near grass sounds close, far grass sounds distant, and left and right are where you hear it.
 
 ## Run it
@@ -18,9 +18,9 @@ npm run dev
 | Do this | and |
 | --- | --- |
 | Press and move | draws a trail, a line that keeps playing in time. Drag it to shift its notes |
-| Press and stay put | holds a note, which keeps evolving. Then move to bend it |
+| Press and stay put | holds a note, which keeps evolving |
 | Move the mouse without pressing | plays every clump you pass (turn it off with Hover) |
-| Turn Trail off, or hold Shift | every drag glides from note to note, and letting go while moving fast throws a gust that plays the clumps it crosses |
+| Turn Trail off, or hold Shift | dragging plays each clump you cross and keeps nothing. Letting go while moving fast throws a gust that plays a few more |
 | Hold notes with Wind on | the wind arpeggiates them |
 | `Z` `A` `Q` `1` rows | play the field's first four rows; arrows move them |
 | `Space`, `Esc` | sustain, stop everything (trails and wind too) |
