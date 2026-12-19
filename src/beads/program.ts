@@ -489,22 +489,24 @@ export function beads(shell: Shell): Program {
 
       // Beads stay round, however the stage is stretched.
       const size = Math.sqrt((view.width * view.height) / (STAGE.width * STAGE.height));
-      const round: BeadLook[] = [];
+      const behind: BeadLook[] = [];
+      const front: BeadLook[] = [];
       const seen = (source: number) => (gains[source] ? 1 : 0.35) * (pointed && pointed.slot + 2 !== source ? 0.45 : 1);
       for (const s of streams.list) {
         const there = seen(s.slot + 2);
-        round.push({ ...shown(s.x, s.y), r: narrow ? 16 : 20, there, colour: TINTS[s.slot], kind: MOUTH });
+        behind.push({ ...shown(s.x, s.y), r: narrow ? 16 : 20, there, colour: TINTS[s.slot], kind: MOUTH });
         // The next one gathers there before it falls.
         const until = streams.next(s) - (Math.max(0, Math.floor((streams.next(s) - beat) / s.beats)) * s.beats) - beat;
         const grown = clamp(1 - until / Math.min(0.6, s.beats * 0.6));
-        if (grown > 0.05) round.push({ ...shown(s.x, s.y), r: SIZE[s.material] * size * grown ** 0.6, there, colour: TINTS[s.slot], kind: s.material });
+        if (grown > 0.05) behind.push({ ...shown(s.x, s.y), r: SIZE[s.material] * size * grown ** 0.6, there, colour: TINTS[s.slot], kind: s.material });
       }
       for (const b of falling) {
         const [f] = b.flights;
         if (f.from > beat) continue;
         const { x, y } = fall.at(f, Math.min(beat, f.from + f.given));
         const lying = b.rest !== undefined && beat > b.rest ? (beat - b.rest) / REST : 0;
-        round.push({ ...shown(x, y), r: b.r * size, there: seen(b.source) * (1 - lying ** 2), colour: b.source ? TINTS[b.source - 2] : CLEAR, kind: b.material });
+        // It comes out of the wall, so a rod across its mouth is in front of it until it has landed on one.
+        (b.landings ? front : behind).push({ ...shown(x, y), r: b.r * size, there: seen(b.source) * (1 - lying ** 2), colour: b.source ? TINTS[b.source - 2] : CLEAR, kind: b.material });
       }
 
       if (now > chosenTill) chosen = undefined;
@@ -513,7 +515,7 @@ export function beads(shell: Shell): Program {
         const since = s ? ((beat - s.beat) * 60) / tempo.bpm : 9;
         const held = [...hands.values()].some((h) => h.has === 'rod' && h.rod === rod);
         return { ...looks(rod), hand: held ? 1 : rod === chosen ? 0.5 : 0, swing: s && since >= 0 && !calm ? 4.5 * s.force * Math.exp(-since * 7) : 0, turn: since * 95 + 1.57 };
-      }), round, glow);
+      }), behind, front, glow);
 
       for (const [s, sign] of signs) {
         const { x, y } = shown(s.x, s.y);

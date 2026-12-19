@@ -26,6 +26,8 @@ export class Scene {
     uColumns: { value: 1 }, uTonic: { value: new Float32Array(COLUMNS) }, uGlow: { value: new Float32Array(COLUMNS) },
   };
   private readonly rods = this.instances({ aEnds: 4, aState: 4 }, RODS);
+  /** What is behind the rods, and what is in front of them. */
+  private readonly behind = this.instances({ aPlace: 4, aLook: 4 }, BEADS);
   private readonly beads = this.instances({ aPlace: 4, aLook: 4 }, BEADS);
 
   constructor(canvas: HTMLCanvasElement) {
@@ -43,7 +45,9 @@ export class Scene {
     add(this.wall, full, look(FULL_VERT, WALL_FRAG));
     add(this.scene, full, look(FULL_VERT, SHOW_FRAG));
     add(this.scene, this.rods.quads, look(ROD_VERT, ROD_FRAG, 1));
+    add(this.scene, this.behind.quads, look(BEAD_VERT, BEAD_FRAG, 1));
     add(this.scene, this.beads.quads, look(BEAD_VERT, BEAD_FRAG, 1));
+    add(this.scene, this.behind.quads, look(BEAD_VERT, BEAD_FRAG));
     add(this.scene, this.rods.quads, look(ROD_VERT, ROD_FRAG));
     add(this.scene, this.beads.quads, look(BEAD_VERT, BEAD_FRAG));
   }
@@ -77,7 +81,7 @@ export class Scene {
     tonics.forEach((t, i) => (this.uniforms.uTonic.value[i] = +t));
   }
 
-  draw(dt: number, rods: RodLook[], beads: BeadLook[], glow: ArrayLike<number>) {
+  draw(dt: number, rods: RodLook[], behind: BeadLook[], beads: BeadLook[], glow: ArrayLike<number>) {
     for (let i = 0; i < COLUMNS; i++) this.uniforms.uGlow.value[i] = glow[i] ?? 0;
     const fill = ({ quads, rows }: typeof this.rods, count: number, put: (i: number) => number[][]) => {
       for (let i = 0; i < count; i++) put(i).forEach((v, k) => rows[k].array.set(v, i * rows[k].itemSize));
@@ -88,10 +92,11 @@ export class Scene {
       const { ax, ay, bx, by, hand, swing, turn } = rods[i];
       return [[ax, ay, bx, by], [THICK, hand, swing, turn]];
     });
-    fill(this.beads, Math.min(BEADS, beads.length), (i) => {
-      const { x, y, r, there, colour, kind } = beads[i];
-      return [[x, y, r, there], [...colour, kind]];
-    });
+    for (const [to, some] of [[this.behind, behind], [this.beads, beads]] as const)
+      fill(to, Math.min(BEADS, some.length), (i) => {
+        const { x, y, r, there, colour, kind } = some[i];
+        return [[x, y, r, there], [...colour, kind]];
+      });
     // Before drawing, since it wipes the canvas.
     if (this.pace.step(dt)) this.resize(this.uniforms.uRes.value.x, this.uniforms.uRes.value.y);
     this.renderer.render(this.scene, this.camera);
