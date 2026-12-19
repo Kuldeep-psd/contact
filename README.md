@@ -1,6 +1,10 @@
-# Grass
+# Contact
 
-A synthesizer you play by hand, in a field. The grass is the keyboard, and it has two dimensions.
+A synthesizer you play by hand. It has no keyboard: each of its programs is something to touch, with a sound and a way of playing of its own.
+
+## Grass
+
+A field. The grass is the keyboard, and it has two dimensions.
 
 - **Across** the field climbs the scale one note at a time. **Away** from you climbs in larger steps, so chords are shapes and every direction is a different line.
 - Clumps stand on the notes of the scale, so whatever you cross is in tune. To slide between them instead, set **Dragging a held note** to *Bends it* in Tune.
