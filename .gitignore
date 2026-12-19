@@ -4,3 +4,4 @@ renders
 .DS_Store
 .claude
 *.local
+.vercel
