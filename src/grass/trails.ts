@@ -141,6 +141,7 @@ export class Trails {
     const i = this.list.indexOf(t);
     if (i < 0) return;
     this.list.splice(i, 1);
+    this.send({ type: 'drop', source: 2 + t.slot });
     this.onChange();
   }
 

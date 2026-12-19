@@ -1,6 +1,6 @@
 :root {
   --ink: #232b1c;
-  --ink-soft: #46503c;
+  --ink-soft: #36402d;
   --haze: #dcd9c3;
   --haze-deep: #c6c6ad;
   --straw: #f3dfae;
@@ -29,6 +29,7 @@ body[data-program='ice'] {
   --panel-soft: #9dbabd;
   --chip: #14313a;
   --chip-up: #1f4550;
+  --halo: #062027;
   color: var(--ink);
   color-scheme: dark;
 }
@@ -45,6 +46,7 @@ body[data-program='silk'] {
   --panel-soft: #cfa9ad;
   --chip: #3a1a30;
   --chip-up: #542844;
+  --halo: #2b1024;
   color: var(--ink);
   color-scheme: dark;
 }
@@ -77,12 +79,17 @@ body[data-program='ink'] {
   --panel-soft: #a3b5c4;
   --chip: #22303d;
   --chip-up: #324454;
+  --halo: #f3f6f8;
   color: var(--ink);
 }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #0a1c22; }
 body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 [hidden] { display: none !important; }
+/* Until a program is up, and if none can be, there is only a word on a plain sky. */
+body:not([data-program]) { background: #a3b0aa; }
+body:not([data-program]) :is(header, #tabs) { visibility: hidden; }
+.plain { position: fixed; inset: 30% 24px auto; text-align: center; }
 
 #field { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--drawer, 0px)); touch-action: none; cursor: grab; outline: none; }
 #field:focus-visible { outline: 3px solid #fff6d8; outline-offset: -3px; }
@@ -124,9 +131,10 @@ body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color
 #ink .names { position: fixed; inset: 0; pointer-events: none; }
 #ink .names span { position: absolute; left: 0; top: 0; font-size: 15px; font-weight: 600; line-height: 1; color: #1b2733; text-shadow: 0 0 4px #fff, 0 0 10px #fff; }
 #ink .names .tonic { font-weight: 700; }
-/* Ink can drift under these. */
-body[data-program='ink'] :is(.program, #readout, nav > button, #hint) { text-shadow: 0 0 5px #f3f6f8, 0 0 12px #f3f6f8; }
-@media (max-width: 700px) { body[data-program='ink'] nav > button { text-shadow: none; } }
+/* Ink, ice and bright folds can come under these. */
+body:is([data-program='ink'], [data-program='ice'], [data-program='silk']) :is(.program, #readout) { text-shadow: 0 0 5px var(--halo), 0 0 12px var(--halo); }
+body[data-program='ink'] #hint { text-shadow: 0 0 5px var(--halo), 0 0 12px var(--halo); }
+@media (min-width: 701px) { body:is([data-program='ink'], [data-program='ice'], [data-program='silk']) nav > button { text-shadow: 0 0 5px var(--halo), 0 0 12px var(--halo); } }
 
 #labels { position: fixed; inset: 0 0 var(--drawer, 0px); pointer-events: none; }
 #labels span {
@@ -168,7 +176,8 @@ body:not(.watching) #trails i { display: none; }
 #field[data-cursor='drawing'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' fill='none'%3E%3Ccircle cx='18' cy='18' r='15' stroke='%23fff3cf' stroke-opacity='.55' stroke-width='3'/%3E%3Ccircle cx='18' cy='18' r='8.5' fill='%23ffd977' stroke='%23232b1c' stroke-width='1.6'/%3E%3C/svg%3E") 18 18, crosshair; }
 
 button, select { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
-:where(button, select, input):focus-visible { outline: 2px solid var(--seed); outline-offset: 3px; }
+:where(button, select, input, a):focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 6px #000a; }
+.kept button:focus-visible { box-shadow: 0 0 0 6px #000a !important; }
 
 header {
   position: fixed; inset: 0 0 auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 12px;
@@ -182,6 +191,7 @@ h1 button::after { content: ''; position: absolute; right: 2px; top: 50%; width:
 #programs {
   position: fixed; z-index: 2; inset: max(58px, calc(env(safe-area-inset-top) + 46px)) auto auto max(12px, env(safe-area-inset-left)); margin: 0; padding: 6px; border: 0; border-radius: 14px;
   background: var(--haze); color: var(--ink); min-width: 230px;
+  max-height: calc(100dvh - 70px); overflow-y: auto; overscroll-behavior: contain;
 }
 #programs button { display: grid; width: 100%; padding: 9px 12px; border-radius: 9px; text-align: left; }
 #programs b { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
@@ -204,15 +214,17 @@ nav button:disabled { opacity: 0.45; cursor: default; background: none; }
 @media (hover: none) { #hover, .mouse { display: none; } .touch { display: inline; } }
 
 #hint {
-  position: fixed; inset: 15% 24px auto; text-align: center; text-wrap: balance; pointer-events: none;
+  position: fixed; inset: max(15%, 72px) 24px auto; text-align: center; text-wrap: balance; pointer-events: none;
   font-size: clamp(19px, 2.2vw, 26px); font-weight: 500; letter-spacing: -0.015em; transition: opacity 1.2s;
 }
-.awake #hint { opacity: 0; }
+.awake:not(.fresh) #hint { opacity: 0; }
 /* Beads come from up there. */
-body[data-program='beads'] #hint { top: 86%; }
-@media (max-width: 700px) { body[data-program='beads'] #hint { top: 78%; } }
-/* Ice is too busy to read against. */
-body[data-program='ice'] #hint { width: fit-content; max-width: calc(100% - 48px); margin: auto; padding: 12px 22px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
+body[data-program='beads'] #hint { inset: auto 24px calc(var(--drawer, 0px) + 60px); }
+@media (max-width: 700px) { body[data-program='beads'] #hint { bottom: calc(max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)) + 50px); } }
+/* Messages come up in the same place. */
+body[data-program='beads']:has(#notices > *) #hint { visibility: hidden; }
+/* These are too busy to read against. */
+body:is([data-program='ice'], [data-program='silk'], [data-program='beads']) #hint { width: fit-content; max-width: calc(100% - 48px); margin: 0 auto; padding: 12px 22px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
 
 #panel {
   position: fixed; inset: 72px max(12px, env(safe-area-inset-right)) calc(var(--drawer, 0px) + max(12px, env(safe-area-inset-bottom))) auto; width: 304px; overflow-y: auto; overscroll-behavior: contain;
@@ -221,7 +233,8 @@ body[data-program='ice'] #hint { width: fit-content; max-width: calc(100% - 48px
 }
 #panel.open { visibility: visible; opacity: 1; transform: none; }
 /* What lies under the stage. */
-#tabs { position: fixed; left: 50%; bottom: var(--drawer, 0px); transform: translateX(-50%); display: flex; border-radius: 12px 12px 0 0; overflow: hidden; background: var(--panel); color: var(--panel-ink); }
+#tabs { position: fixed; left: 50%; bottom: var(--drawer, 0px); padding-bottom: env(safe-area-inset-bottom); transform: translateX(-50%); display: flex; border-radius: 12px 12px 0 0; overflow: hidden; background: var(--panel); color: var(--panel-ink); }
+.drawn #tabs { padding-bottom: 0; }
 #tabs button { min-height: 36px; padding: 0 20px; font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; outline-offset: -4px; outline-color: var(--panel-ink); }
 #tabs button:hover { background: var(--panel-up); }
 .drawn #tabs [aria-expanded='false'] { color: var(--panel-soft); }
@@ -264,7 +277,7 @@ body[data-program='ice'] #hint { width: fit-content; max-width: calc(100% - 48px
 .kinds label:has(:focus-visible) { outline: 2px solid var(--panel-ink); }
 #recorder #save { background: var(--panel-ink); color: var(--panel); }
 #recorder #save:hover:enabled { background: #fff; }
-#notices { position: fixed; z-index: 3; left: 0; right: 0; bottom: calc(var(--drawer, 0px) + 52px); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+#notices { position: fixed; z-index: 3; left: 0; right: 0; bottom: calc(var(--drawer, 0px) + 52px + env(safe-area-inset-bottom)); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
 #notices div {
   display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 24px); pointer-events: auto;
   padding: 10px 18px; border-radius: 12px; background: var(--panel); color: var(--panel-ink); box-shadow: 0 4px 20px #0005;
@@ -315,6 +328,14 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 #midi, #reset { min-height: 40px; padding: 0 14px; border-radius: 8px; background: var(--haze-deep); font-weight: 550; }
 #midi:hover, #reset:hover { background: color-mix(in srgb, var(--haze-deep), var(--ink) 10%); }
 #reset { margin-top: 14px; width: 100%; }
+#panel a { color: inherit; text-underline-offset: 3px; }
+#panel > p { margin: 14px 0 0; text-align: center; }
+/* Fingers need more room than a mouse. */
+@media (pointer: coarse) {
+  input[type='range'] { height: 32px; }
+  .tracks section { grid-template-columns: 78px 36px 36px 1fr; }
+  .tracks button { height: min(36px, 100%); }
+}
 
 @media (max-width: 820px) {
   nav button { padding: 0 10px; }
@@ -340,8 +361,9 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
   nav button:hover { background: none; }
   .switch[aria-pressed='false'] { color: inherit; opacity: 0.75; }
   .switch[aria-pressed='true'], #tune[aria-expanded='true'] { background: color-mix(in srgb, var(--panel-ink) 20%, transparent); }
-  #panel { width: auto; left: 12px; bottom: max(calc(78px + env(safe-area-inset-bottom)), calc(var(--drawer, 0px) + 12px)); }
-  #tabs { left: auto; right: 12px; transform: none; bottom: max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)); border-radius: 12px; }
+  #panel { width: auto; left: 12px; bottom: max(calc(74px + env(safe-area-inset-bottom)), calc(var(--drawer, 0px) + 12px)); }
+  #tabs { left: auto; right: 12px; padding-bottom: 0; transform: none; bottom: max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)); border-radius: 12px; }
+  body:has(#panel.open) #tabs { visibility: hidden; }
   .drawn #tabs { border-radius: 12px 12px 0 0; }
   .drawn nav { background: var(--panel); padding-top: 10px; }
   #recorder { padding: 16px 16px calc(74px + env(safe-area-inset-bottom)); }

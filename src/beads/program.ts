@@ -177,7 +177,7 @@ export function beads(shell: Shell): Program {
       }
     for (const s of list) {
       if (signs.has(s)) continue;
-      const sign = Object.assign(document.createElement('button'), { type: 'button', title: `Stop stream ${s.slot + 1}`, ariaLabel: `Stop stream ${s.slot + 1}` });
+      const sign = Object.assign(document.createElement('button'), { type: 'button', title: `Remove stream ${s.slot + 1}`, ariaLabel: `Remove stream ${s.slot + 1}` });
       sign.append(String(s.slot + 1), Object.assign(document.createElement('span'), { textContent: '×' }));
       sign.style.setProperty('--trail', TRAIL_COLOURS[s.slot]);
       sign.onclick = () => dry(s);
@@ -325,12 +325,17 @@ export function beads(shell: Shell): Program {
     hands.delete(e.pointerId);
     if (h.has === 'rod') {
       const { rod } = h;
+      // The system took the touch away, so it goes back to what it was. A new one was nothing.
+      if (e.type !== 'pointerup') {
+        Object.assign(rod, h.was);
+        rethink(undefined, rod);
+      }
       const [cx, cy] = [(rod.ax + rod.bx) / 2, (rod.ay + rod.by) / 2];
       // Pushed together until it is nothing, or off the edge, it is gone.
       if (Math.hypot(rod.bx - rod.ax, rod.by - rod.ay) < SHORT || cx < 0 || cy < 0 || cx > fall.width || cy > fall.height) remove(rod);
       else choose(rod);
     } else if (h.has === 'stream') {
-      if (!h.moved) {
+      if (!h.moved && e.type === 'pointerup') {
         streams.turn(h.stream, beatNow());
         const { beats } = h.stream;
         told = { text: beats === 0.5 ? 'Twice a beat' : beats === 1 ? 'Every beat' : `Every ${beats} beats`, till: clock() + 1.6 };
@@ -368,6 +373,7 @@ export function beads(shell: Shell): Program {
     streamButton.setAttribute('aria-pressed', String(settings.streamOn));
     materialButton.firstChild!.textContent = settings.material[0].toUpperCase() + settings.material.slice(1);
     materialButton.dataset.material = settings.material;
+    shell.renamed();
   };
   streamButton.onclick = () => {
     settings.streamOn = !settings.streamOn;
@@ -406,7 +412,10 @@ export function beads(shell: Shell): Program {
       show();
       syncButtons();
     },
-    hint: () => ({ mouse: 'Draw a line for beads to land on. Click for another stream.', touch: 'Draw a line for beads to land on. Tap for another stream.' }),
+    hint() {
+      const text = (press: string) => `Draw a line for beads to land on. ${press} ${settings.streamOn ? 'for another stream' : 'to drop a bead'}.`;
+      return { mouse: text('Click'), touch: text('Tap') };
+    },
     reset() {
       Object.assign(settings, DEFAULTS);
       Object.assign(shift, { col: 0, row: 0 });
@@ -525,7 +534,7 @@ export function beads(shell: Shell): Program {
         // Its middle is 28 below where it is put.
         off.style.translate = `${(mx + x).toFixed(1)}px ${(my + y - 28).toFixed(1)}px`;
       }
-      marks.forEach((m, i) => (m.style.transform = `translate(${(((i + 0.5) / columns) * view.width).toFixed(1)}px, ${view.height - below(56, 130)}px) translate(-50%, -50%)`));
+      marks.forEach((m, i) => (m.style.transform = `translate(${(((i + 0.5) / columns) * view.width).toFixed(1)}px, ${view.height - below(70, 130)}px) translate(-50%, -50%)`));
     },
     readout(now) {
       if (now < told.till) return told.text;

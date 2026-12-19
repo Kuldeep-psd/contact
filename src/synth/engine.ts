@@ -36,7 +36,7 @@ export type SynthEvent =
   | { type: 'params'; values: Partial<Params> }
   /** How loud each source is let through, 0 to 1. */
   | { type: 'gains'; values: number[] }
-  /** Ends what a silenced source still has sounding or waiting, so that whoever takes its place does not let it out. */
+  /** Ends what a source still has waiting or sounding. What is heard dies away; what is silenced is cut, so that whoever takes its place does not let it out. */
   | { type: 'drop'; source: number }
   | { type: 'panic' };
 
@@ -163,9 +163,12 @@ export class Engine implements Instrument<SynthEvent> {
         this.gainsTo = e.values;
         return;
       case 'drop':
-        if (this.gainsTo[e.source]) return;
         this.queue.splice(0, Infinity, ...this.queue.filter((q) => q.type !== 'on' || q.source !== e.source));
-        for (const v of this.voices) if (v.active && v.source === e.source) v.dying = true;
+        for (const v of this.voices)
+          if (v.active && v.source === e.source) {
+            if (this.gainsTo[e.source]) v.off();
+            else v.dying = true;
+          }
         return;
       case 'panic':
         this.queue.length = 0;

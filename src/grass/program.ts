@@ -311,11 +311,11 @@ export function grass(shell: Shell): Program {
     hands.delete(e.pointerId);
     if (hand?.kind === 'play') {
       player.lift(`hand-${e.pointerId}`, clock());
-      if (hand.line && synth.running) trails.hold(hand.line.points[0], synth.time, clock() - hand.line.from);
+      if (hand.line && synth.running && e.type === 'pointerup') trails.hold(hand.line.points[0], synth.time, clock() - hand.line.from);
     }
     if (hand?.kind === 'draw') {
-      // Too short to be a trail: let the grass up again.
-      if (!synth.running || !trails.add(hand.points, synth.time, hand.held)) trailsChanged = true;
+      // Too short to be a trail, or the system took the touch away: let the grass up again.
+      if (!synth.running || e.type !== 'pointerup' || !trails.add(hand.points, synth.time, hand.held)) trailsChanged = true;
     }
     if (e.pointerType === 'touch') hot = undefined;
     showCursor();
@@ -368,7 +368,7 @@ export function grass(shell: Shell): Program {
       release: (which) => player.release(which),
     },
     hint: () => ({
-      mouse: `Click to start the sound. Then ${settings.hoverOn ? 'move' : 'press'} to play${settings.trailOn ? ', drag to leave a trail' : ''}.`,
+      mouse: `${synth.running ? (settings.hoverOn ? 'Move' : 'Press') : `Click to start the sound. Then ${settings.hoverOn ? 'move' : 'press'}`} to play${settings.trailOn ? ', drag to leave a trail' : ''}.`,
       touch: `Touch to play.${settings.trailOn ? ' Drag to leave a trail that keeps playing.' : ''}`,
     }),
     reset() {
@@ -436,6 +436,7 @@ export function grass(shell: Shell): Program {
       return field.spell(player.pitch);
     },
     letGo() {
+      for (const pointer of hands.keys()) player.up(`hand-${pointer}`);
       hands.clear();
       shiftDown = false;
       trailsChanged = true;

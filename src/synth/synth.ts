@@ -39,6 +39,8 @@ export class Synth {
   onState: (running: boolean) => void = () => {};
   /** Every 32 ms: how loud each part of the sound has been since the last time. */
   onReport: (report: FromWorklet) => void = () => {};
+  /** The engine broke, and only a reload brings it back. */
+  onFail: () => void = () => {};
   private readonly ctx: AudioContext;
   private readonly parts: Promise<ArrayBuffer>;
   /** Each program's engine, kept once made, and the fader it is heard through. */
@@ -81,7 +83,7 @@ export class Synth {
       hear(this, data);
       this.onReport(data);
     };
-    node.onprocessorerror = () => console.error('The audio engine stopped. Reload the page to restart it.');
+    node.onprocessorerror = () => this.onFail();
     const made = { node, fader: new GainNode(this.ctx, { gain: 0 }) };
     node.connect(made.fader);
     this.nodes.set(program, made);

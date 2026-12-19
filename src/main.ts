@@ -1,4 +1,5 @@
 import { fit, read, type Arrangement } from './arrangement';
+import { STAGE_KEPT } from './asked';
 import { path, played } from './buttons';
 import { coarse, LATENCY, narrow, POLYPHONY } from './device';
 import { connectMidi } from './midi';
@@ -17,6 +18,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 /** Those that have been chosen so far. */
 const made: Partial<Record<ProgramId, Program>> = {};
+/** What was set up when the page was last left, by program, until that program is chosen. */
+const left = new Map<ProgramId, Arrangement>();
 let id: ProgramId;
 let program: Program;
 
@@ -39,6 +42,7 @@ const shell: Shell = {
 /** Which stage this is, in an arrangement. */
 const STAGE_NAME: Arrangement['stage'] = narrow ? 'tall' : 'wide';
 const HANDED = 'contact-open';
+const LEFT = 'contact-left';
 const recorder = new Recorder(synth, clock, (take) => recording.finish(take));
 
 // ---- Programs ----
@@ -65,6 +69,15 @@ const change = (which?: string) => {
   label();
 };
 
+/** Buttons that clear things away, and what to say then. */
+const CLEARING: Partial<Record<ProgramId, [string, string]>> = { ice: ['tidy', 'Sheets put back in order.'], beads: ['clear', 'Wall cleared.'], ink: ['wash', 'All the ink is washed out.'] };
+/** Does something that takes away what was set up, and offers it back. Not while recording, as that would end it. */
+function undoable(text: string, act: () => void) {
+  const was = arrangement();
+  act();
+  if (!recorder.on && JSON.stringify(was) !== JSON.stringify(arrangement())) tell(text, 'Undo', () => void setUp(was)).className = 'back';
+}
+
 let syncPanel = () => {};
 async function choose(next: ProgramId) {
   if (next === id) return;
@@ -81,7 +94,19 @@ async function choose(next: ProgramId) {
   for (const e of document.querySelectorAll<HTMLElement>('[data-for]')) e.hidden = e.dataset.for !== next;
   const known = made[next];
   program = made[next] = known ?? PROGRAMS[next].make(shell);
-  if (!known) watchKeys(program);
+  const back = left.get(next);
+  left.delete(next);
+  if (back) Object.assign(program.settings, fit(back.settings, program.defaults, program.groups));
+  if (!known) {
+    watchKeys(program);
+    const [button, said] = CLEARING[next] ?? [];
+    if (button) {
+      const act = $(button).onclick as () => void;
+      $(button).onclick = () => undoable(said!, act);
+    }
+  }
+  // Its hint is there until it is first played, though there is sound already.
+  document.body.classList.toggle('fresh', !!last && !known);
   // The key, the tempo and the rest of what they share come along.
   if (last) for (const k of Object.keys(COMMON) as (keyof typeof COMMON)[]) Object.assign(program.settings, { [k]: last.settings[k] });
   syncPanel = buildPanel($('controls'), program.groups, program.settings, (k, v) => {
@@ -100,12 +125,19 @@ async function choose(next: ProgramId) {
     program.changed();
     label();
   }
+  if (back) {
+    program.open(back.kept);
+    layout();
+  }
   try {
     await synth.use(next);
   } catch {
     hint.textContent = 'Sound could not start. Reload the page, or try a current version of Chrome, Safari or Firefox.';
+    document.body.classList.add('fresh');
   }
-  if (id === next) synth.onState(synth.running);
+  if (id !== next) return;
+  label();
+  synth.onState(synth.running);
 }
 
 const programs = $('programs');
@@ -113,8 +145,10 @@ for (const [key, { name, about }] of Object.entries(PROGRAMS)) {
   const b = Object.assign(document.createElement('button'), { type: 'button', role: 'menuitemradio' });
   b.dataset.program = key;
   b.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: about }));
-  b.onclick = () => {
+  b.onclick = (e) => {
     showMenu(false);
+    // After the mouse, the space bar sustains and does not open this again.
+    if (e.detail) $('program').blur();
     void choose(key as ProgramId);
   };
   programs.append(b);
@@ -134,6 +168,8 @@ document.addEventListener('pointerdown', (e) => {
 programs.onkeydown = (e) => {
   if (e.key === 'Escape' || e.key === 'Tab') {
     e.preventDefault();
+    // Elsewhere, Escape stops everything.
+    e.stopPropagation();
     return showMenu(false);
   }
   const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -168,18 +204,27 @@ $('recording').onclick = () => {
 
 const tune = $<HTMLButtonElement>('tune');
 const openPanel = (open: boolean) => {
+  if (!open && panel.contains(document.activeElement) && !byPointer) tune.focus();
   panel.inert = !open;
   panel.classList.toggle('open', open);
-  tune.setAttribute('aria-expanded', String(open));
+  for (const b of [tune, $('place')]) b.setAttribute('aria-expanded', String(open));
 };
 openPanel(false);
-tune.onclick = $('place').onclick = () => openPanel(panel.inert);
-$('reset').onclick = () => {
-  recorder.note({ do: 'reset' });
-  program.reset();
-  syncPanel();
-  change();
+tune.onclick = () => openPanel(panel.inert);
+$('place').onclick = () => {
+  openPanel(panel.inert);
+  const notes = [...panel.querySelectorAll('fieldset')].find((f) => f.querySelector('.name')?.textContent === 'Key');
+  if (notes && !panel.inert) panel.scrollTop = notes.offsetTop;
 };
+$('reset').onclick = () =>
+  undoable('Everything is as it first was.', () => {
+    recorder.note({ do: 'stop' });
+    program.stop();
+    recorder.note({ do: 'reset' });
+    program.reset();
+    syncPanel();
+    change();
+  });
 
 // ---- Recording ----
 
@@ -188,7 +233,11 @@ const title = () => `${PROGRAMS[id].name}, ${program.settings.key} ${program.set
 const recording: Recording = new Recording({
   recorder,
   ready: () => synth.running,
-  start: () => recorder.start(id, title(), { set: { settings: { ...program.settings }, kept: program.keep(true), stage: STAGE_NAME }, shift: program.keys.shift(0, 0), tempo: new Tempo().like(shell.tempo), view: { ...view } }),
+  start: () => {
+    // Going back to how things were would end the recording.
+    for (const note of document.querySelectorAll('#notices .back')) note.remove();
+    recorder.start(id, title(), { set: { settings: { ...program.settings }, kept: program.keep(true), stage: STAGE_NAME }, shift: program.keys.shift(0, 0), tempo: new Tempo().like(shell.tempo), view: { ...view } });
+  },
   hush: (on) => synth.hush(on),
   title,
   arrangement: () => arrangement(),
@@ -199,7 +248,10 @@ const recording: Recording = new Recording({
 for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave'] as const)
   document.addEventListener(type, (e) => {
     if (e.target !== stageOf()) return;
-    if (type === 'pointerdown') recording.quiet();
+    if (type === 'pointerdown') {
+      recording.quiet();
+      document.body.classList.remove('fresh');
+    }
     recorder.note({ do: 'pointer', with: { type, id: e.pointerId, kind: e.pointerType, button: e.button, buttons: e.buttons, shift: e.shiftKey, pressure: e.pressure, x: e.clientX, y: e.clientY } });
   }, true);
 for (const type of ['click', 'pointerenter', 'pointerleave'] as const)
@@ -215,6 +267,7 @@ function watchKeys({ keys }: Program) {
     all[name] = (...args) => {
       if (inside) return play.apply(keys, args);
       recorder.note({ do: 'key', with: [name, args] });
+      if (name === 'note' || name === 'place') document.body.classList.remove('fresh');
       inside = true;
       try {
         return play.apply(keys, args);
@@ -226,7 +279,7 @@ function watchKeys({ keys }: Program) {
 
 // ---- Arrangements ----
 
-const arrangement = (): Arrangement => ({ contact: 1, program: id, stage: STAGE_NAME, settings: { ...program.settings }, kept: program.keep() });
+const arrangement = (which = id): Arrangement => ({ contact: 1, program: which, stage: STAGE_NAME, settings: { ...made[which]!.settings }, kept: made[which]!.keep() });
 function adopt(settings: Common) {
   Object.assign(program.settings, settings);
   change();
@@ -255,11 +308,11 @@ function handOver(text?: string) {
 }
 async function open(a: Arrangement) {
   if (a.stage !== STAGE_NAME) {
-    const made = `This was made on a ${a.stage === 'tall' ? 'phone' : 'computer'}.`;
+    const made = `This was made on a ${a.stage === 'tall' ? 'phone' : 'computer or tablet'}.`;
     // The stage is settled when the page opens, so the file is handed to the next one.
     if (!handOver(JSON.stringify(a))) return tell(`${made} To open it here, let your browser store data for this page.`);
-    return tell(`${made} Contact will start again to open it as it was.`, 'Open it', () => {
-      location.hash = `stage=${a.stage}`;
+    return tell(`${made} Opening it reloads Contact, and what you have set up now will be lost.`, 'Open it', () => {
+      sessionStorage.setItem(STAGE_KEPT, a.stage);
       location.reload();
     });
   }
@@ -276,12 +329,12 @@ async function open(a: Arrangement) {
       // Its key, tempo and the rest of what programs share came along with the file.
       if (id === from) adopt(mine);
     })();
-  });
+  }).className = 'back';
 }
 async function openFile(file: File) {
   try {
     // Far more than any real one.
-    await open(read(file.size < 2e7 ? await file.text() : '', PROGRAMS));
+    await open(read(file.size < 2e7 ? await file.text().catch(() => '') : '', PROGRAMS));
   } catch (e) {
     tell((e as Error).message);
   }
@@ -311,12 +364,17 @@ const startMidi = () =>
     midiButton.hidden = inputs.length > 0;
     $('midi-status').textContent = inputs.length ? `Playing from ${inputs.join(', ')}` : 'No MIDI keyboard found. Plug one in and it will connect by itself.';
   }).catch(() => {
-    $('midi-status').textContent = 'The browser blocked MIDI. Allow it for this page in the site settings, then try again.';
+    $('midi-status').textContent = 'MIDI could not start. Allow it for this page in the site settings, or reload the page, then try again.';
   });
-if ('requestMIDIAccess' in navigator) midiButton.onclick = () => void startMidi();
-else {
+if ('requestMIDIAccess' in navigator) {
+  midiButton.onclick = () => void startMidi();
+  // Allowed on an earlier visit, it connects by itself. This never asks.
+  navigator.permissions?.query({ name: 'midi' as PermissionName }).then(({ state }) => {
+    if (state === 'granted') void startMidi();
+  }).catch(() => {});
+} else {
   midiButton.hidden = true;
-  $('midi-status').textContent = 'This browser has no MIDI support. Chrome, Edge and Firefox do.';
+  $('midi-status').textContent = 'This browser cannot use MIDI. On a computer, Chrome, Edge and Firefox can.';
 }
 
 // Browsers start sound only from a gesture. Any will do, on any part of the page.
@@ -336,8 +394,15 @@ addEventListener('keydown', (e) => {
   const on = (what: string) => (e.target as HTMLElement).matches(what);
   if (e.code === 'Escape') {
     if (!panel.inert) return openPanel(false);
-    recorder.note({ do: 'stop' });
-    return program.stop();
+    const shut = !recorderEl.hidden && !recorder.on ? recorderEl : drawer.contains(e.target as Node) ? drawer : undefined;
+    if (shut) {
+      if (shut.contains(e.target as Node)) $(shut === drawer ? 'sound' : 'recording').focus();
+      return openDrawer(shut);
+    }
+    return undoable('Everything stopped.', () => {
+      recorder.note({ do: 'stop' });
+      program.stop();
+    });
   }
   if (e.code === 'Space' && !on('select, button')) {
     e.preventDefault();
@@ -354,6 +419,8 @@ addEventListener('keydown', (e) => {
   if (!e.repeat) program.keys.place(`key-${e.code}`, ROWS[row].indexOf(e.code), row, e.shiftKey ? 0.9 : 0.6);
 });
 addEventListener('keyup', (e) => {
+  // While Command is down, a Mac does not say when other keys come up.
+  if (e.key === 'Meta') return letGo();
   if (e.code === 'Space' && spaceDown) program.keys.setPedal((spaceDown = false));
   program.keys.up(`key-${e.code}`);
 });
@@ -367,17 +434,22 @@ const letGo = () => {
 };
 addEventListener('blur', letGo);
 const stageOf = () => document.querySelector<HTMLElement>(`#${id} canvas`)!;
+// A stroke from the very edge is played, and is not Safari's swipe back to the last page.
+document.addEventListener('touchstart', (e) => {
+  const { clientX: x } = e.changedTouches[0];
+  if (e.target === stageOf() && (x < 24 || x > innerWidth - 24)) e.preventDefault();
+}, { passive: false });
 // After choosing from a menu with the mouse, the keys go back to playing.
 let byPointer = false;
 addEventListener('pointerdown', () => (byPointer = true), true);
-addEventListener('keydown', () => (byPointer = false), true);
+addEventListener('keydown', (e) => e.key !== 'Escape' && (byPointer = false), true);
 for (const p of [panel, recorderEl])
   p.addEventListener('change', (e) => {
     if (byPointer && (e.target as HTMLElement).matches('select, [type=radio]')) stageOf().focus({ preventScroll: true });
   });
 // After a click, the space bar should sustain, not press the same button again.
 document.addEventListener('click', (e) => {
-  if (e.detail && !panel.contains(e.target as Node)) (e.target as HTMLElement).closest('button')?.blur();
+  if (e.detail) (e.target as HTMLElement).closest('button')?.blur();
 });
 
 // ---- Running ----
@@ -386,8 +458,13 @@ const hint = $('hint');
 synth.onState = (running) => {
   document.body.classList.toggle('awake', running);
   recording.show();
-  if (running) program.wake();
+  if (!running) return;
+  program.wake();
+  // Much here plays with nobody touching it, and a phone that locks would end it. It asks again whenever the sound comes back.
+  if (coarse) navigator.wakeLock?.request('screen').catch(() => {});
 };
+
+synth.onFail = () => tell('The sound has stopped working. Reload the page to bring it back.');
 
 /** Run by the sound engine's reports, every 32 ms: browsers slow timers and frames down in hidden pages, but not these. */
 synth.onReport = (report) => {
@@ -441,16 +518,30 @@ let resizing = 0;
 const measured = new ResizeObserver(() => (grown = drawer.offsetHeight + recorderEl.offsetHeight !== innerHeight - view.height));
 measured.observe(drawer);
 measured.observe(recorderEl);
+// What is only drawn when the size changes is lost with the graphics card, as when a laptop sleeps.
+document.addEventListener('webglcontextrestored', () => (grown = true), true);
 addEventListener('resize', () => {
   clearTimeout(resizing);
   resizing = window.setTimeout(layout, 80);
 });
+// Phones drop pages that are out of sight, and anyone can reload by accident. What was set up is there again, in this tab only.
+const leave = () => {
+  try {
+    const others = (Object.keys(made) as ProgramId[]).filter((p) => p !== id).map(arrangement);
+    sessionStorage.setItem(LEFT, JSON.stringify([arrangement(), ...others, ...left.values()]));
+  } catch { /* Storage is blocked or full, or nothing is up yet. */ }
+};
+addEventListener('pagehide', leave);
+document.addEventListener('visibilitychange', () => document.hidden && leave());
+try {
+  const handed = handOver();
+  for (const a of handed ? [JSON.parse(handed)] : JSON.parse(sessionStorage.getItem(LEFT) ?? '[]')) {
+    const was = read(JSON.stringify(a), PROGRAMS);
+    // What was made for the other stage would sound different on this one.
+    if (was.stage === STAGE_NAME) left.set(was.program, was);
+  }
+} catch { /* Nothing was left. */ }
 const { program: saved } = load('contact', { program: 'grass' });
-const handed = handOver();
-void choose(saved in PROGRAMS ? (saved as ProgramId) : 'grass').then(() => {
-  if (!location.hash) return;
-  // Only for this once: opened again, the page goes by the device.
-  history.replaceState(null, '', location.pathname + location.search);
-  if (handed) void setUp(read(handed, PROGRAMS));
-});
+// Another tab may have chosen something else since.
+void choose([...left.keys()][0] ?? (saved in PROGRAMS ? (saved as ProgramId) : 'grass'));
 frame();

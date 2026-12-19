@@ -1,0 +1,9 @@
+{
+  "name": "Contact",
+  "description": "A synthesizer you play by hand",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#a3b0aa",
+  "theme_color": "#a3b0aa",
+  "icons": [{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }]
+}

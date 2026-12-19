@@ -158,7 +158,7 @@ export function ink(shell: Shell): Program {
       }
     for (const i of inks) {
       if (signs.has(i)) continue;
-      const el = Object.assign(document.createElement('button'), { type: 'button', title: `Wash ink ${i.slot + 1} out`, ariaLabel: `Wash ink ${i.slot + 1} out` });
+      const el = Object.assign(document.createElement('button'), { type: 'button', title: `Remove ink ${i.slot + 1}`, ariaLabel: `Remove ink ${i.slot + 1}` });
       el.append(String(i.slot + 1), Object.assign(document.createElement('span'), { textContent: '×' }));
       el.style.setProperty('--trail', TRAIL_COLOURS[i.slot]);
       el.onclick = () => wash(i);
@@ -329,6 +329,8 @@ export function ink(shell: Shell): Program {
     const h = hands.get(e.pointerId);
     if (!h) return;
     if (h.does === 'nothing yet' && e.type === 'pointerup') settle(h);
+    // The system took the touch away.
+    if (h.ink && e.type !== 'pointerup') wash(h.ink);
     hands.delete(e.pointerId);
     letUp(h);
     if (e.pointerType === 'touch') hover = undefined;
@@ -376,6 +378,7 @@ export function ink(shell: Shell): Program {
   const syncButtons = () => {
     inkButton.setAttribute('aria-pressed', String(settings.inkOn));
     dripButton.setAttribute('aria-pressed', String(settings.dripOn));
+    shell.renamed();
   };
   inkButton.onclick = () => {
     settings.inkOn = !settings.inkOn;
@@ -425,10 +428,14 @@ export function ink(shell: Shell): Program {
       syncButtons();
       pushSound();
     },
-    hint: () => ({ mouse: 'Press on the water to drop ink. Drag to stir it.', touch: 'Press on the water to drop ink. Drag to stir it.' }),
+    hint() {
+      const text = `Press on the water to ${settings.inkOn ? 'drop ink' : 'sound a note'}. Drag to stir.`;
+      return { mouse: text, touch: text };
+    },
     reset() {
       Object.assign(settings, DEFAULTS);
       Object.assign(shift, { col: 0, row: 0 });
+      begun = false;
     },
     wake() {
       dripped = undefined;
@@ -539,11 +546,11 @@ export function ink(shell: Shell): Program {
         }
       for (const [i, s] of all) {
         s.x = Math.max(30, Math.min(view.width - 30, s.x));
-        s.y = Math.max(76, Math.min(view.height - below(56, 140), s.y));
+        s.y = Math.max(76, Math.min(view.height - below(78, 140), s.y));
         s.el.style.translate = `${s.x.toFixed(1)}px ${(s.y - 28).toFixed(1)}px`;
         s.el.classList.toggle('off', !gains[i.slot + 2]);
       }
-      marks.forEach((m, i) => (m.style.transform = `translate(${(((i + 0.5) / columns) * view.width).toFixed(1)}px, ${view.height - below(56, 130)}px) translate(-50%, -50%)`));
+      marks.forEach((m, i) => (m.style.transform = `translate(${(((i + 0.5) / columns) * view.width).toFixed(1)}px, ${view.height - below(70, 130)}px) translate(-50%, -50%)`));
     },
     readout() {
       const h = [...hands.values()].at(-1);

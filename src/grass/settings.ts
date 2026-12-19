@@ -51,7 +51,7 @@ export const GROUPS: Group<Settings>[] = [
     { kind: 'range', id: 'rows', label: 'Rows going away', min: 2, max: 10, step: 1, show: String },
     choices('climb', 'Each row climbs', [['1', '1 note'], ['2', '2 notes'], ['3', '3 notes'], ['4', '4 notes'], ['0', 'An octave']]),
     unit('snap', 'Snap to notes', 'Low: pitch slides freely between clumps. High: it jumps from note to note'),
-    choices('drag', 'Dragging a held note', [['strum', 'Plays each clump'], ['glide', 'Bends it']]),
+    choices('drag', 'Drag without Trail', [['strum', 'Plays each clump'], ['glide', 'Bends it']]),
     ...SCALE,
     choices('noteNames', 'Note names', [['key', 'Key note only'], ['all', 'All'], ['none', 'None']]),
     { kind: 'range', id: 'blades', label: 'Blades', min: 2000, max: 20000, step: 500, show: (v) => v.toLocaleString() },

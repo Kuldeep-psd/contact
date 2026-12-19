@@ -312,7 +312,7 @@ export function ice(shell: Shell): Program {
       if (signs.has(p)) continue;
       // Whoever had this place may have been muted. Nor is what you have just played cut off because another is soloed.
       gains[p.slot + 2] = +!soloed();
-      const sign = Object.assign(document.createElement('button'), { type: 'button', title: `Take part ${p.slot + 1} off`, ariaLabel: `Take part ${p.slot + 1} off` });
+      const sign = Object.assign(document.createElement('button'), { type: 'button', title: `Remove part ${p.slot + 1}`, ariaLabel: `Remove part ${p.slot + 1}` });
       sign.append(String(p.slot + 1), Object.assign(document.createElement('span'), { textContent: '×' }));
       sign.style.setProperty('--trail', TRAIL_COLOURS[p.slot]);
       sign.onclick = () => {
@@ -384,7 +384,7 @@ export function ice(shell: Shell): Program {
     if (!h) return;
     hands.delete(e.pointerId);
     if (h.kind === 'ice' && h.on !== undefined) close(h.on, 0);
-    if (h.keep && h.took && !early()) parts.keep(h.took, synth.time);
+    if (e.type === 'pointerup' && h.keep && h.took && !early()) parts.keep(h.took, synth.time);
     if (h.kind === 'water') pond.floes.forEach((_, i) => close(i, 0));
     showCursor();
   };
@@ -469,7 +469,10 @@ export function ice(shell: Shell): Program {
   // ---- Settings ----
 
   const keepButton = document.getElementById('keep')!;
-  const syncButtons = () => keepButton.setAttribute('aria-pressed', String(settings.keepOn));
+  const syncButtons = () => {
+    keepButton.setAttribute('aria-pressed', String(settings.keepOn));
+    shell.renamed();
+  };
   keepButton.onclick = () => {
     settings.keepOn = !settings.keepOn;
     save(STORE, settings);
@@ -502,7 +505,10 @@ export function ice(shell: Shell): Program {
       if (!which || ['key', 'scale', 'octave', 'sheets', 'temperament', 'names'].includes(which)) tune();
       pushSound();
     },
-    hint: () => ({ mouse: 'Rub the ice to make it sing. Tap it to send a wave. What you play stays.', touch: 'Rub the ice to make it sing. Tap it to send a wave. What you play stays.' }),
+    hint() {
+      const text = `Rub the ice to make it sing. Tap it to send a wave.${settings.keepOn ? ' What you play stays.' : ''}`;
+      return { mouse: text, touch: text };
+    },
     reset() {
       Object.assign(settings, DEFAULTS);
       Object.assign(shift, { col: 0, row: 0 });

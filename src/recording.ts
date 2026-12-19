@@ -2,7 +2,7 @@ import type { Arrangement } from './arrangement';
 import { narrow } from './device';
 import { cutWav } from './synth/wav';
 import { PEAK, type Recorder, type Take } from './take';
-import { LONGEST, measure, video, type Shape } from './video';
+import { LONGEST, measure, Told, video, type Shape } from './video';
 import { wipe } from './scope';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -23,6 +23,7 @@ export function tell(text: string, action = '', then = () => {}) {
   notices.append(note);
   if (notices.children.length > 2) notices.children[0].remove();
   setTimeout(() => note.remove(), action ? 12000 : 6000);
+  return note;
 }
 
 export function download(file: Blob, name: string) {
@@ -114,7 +115,10 @@ export class Recording {
   }
   /** A recording has ended. The one before makes way for it. */
   finish(take: Take) {
+    const replaces = this.take && !this.saved;
     this.swap('This replaced your last recording.', { take, from: 0, to: take.seconds, saved: false });
+    // It may have ended by itself, as when another program was chosen.
+    if (!replaces && $('recorder').hidden) tell(`Your recording ended at ${clock(take.seconds)}. It is under Record.`);
   }
   /** Puts one recording in the place of another, which can be had back if it would be lost. */
   private swap(text: string, { take, from, to, saved }: Held) {
@@ -206,7 +210,7 @@ export class Recording {
       } catch (e) {
         if (making.signal.aborted) return;
         console.error(e);
-        tell(e instanceof Error ? e.message : 'The video could not be made.');
+        tell(e instanceof Told ? e.message : 'The video could not be made. Try a shorter part, or reload the page and try again.');
         return;
       } finally {
         this.making = undefined;
@@ -244,7 +248,7 @@ export class Recording {
       : busy ? 'Recording.' : !take ? 'Record something first.'
       : tooLong ? `A video can be ${LONGEST / 60} minutes long. Trim this first.`
       : kind === 'audio' ? `WAV, 24-bit, ${take.sampleRate / 1000} kHz, ${size(long * take.sampleRate * 6)}. Ready for any music software.`
-      : `${w} by ${h}, with sound. Your hands show in it; the buttons do not.`;
+      : `${w} by ${h}, with sound. Rings show where you point and touch; the buttons are left out.`;
     const save = $<HTMLButtonElement>('save');
     save.textContent = making ? 'Cancel' : `Export ${kind}`;
     save.disabled = !making && (without || tooLong);

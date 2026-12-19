@@ -246,6 +246,23 @@ test('a trail that takes the place of a muted one does not let out its last note
   expect(play(0.5)).toBeGreaterThan(0.01);
 });
 
+test('a held note of a trail that is removed dies away, long before it would have ended', () => {
+  const e = new Engine(SR, REVERB);
+  const out = new Float32Array(128);
+  const run = (seconds: number) => {
+    for (let i = 0; i < SR * seconds; i += 128) e.process(out, out);
+  };
+  e.send({ type: 'on', id: 1, source: 2, kind: 'hold', pitch: 60, vel: 0.5, timbre: 0.4, x: 0.5, y: 0.5 });
+  e.send({ type: 'off', id: 1, at: 27 });
+  run(1);
+  expect(e.voices.some((v) => v.active && v.source === 2)).toBe(true);
+  e.send({ type: 'drop', source: 2 });
+  run(0.05);
+  expect(e.voices.some((v) => v.active && v.source === 2)).toBe(true);
+  run(12);
+  expect(e.voices.some((v) => v.active && v.source === 2)).toBe(false);
+});
+
 test('the pedal does not hold on to what a trail plays', () => {
   const e = new Engine(SR, REVERB);
   e.send({ type: 'params', values: { pedal: 1 } });

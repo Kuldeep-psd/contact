@@ -152,7 +152,7 @@ export function silk(shell: Shell): Program {
       }
     for (const p of pins.list) {
       if (signs.has(p)) continue;
-      const sign = Object.assign(document.createElement('button'), { type: 'button', title: `Take pin ${p.slot + 1} out`, ariaLabel: `Take pin ${p.slot + 1} out` });
+      const sign = Object.assign(document.createElement('button'), { type: 'button', title: `Remove pin ${p.slot + 1}`, ariaLabel: `Remove pin ${p.slot + 1}` });
       sign.append(String(p.slot + 1), Object.assign(document.createElement('span'), { textContent: '×' }));
       sign.style.setProperty('--trail', TRAIL_COLOURS[p.slot]);
       sign.onclick = () => unpin(p);
@@ -243,7 +243,7 @@ export function silk(shell: Shell): Program {
   /** Where in the window it is taken hold of, which is always clear of the buttons. This must not move the cloth, or the window would be heard. */
   const grip = (p: Pin) => {
     const { x, y } = shown(place(p).x, place(p).y);
-    return { x: Math.max(30, Math.min(view.width - 30, x)), y: Math.max(76, Math.min(view.height - below(...BELOW), y)) };
+    return { x: Math.max(30, Math.min(view.width - 30, x)), y: Math.max(76, Math.min(view.height - below(70, 130), y)) };
   };
   const spoken = ({ group, id, pitches, x, pull, open }: Hand): SilkEvent => ({ type: 'chord', group, id, pitches, x: x / STAGE.width, pull, open });
   /** Says all of a pin's chord to the engine, which begins it or, if it sounds already, only moves it. */
@@ -322,9 +322,9 @@ export function silk(shell: Shell): Program {
     hover = e.pointerType === 'touch' ? undefined : cloth.under(h.x, h.y);
     if (h.pin) {
       // Taken back to where it came from, it slips out.
-      if (h.pull < FOLD) unpin(h.pin);
+      if (h.pull < FOLD && e.type === 'pointerup') unpin(h.pin);
       else pins.time(settings.bars, synth.time);
-    } else if (h.keep && !early() && (h.pull >= FOLD || clock() - h.at > HOLD)) pin(h);
+    } else if (e.type === 'pointerup' && h.keep && !early() && (h.pull >= FOLD || clock() - h.at > HOLD)) pin(h);
     else release(h.group);
     showCursor();
   };
@@ -368,6 +368,7 @@ export function silk(shell: Shell): Program {
   const syncButtons = () => {
     pinButton.setAttribute('aria-pressed', String(settings.pinOn));
     breezeButton.setAttribute('aria-pressed', String(settings.breezeOn));
+    shell.renamed();
   };
   pinButton.onclick = () => {
     settings.pinOn = !settings.pinOn;
@@ -399,7 +400,10 @@ export function silk(shell: Shell): Program {
       syncButtons();
       pushSound();
     },
-    hint: () => ({ mouse: 'Pull the silk to open a chord. Let go and it stays.', touch: 'Pull the silk to open a chord. Let go and it stays.' }),
+    hint() {
+      const text = `Pull the silk to open a chord.${settings.pinOn ? ' Let go and it stays.' : ''}`;
+      return { mouse: text, touch: text };
+    },
     reset() {
       Object.assign(settings, DEFAULTS);
       Object.assign(shift, { col: 0, row: 0 });
@@ -486,7 +490,7 @@ export function silk(shell: Shell): Program {
       for (const [p, sign] of signs) {
         const { x, y } = grip(p);
         // Below the fold, or above it near the bottom.
-        sign.style.translate = `${x.toFixed(1)}px ${(y + (y > view.height - below(...BELOW) - 40 ? -70 : 14)).toFixed(1)}px`;
+        sign.style.translate = `${x.toFixed(1)}px ${(y + (y > view.height - below(70, 130) - 40 ? -70 : 14)).toFixed(1)}px`;
         sign.classList.toggle('off', !gains[p.slot + 2]);
       }
       marks.forEach((m, i) => {
