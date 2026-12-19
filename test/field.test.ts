@@ -242,9 +242,10 @@ test('a glide that stops before letting go throws nothing', () => {
   expect(sent.filter((e) => e.type === 'on')).toHaveLength(0);
 });
 
-test('slow hovering plays one note a clump, in tune', () => {
+test.each([0.3, 0.6, 1.5])('slow hovering plays one note a clump, in tune (%f clumps a second)', (speed) => {
   const { p, sent } = hand();
-  for (let i = 0; i <= 300; i++) p.brush({ x: 0.1 + (i / 60) * (1.5 / 12), y: field.at(0, 2)!.y }, i / 60);
+  const seconds = 7.5 / speed;
+  for (let t = 0; t <= seconds; t += 1 / 60) p.brush({ x: 0.1 + (t * speed) / 12, y: field.at(0, 2)!.y }, t);
   const ons = sent.filter((e): e is On => e.type === 'on');
   expect(ons.length).toBeGreaterThan(4);
   expect(ons.length).toBeLessThan(10);
@@ -287,5 +288,35 @@ test('a fast line keeps its notes apart and never doubles one up', () => {
     const { notes } = trails.add(line, 0)!;
     const even = (60 / 72) * ((notes[notes.length - 1].beat - notes[0].beat) / (notes.length - 1));
     for (let i = 1; i < notes.length; i++) expect((60 / 72) * (notes[i].beat - notes[i - 1].beat)).toBeGreaterThan(even * 0.4);
+  }
+});
+
+test('a trail keeps its number while others come and go, and its notes carry it', () => {
+  const sent: On[] = [];
+  const trails = new Trails(field, new Tempo(), (e) => e.type === 'on' && sent.push(e));
+  const draw = () => trails.add(Array.from({ length: 40 }, (_, i) => ({ x: 0.1 + 0.02 * i, y: 0.4, t: i * 0.05 })), 0)!;
+  const [a, b, c] = [draw(), draw(), draw()];
+  expect([a.slot, b.slot, c.slot]).toEqual([0, 1, 2]);
+  trails.remove(b);
+  for (let t = 0; t < 8; t += 0.1) trails.tick(t, t + 0.15);
+  expect(new Set(sent.map((e) => e.source))).toEqual(new Set([2, 4]));
+  expect(draw().slot).toBe(1); // The free number, and nobody else changes.
+  expect(c.slot).toBe(2);
+  for (let i = 0; i < 5; i++) draw();
+  expect(draw().slot).toBe(0); // A ninth takes the place of the oldest.
+  expect(new Set(trails.list.map((t) => t.slot)).size).toBe(8);
+});
+
+test('resting between two clumps while hovering does not swallow the next note or repeat the last', () => {
+  for (const rest of [0.3, 0.5, 0.54, 0.6, 0.7]) {
+    const { p, sent } = hand();
+    const [a, b] = [field.at(4, 2)!, field.at(5, 2)!];
+    let t = 0;
+    p.brush({ x: a.x - 0.05, y: a.y }, t);
+    for (let i = -10; i <= 110; i++) {
+      t += i === Math.round(rest * 100) ? 0.4 : 1 / 60;
+      p.brush({ x: a.x + ((b.x - a.x) * i) / 100, y: a.y + ((b.y - a.y) * i) / 100 }, t);
+    }
+    expect(ons(sent).map((e) => e.pitch)).toEqual([a.pitch, b.pitch]);
   }
 });

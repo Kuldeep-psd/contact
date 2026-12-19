@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { Master, Noise } from '../src/synth/effects';
-import { Engine, type SynthEvent } from '../src/synth/engine';
+import { Engine, SOURCES, type SynthEvent } from '../src/synth/engine';
 import { CHUNK, Voice } from '../src/synth/voice';
 import { SIZE, Wavetable } from '../src/synth/wavetable';
 import { db, mag, render, REVERB, rms, SR } from './helpers';
@@ -13,7 +13,7 @@ function solo(kind: 'hold' | 'pluck', pitch: number, seconds: number, seed = 1) 
   const v = new Voice(SR, TABLE, seed);
   v.start(1, kind, pitch, 0.6, 0.4, 0.5, 0.2, 0);
   const layers = { padL: new Float32Array(SR * seconds), strL: new Float32Array(SR * seconds) };
-  const bus = { padL: new Float64Array(CHUNK), padR: new Float64Array(CHUNK), strL: new Float64Array(CHUNK), strR: new Float64Array(CHUNK), farL: new Float64Array(CHUNK), farR: new Float64Array(CHUNK) };
+  const bus = { padL: new Float64Array(CHUNK), padR: new Float64Array(CHUNK), strL: new Float64Array(CHUNK), strR: new Float64Array(CHUNK), farL: new Float64Array(CHUNK), farR: new Float64Array(CHUNK), own: new Float64Array(CHUNK) };
   const macros = { tone: 0.42, motion: 0, length: 0.5, wind: 0, bend: 0 };
   for (let i = 0; i < SR * seconds && v.active; i += CHUNK) {
     for (const b of Object.values(bus)) b.fill(0);
@@ -144,13 +144,14 @@ test('the layers the Sound panel shows add up to what you hear', () => {
   const e = new Engine(SR, REVERB);
   e.send({ type: 'on', id: 1, kind: 'hold', pitch: 57, vel: 0.3, timbre: 0.4, x: 0.5, y: 0.4 });
   const n = 128;
-  const layers = Array.from({ length: 5 }, () => new Float32Array(n));
+  const all = Array.from({ length: 5 + SOURCES }, () => new Float32Array(n));
+  const layers = all.slice(0, 5);
   const [l, r] = [new Float32Array(n), new Float32Array(n)];
   const sum: number[] = [];
   const out: number[] = [];
   const seen = layers.map(() => 0);
   for (let i = 0; i < SR * 3; i += n) {
-    e.process(l, r, layers);
+    e.process(l, r, all);
     for (let j = 0; j < n; j++) {
       sum.push(layers.reduce((a, x) => a + x[j], 0));
       out.push((l[j] + r[j]) / 2);
@@ -176,4 +177,71 @@ test('the layers the Sound panel shows add up to what you hear', () => {
   expect(Math.max(...Array.from({ length: 6 }, (_, i) => alike(Math.round(SR * 0.0018) - 3 + i)))).toBeGreaterThan(0.995);
   expect(e.inside.cutoff).toBeGreaterThan(60);
   expect(e.inside.reverb).toBeGreaterThan(1);
+});
+
+test('each player has a channel of its own, with nobody else in it', () => {
+  const play = (sources: number[]) => {
+    const e = new Engine(SR, REVERB);
+    for (const source of sources) e.send({ type: 'on', id: source + 1, source, kind: 'pluck', pitch: 50 + source * 4, vel: 0.6, timbre: 0.4, x: 0.5, y: 0.3 });
+    const all = Array.from({ length: 5 + SOURCES }, () => new Float32Array(128));
+    const peaks = new Float32Array(SOURCES);
+    const [l, r] = [new Float32Array(128), new Float32Array(128)];
+    for (let i = 0; i < SR; i += 128) {
+      e.process(l, r, all);
+      for (let s = 0; s < SOURCES; s++) for (const v of all[5 + s]) peaks[s] = Math.max(peaks[s], Math.abs(v));
+    }
+    return peaks;
+  };
+  for (const sources of [[0], [1, 4], [2, 3, 9]]) play(sources).forEach((p, s) => (sources.includes(s) ? expect(p).toBeGreaterThan(0.005) : expect(p).toBe(0)));
+});
+
+test('a muted player goes quiet without a click, and nobody else changes', () => {
+  const run = (mute: boolean) => {
+    const e = new Engine(SR, REVERB);
+    for (const source of [0, 2]) e.send({ type: 'on', id: source + 1, source, kind: 'hold', pitch: 50 + source * 4, vel: 0.6, timbre: 0.4, x: 0.5, y: 0.3 });
+    const all = Array.from({ length: 5 + SOURCES }, () => new Float32Array(128));
+    const [l, r] = [new Float32Array(128), new Float32Array(128)];
+    const heard: number[][] = [[], []];
+    for (let i = 0; i < SR * 2; i += 128) {
+      if (mute && i === SR - (SR % 128)) e.send({ type: 'gains', values: Array.from({ length: SOURCES }, (_, s) => +(s !== 2)) });
+      e.process(l, r, all);
+      heard[0].push(...all[5]);
+      heard[1].push(...all[7]);
+    }
+    return heard;
+  };
+  const [open, muted] = [run(false), run(true)];
+  expect(muted[0]).toEqual(open[0]);
+  const jump = (x: number[]) => x.reduce((most, v, i) => (i ? Math.max(most, Math.abs(v - x[i - 1])) : 0), 0);
+  expect(jump(muted[1].slice(SR - 200, SR * 1.1))).toBeLessThan(jump(open[1].slice(SR - 200, SR * 1.1)) * 1.2);
+  expect(Math.max(...muted[1].slice(SR * 1.2).map(Math.abs))).toBeLessThan(1e-6);
+  expect(Math.max(...open[1].slice(SR * 1.2).map(Math.abs))).toBeGreaterThan(0.005);
+});
+
+test('a trail that takes the place of a muted one does not let out its last notes', () => {
+  const e = new Engine(SR, REVERB);
+  const only = (gain: number) => e.send({ type: 'gains', values: Array.from({ length: SOURCES }, (_, s) => (s === 2 ? gain : 1)) });
+  const play = (seconds: number) => {
+    const [l, r] = [new Float32Array(128), new Float32Array(128)];
+    let peak = 0;
+    for (let i = 0; i < SR * seconds; i += 128) {
+      e.process(l, r);
+      for (const v of l) peak = Math.max(peak, Math.abs(v));
+    }
+    return peak;
+  };
+  const pluck = (id: number, at: number): SynthEvent => ({ type: 'on', id, source: 2, kind: 'pluck', pitch: 60, vel: 0.5, timbre: 0.4, x: 0.5, y: 0.5, at });
+  only(0);
+  play(0.1);
+  e.send(pluck(1, 0));
+  e.send(pluck(2, e.time + 0.1));
+  play(0.05);
+  e.send({ type: 'drop', source: 2 });
+  play(0.016);
+  only(1);
+  expect(play(1)).toBeLessThan(1e-5);
+  // One that can be heard is left to ring.
+  e.send(pluck(3, 0));
+  e.send({ type: 'drop', source: 2 });
+  expect(play(0.5)).toBeGreaterThan(0.01);
 });

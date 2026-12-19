@@ -24,13 +24,20 @@ export const DEFAULTS: Params = {
   tone: 0.42, motion: 0.5, space: 0.5, length: 0.5, wind: 0.6, volume: 0.8, bpm: 72, bend: 0, pedal: 0, windClock: 0,
 };
 
-/** `at` is in seconds on the engine's clock; anything in the past plays now. */
+/** You, the wind and eight trails. */
+export const SOURCES = 10;
+
+/** `at` is in seconds on the engine's clock; anything in the past plays now. `source` says who played it (0, you, if left out). */
 export type SynthEvent =
-  | { type: 'on'; id: number; kind: Kind; pitch: number; vel: number; timbre: number; x: number; y: number; at?: number }
+  | { type: 'on'; id: number; kind: Kind; pitch: number; vel: number; timbre: number; x: number; y: number; at?: number; source?: number }
   | { type: 'set'; id: number; pitch?: number; timbre?: number; press?: number; x?: number; y?: number }
   | { type: 'off'; id: number; at?: number }
   | { type: 'rustle'; x: number; energy: number }
   | { type: 'params'; values: Partial<Params> }
+  /** How loud each source is let through, 0 to 1. */
+  | { type: 'gains'; values: number[] }
+  /** Ends what a silenced source still has sounding or waiting, so that whoever takes its place does not let it out. */
+  | { type: 'drop'; source: number }
   | { type: 'panic' };
 
 /** What the engine is doing right now, for display. Times in seconds, squeeze in dB. */
@@ -71,8 +78,11 @@ export class Engine {
   private readonly queue: SynthEvent[] = [];
   private readonly bus: Bus = {
     padL: new Float64Array(CHUNK), padR: new Float64Array(CHUNK), strL: new Float64Array(CHUNK), strR: new Float64Array(CHUNK),
-    farL: new Float64Array(CHUNK), farR: new Float64Array(CHUNK),
+    farL: new Float64Array(CHUNK), farR: new Float64Array(CHUNK), own: new Float64Array(CHUNK),
   };
+  private readonly gains = new Float64Array(SOURCES).fill(1);
+  private gainsTo = Array<number>(SOURCES).fill(1);
+  private readonly owns = Array.from({ length: SOURCES }, () => new Float64Array(CHUNK));
   private readonly body: [Band, number][][];
   private readonly ensemble: Ensemble;
   private readonly echo: Echo;
@@ -116,8 +126,11 @@ export class Engine {
 
   private apply(e: SynthEvent) {
     switch (e.type) {
-      case 'on':
-        return this.slot().start(e.id, e.kind, e.pitch, e.vel, e.timbre, e.x, e.y, this.time);
+      case 'on': {
+        const v = this.slot();
+        v.source = e.source ?? 0;
+        return v.start(e.id, e.kind, e.pitch, e.vel, e.timbre, e.x, e.y, this.time);
+      }
       case 'set': {
         const v = this.find(e.id);
         if (!v) return;
@@ -142,6 +155,14 @@ export class Engine {
       case 'params':
         Object.assign(this.p, e.values);
         if (!this.p.pedal) for (const v of this.voices) if (v.sustained) v.off();
+        return;
+      case 'gains':
+        this.gainsTo = e.values;
+        return;
+      case 'drop':
+        if (this.gainsTo[e.source]) return;
+        this.queue.splice(0, Infinity, ...this.queue.filter((q) => q.type !== 'on' || q.source !== e.source));
+        for (const v of this.voices) if (v.active && v.source === e.source) v.dying = true;
         return;
       case 'panic':
         this.queue.length = 0;
@@ -171,7 +192,10 @@ export class Engine {
     return free ?? victim ?? this.voices[0];
   }
 
-  /** `layers`, if given, receives waves, strings, halo, echo and reverb on their own, in mono. They add up to the mix. */
+  /**
+   * `layers`, if given, receives waves, strings, halo, echo and reverb on their own, in mono; they add up to the mix.
+   * After them, one for each source: its own notes, before the halo, echo and reverb that all of them share.
+   */
   process(outL: Float32Array, outR: Float32Array, layers?: Float32Array[]) {
     for (let at = 0; at < outL.length; at += CHUNK) this.chunk(outL, outR, at, Math.min(CHUNK, outL.length - at), layers);
   }
@@ -201,7 +225,8 @@ export class Engine {
     s.length += (p.length - s.length) * k;
     s.wind += (p.wind - s.wind) * k;
     s.volume += (p.volume - s.volume) * k;
-    s.bend += (p.bend - s.bend) * (1 - Math.exp(-n / (sr * 0.008)));
+    const quick = 1 - Math.exp(-n / (sr * 0.008));
+    s.bend += (p.bend - s.bend) * quick;
     const m = this.macros;
     m.tone = s.tone; m.motion = s.motion; m.length = s.length; m.wind = s.wind;
     m.bend = s.bend;
@@ -214,7 +239,14 @@ export class Engine {
     }
 
     bus.padL.fill(0); bus.padR.fill(0); bus.strL.fill(0); bus.strR.fill(0); bus.farL.fill(0); bus.farR.fill(0);
-    for (const v of this.voices) if (v.active) v.render(bus, n, m, this.time + p.windClock);
+    for (const o of this.owns) o.fill(0);
+    for (const v of this.voices)
+      if (v.active) {
+        bus.own = this.owns[v.source];
+        const gain = this.gains[v.source];
+        v.render(bus, n, m, this.time + p.windClock, gain, gain + (this.gainsTo[v.source] - gain) * quick);
+      }
+    for (let i = 0; i < SOURCES; i++) this.gains[i] += (this.gainsTo[i] - this.gains[i]) * quick;
 
     const space = s.space;
     const calm = Math.exp(-1 / (sr * 0.07));
@@ -263,6 +295,7 @@ export class Engine {
         layers[1][at + i] = sl + sr_ + rl + rr;
         layers[2][at + i] = (cl + cr) * 0.35;
         layers[3][at + i] = (this.echo.l + this.echo.r) * 0.8;
+        for (let k = 0; k < SOURCES; k++) layers[5 + k][at + i] = this.owns[k][i];
       }
     }
 

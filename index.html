@@ -10,6 +10,7 @@
   <body>
     <canvas id="field" role="application" aria-label="A field of grass you can play. Notes rise to the right and going away from you. The rows of keys on your keyboard play its rows, and the space bar sustains." tabindex="0"></canvas>
     <div id="labels" aria-hidden="true"></div>
+    <svg id="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
     <div id="trails"></div>
 
     <header>
@@ -19,14 +20,15 @@
       </div>
       <output id="readout" aria-live="off"></output>
       <nav>
-        <button id="trail" type="button" aria-pressed="false" title="On: dragging draws a line that keeps playing. Off: dragging bends the note. Hold Shift for the other.">Trail</button>
-        <button id="wind" type="button" aria-pressed="true" title="Let the wind play the field">Wind</button>
+        <button id="hover" class="switch" type="button" aria-pressed="true" title="On: moving over the grass plays it. Off: only pressing does.">Hover</button>
+        <button id="trail" class="switch" type="button" aria-pressed="true" title="On: dragging leaves a trail that keeps playing. Off: dragging bends the note. Hold Shift for the other.">Trail</button>
+        <button id="wind" class="switch" type="button" aria-pressed="true" title="Let the wind play the field">Wind</button>
         <button id="record" type="button" aria-pressed="false" title="Record what you play to a WAV file" disabled>Record</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
     </header>
 
-    <p id="hint">Draw a line and it keeps playing. Hold still to hold a note.</p>
+    <p id="hint"><span class="mouse"></span><span class="touch"></span></p>
 
     <button id="sound" type="button" aria-expanded="false" aria-controls="scope" title="See how the sound is put together">Sound</button>
     <aside id="scope" aria-label="How the sound is put together" hidden></aside>
@@ -35,9 +37,9 @@
       <div id="controls"></div>
       <fieldset>
         <legend>Playing</legend>
-        <p>With Trail on, draw a line and it keeps playing. Drag a trail to shift its notes. Press and stay put to hold a note, then move to bend it.</p>
+        <p class="mouse">With Hover on, moving over the grass plays it. With it off, only pressing does.</p>
+        <p>With Trail on, dragging leaves a line that keeps playing. Drag a trail to shift its notes. Press and stay put to hold a note, then move to bend it.</p>
         <p>With Trail off, every drag bends the note. Let go while moving fast to throw a gust. Hold <kbd>Shift</kbd> for the other one.</p>
-        <p>Brush past without pressing to strum.</p>
         <p>The keys from <kbd>Z</kbd>, <kbd>A</kbd>, <kbd>Q</kbd> and <kbd>1</kbd> are rows of the field, and the arrows move them. <kbd>Space</kbd> sustains, <kbd>Esc</kbd> stops everything.</p>
         <button id="midi" type="button">Connect MIDI keyboard</button>
         <p id="midi-status" role="status"></p>

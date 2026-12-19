@@ -48,7 +48,7 @@ export interface PlayerHost {
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
-/** Above this speed (tufts per second) a brush is a strum, and only the in-tune heart of each tuft sounds. */
+/** Above this speed (tufts per second) a brush is a strum at any snap, and only the in-tune heart of each tuft sounds. */
 const STRUM_SPEED = 0.8;
 /** A hand must leave faster than this (tufts per second) to throw a gust. */
 const THROW_SPEED = 8;
@@ -217,7 +217,10 @@ export class Player {
   brush(p: Place, now: number) {
     const h = this.hover;
     if (!h || now - h.t > 0.25) {
-      this.hover = { ...p, vx: 0, vy: 0, t: now, tuft: this.field.tuftAt(p.x, p.y), from: p, plucked: -1 };
+      // After a rest, the last note played is still the last. Coming in fresh, a clump counts as played only if you are on it.
+      const t = this.field.tuftAt(p.x, p.y);
+      const tuft = h ? h.tuft : this.field.distance(t, p) < 0.44 ? t : null;
+      this.hover = { ...p, vx: 0, vy: 0, t: now, tuft, from: p, plucked: -1 };
       return;
     }
     const dt = Math.max(0.001, now - h.t);
@@ -231,8 +234,8 @@ export class Player {
     if (moved > 0.01) this.host.send({ type: 'rustle', x: p.x, energy: Math.min(0.4, 0.25 * moved + 0.006 * speed) });
 
     const vel = 0.13 + 0.55 * Math.min(1, speed / 28) ** 0.8;
-    if (speed < STRUM_SPEED) {
-      // Moving slowly, every step between the notes can be found.
+    if (speed < STRUM_SPEED && this.field.o.snap < 0.5) {
+      // With little snap, moving slowly finds every step between the notes.
       if (this.field.distance(h.from, p) > 0.3 && now - h.plucked > 0.12) {
         h.from = p;
         h.plucked = now;

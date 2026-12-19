@@ -9,17 +9,22 @@ export interface Sounding {
   x: number;
   y: number;
   level: number;
+  /** Who played it: 0 you, 1 the wind, 2 and up the trails. */
+  source: number;
+  pitch: number;
 }
 
 /** The page's side of the instrument: owns the audio context and survives interruptions. */
 export class Synth {
   voices: Sounding[] = [];
   inside: Inside = { cutoff: 0, ring: 0, grains: 0, echo: 0, feedback: 0, reverb: 0, squeeze: 0 };
-  /** One for each layer of the sound, then one for the whole. They only receive sound while watching. */
+  /** The node's outputs, for display: the whole, then its five layers. They only receive sound while watching. */
   readonly probes: AnalyserNode[];
   private watching = false;
   recording = false;
   onState: (running: boolean) => void = () => {};
+  /** Every 32 ms: how loud each part of the sound has been since the last time. */
+  onReport: (time: number, peaks: Float32Array) => void = () => {};
   onRecording: (on: boolean) => void = () => {};
   private readonly ctx: AudioContext;
   private node?: AudioWorkletNode;
@@ -51,7 +56,11 @@ export class Synth {
       if ('voices' in data) {
         const v = data.voices;
         this.inside = data.inside;
-        this.voices = Array.from({ length: v.length / 4 }, (_, i) => ({ id: v[i * 4], x: v[i * 4 + 1], y: v[i * 4 + 2], level: v[i * 4 + 3] }));
+        this.voices = Array.from({ length: v.length / 6 }, (_, i) => {
+          const [id, x, y, level, source, pitch] = v.subarray(i * 6, i * 6 + 6);
+          return { id, x, y, level, source, pitch };
+        });
+        this.onReport(data.time, data.peaks);
       } else if (data.take) this.takes.push(data.take);
       else {
         this.finish?.(encodeWav(this.takes, this.ctx.sampleRate));
@@ -110,13 +119,12 @@ export class Synth {
     this.outbox.push(e);
   };
 
-  /** Starts or stops feeding the probes. The whole is the node's first output; the layers are the rest. */
+  /** Starts or stops feeding the probes. */
   watch(on: boolean) {
     this.watching = on;
     this.probes.forEach((p, i) => {
-      const output = (i + 1) % this.probes.length;
-      if (on) this.node?.connect(p, output);
-      else this.node?.disconnect(p, output);
+      if (on) this.node?.connect(p, i);
+      else this.node?.disconnect(p, i);
     });
   }
 

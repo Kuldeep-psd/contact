@@ -1,4 +1,4 @@
-import { Engine, type Inside, type SynthEvent } from './engine';
+import { Engine, SOURCES, type Inside, type SynthEvent } from './engine';
 
 declare const sampleRate: number;
 declare const currentTime: number;
@@ -12,8 +12,11 @@ interface Options {
   polyphony: number;
 }
 export type ToWorklet = { events: SynthEvent[] } | { record: boolean };
-/** voices: id, x, y, level for each sounding voice. */
-export type FromWorklet = { voices: Float32Array; inside: Inside } | { take: Float32Array | null };
+/**
+ * voices: id, x, y, level, source and pitch for each sounding voice.
+ * peaks: the loudest moment since the last report of the whole, its five layers, then each source.
+ */
+export type FromWorklet = { time: number; voices: Float32Array; peaks: Float32Array; inside: Inside } | { take: Float32Array | null };
 
 const REPORT_EVERY = 12;
 const TAKE_BLOCK = 8192;
@@ -23,6 +26,8 @@ class GrassProcessor extends AudioWorkletProcessor {
   private ticks = 0;
   private take: Float32Array | null = null;
   private filled = 0;
+  private readonly layers = Array.from({ length: 5 + SOURCES }, () => new Float32Array(128));
+  private peaks = new Float32Array(6 + SOURCES);
 
   constructor({ processorOptions }: { processorOptions: Options }) {
     super();
@@ -44,10 +49,16 @@ class GrassProcessor extends AudioWorkletProcessor {
     this.port.postMessage(m);
   }
 
-  process(_: Float32Array[][], [[l, r], ...layers]: Float32Array[][]) {
+  process(_: Float32Array[][], [[l, r], ...parts]: Float32Array[][]) {
     this.engine.time = currentTime;
+    this.engine.process(l, r, this.layers);
+    const { peaks, layers } = this;
     // An output nobody is listening to has no channels.
-    this.engine.process(l, r, layers.every((x) => x.length) ? layers.map((x) => x[0]) : undefined);
+    parts.forEach(([out], i) => out?.set(layers[i]));
+    for (let i = 0; i < l.length; i++) {
+      peaks[0] = Math.max(peaks[0], Math.abs(l[i]), Math.abs(r[i]));
+      for (let k = 0; k < layers.length; k++) peaks[k + 1] = Math.max(peaks[k + 1], Math.abs(layers[k][i]));
+    }
     if (this.take)
       for (let i = 0; i < l.length; i++) {
         this.take[this.filled++] = l[i];
@@ -60,9 +71,10 @@ class GrassProcessor extends AudioWorkletProcessor {
       }
     if (++this.ticks % REPORT_EVERY === 0) {
       const on = this.engine.voices.filter((v) => v.active);
-      const voices = new Float32Array(on.length * 4);
-      on.forEach((v, i) => voices.set([v.id, v.x, v.y, v.level], i * 4));
-      this.post({ voices, inside: this.engine.inside });
+      const voices = new Float32Array(on.length * 6);
+      on.forEach((v, i) => voices.set([v.id, v.x, v.y, v.level, v.source, v.pitch], i * 6));
+      this.post({ time: currentTime, voices, peaks, inside: this.engine.inside });
+      this.peaks = new Float32Array(peaks.length);
     }
     return true;
   }

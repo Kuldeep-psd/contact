@@ -1,4 +1,4 @@
-import type { SynthEvent } from '../synth/engine';
+import { SOURCES, type SynthEvent } from '../synth/engine';
 import type { Tempo } from '../tempo';
 import type { Field, Tuft } from './field';
 
@@ -10,8 +10,12 @@ export interface Point {
 }
 
 export interface Trail {
-  id: number;
+  /** 0 to 7. Its number, colour and place in the sound, kept for as long as the trail lasts. */
+  slot: number;
   points: Point[];
+  /** At most one of these is on. */
+  mute: boolean;
+  solo: boolean;
   beats: number;
   /** The beat the first pass began on, and the beat scheduled up to. */
   start: number;
@@ -21,7 +25,7 @@ export interface Trail {
   notes: { tuft: Tuft; beat: number; vel: number }[];
 }
 
-const MOST = 8;
+const MOST = SOURCES - 2;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** Every tuft whose heart a path passes over, in order. */
@@ -45,7 +49,6 @@ export class Trails {
   readonly list: Trail[] = [];
   onChange: () => void = () => {};
   private id = 2e6;
-  private name = 1;
 
   constructor(private field: Field, private readonly tempo: Tempo, private readonly send: (e: SynthEvent) => void) {}
 
@@ -59,12 +62,13 @@ export class Trails {
     if (points.length < 2) return null;
     const seconds = points[points.length - 1].t;
     const beats = Math.min(32, Math.max(2, Math.round((seconds * this.tempo.bpm) / 60)));
-    const trail: Trail = { id: this.name++, points, beats, start: 0, done: 0, seg: 1, notes: [] };
+    const trail: Trail = { slot: 0, mute: false, solo: false, points, beats, start: 0, done: 0, seg: 1, notes: [] };
     this.score(trail);
     if (trail.notes.length < 2) return null;
     // Passes line up on one shared beat, however late the line was finished.
     trail.start = trail.done = Math.ceil(this.tempo.beatAt(now + 0.06));
-    if (this.list.length === MOST) this.list.shift();
+    if (this.list.length === MOST) this.send({ type: 'drop', source: 2 + this.list.shift()!.slot });
+    while (this.list.some((t) => t.slot === trail.slot)) trail.slot++;
     this.list.push(trail);
     this.onChange();
     return trail;
@@ -133,7 +137,7 @@ export class Trails {
       const [a, b] = [points[t.seg - 1], points[t.seg]];
       const dt = Math.max(0.02, b.t - a.t);
       const f = (at - a.t) / dt;
-      return [{ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, vx: (b.x - a.x) / dt, vy: (b.y - a.y) / dt }];
+      return [{ slot: t.slot, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, vx: (b.x - a.x) / dt, vy: (b.y - a.y) / dt }];
     });
   }
 
@@ -148,7 +152,7 @@ export class Trails {
           const beat = pass + n.beat;
           if (beat < from || beat >= end) continue;
           const { x, y, pitch } = n.tuft;
-          this.send({ type: 'on', id: this.id++, kind: 'pluck', pitch, vel: n.vel, timbre: 0.36, x, y, at: tempo.timeAt(beat) });
+          this.send({ type: 'on', id: this.id++, source: 2 + t.slot, kind: 'pluck', pitch, vel: n.vel, timbre: 0.36, x, y, at: tempo.timeAt(beat) });
         }
       t.done = Math.max(t.done, end);
     }

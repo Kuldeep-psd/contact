@@ -24,6 +24,8 @@ export interface Bus {
   /** What goes to the echo and reverb. Far voices send more here and less to the mix. */
   farL: Float64Array;
   farR: Float64Array;
+  /** The dry sound again, kept apart for whoever played this note. */
+  own: Float64Array;
 }
 
 const UNISON = 4;
@@ -48,6 +50,8 @@ export class Voice {
   y = 0.5;
 
   kind: Kind = 'hold';
+  /** Who played it: 0 you, 1 the wind, 2 and up the trails. */
+  source = 0;
   /** For display: the filter's cutoff in Hz, and how long the strings ring in seconds. */
   cutoff = 0;
   ring = 0;
@@ -140,7 +144,7 @@ export class Voice {
   }
 
   /** Adds n (<= CHUNK) samples to the bus. */
-  render(bus: Bus, n: number, m: Macros, time: number) {
+  render(bus: Bus, n: number, m: Macros, time: number, gain0 = 1, gain1 = 1) {
     const { sr, lad, noise } = this;
     const dt = n / sr;
     const glide = (tau: number) => 1 - Math.exp(-dt / tau);
@@ -177,7 +181,7 @@ export class Voice {
     }
     this.bloom += (1 - this.bloom) * glide(1.6);
     this.pluckEnv -= this.pluckEnv * glide(0.28 + 0.4 * m.length);
-    const fade0 = this.fade;
+    const fade0 = this.fade * gain0;
     if (this.dying) this.fade = Math.max(0, this.fade - dt / 0.006);
 
     // A settling blade wobbles; you hear it as a fading vibrato.
@@ -262,7 +266,7 @@ export class Voice {
     for (let i = 0; i < n; i++) {
       const u = (i + 1) / n;
       const e = env0 + (this.env - env0) * u;
-      const fd = fade0 + (this.fade - fade0) * u;
+      const fd = fade0 + (this.fade * gain1 - fade0) * u;
 
       let l = 0;
       let r = 0;
@@ -346,6 +350,7 @@ export class Voice {
       bus.padR[i] += pr;
       bus.strL[i] += tl;
       bus.strR[i] += tr;
+      bus.own[i] += pl + pr + tl + tr;
       bus.farL[i] += (pl + tl) * toSpace;
       bus.farR[i] += (pr + tr) * toSpace;
       const mag = Math.abs(pl + tl) + Math.abs(pr + tr);

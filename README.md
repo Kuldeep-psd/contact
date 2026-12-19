@@ -19,13 +19,13 @@ npm run dev
 | --- | --- |
 | Press and move | draws a trail, a line that keeps playing in time. Drag it to shift its notes |
 | Press and stay put | holds a note, which keeps evolving. Then move to bend it |
-| Move the mouse without pressing | strums |
+| Move the mouse without pressing | plays every clump you pass (turn it off with Hover) |
 | Turn Trail off, or hold Shift | every drag glides from note to note, and letting go while moving fast throws a gust that plays the clumps it crosses |
 | Hold notes with Wind on | the wind arpeggiates them |
 | `Z` `A` `Q` `1` rows | play the field's first four rows; arrows move them |
 | `Space`, `Esc` | sustain, stop everything (trails and wind too) |
 
-**Sound**, at the bottom, shows every layer as the engine makes it (waves, strings, halo, echo, reverb) and their sum.
+**Sound**, at the bottom, is a timeline of the last 16 seconds. You, the wind and each trail have a track of their own, with note names where notes begin, a bright mark where a trail comes round, a level meter, and M and S to mute or solo it. Beside them is the sound at this moment: its wave and spectrum, and the five layers it is made of (waves, strings, halo, echo, reverb).
 
 MIDI keyboards connect from **Tune** (velocity, aftertouch, pitch wheel ±2, sustain pedal, mod wheel and CC 74 for brightness). **Record** saves a 24-bit WAV.
 

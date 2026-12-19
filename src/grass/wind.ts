@@ -105,7 +105,7 @@ export class Wind {
           const tuft = low[Math.floor(p * low.length)];
           if (!tuft) continue;
           const id = this.id++;
-          this.send({ type: 'on', id, kind: 'swell', pitch: tuft.pitch, vel: (0.2 + 0.25 * this.amount) * free, timbre: 0.12 + 0.2 * this.u(), x: tuft.x, y: tuft.y, at });
+          this.send({ type: 'on', id, source: 1, kind: 'swell', pitch: tuft.pitch, vel: (0.2 + 0.25 * this.amount) * free, timbre: 0.12 + 0.2 * this.u(), x: tuft.x, y: tuft.y, at });
           this.swells.push(id);
         }
     }
@@ -128,7 +128,7 @@ export class Wind {
       const g = held.length ? Math.max(0.2, air) * (0.35 + this.amount) * 1.5 : air * (0.35 + this.amount) * free;
       if (note && this.amount > 0.02 && g > slot.needs)
         this.send({
-          type: 'on', id: this.id++, kind: 'pluck', pitch: note.pitch, vel: Math.min(0.75, 0.14 + 0.5 * g) * (0.85 + 0.3 * this.u()) * free,
+          type: 'on', id: this.id++, source: 1, kind: 'pluck', pitch: note.pitch, vel: Math.min(0.75, 0.14 + 0.5 * g) * (0.85 + 0.3 * this.u()) * free,
           timbre: 0.2 + 0.5 * g, x: note.x, y: note.y, at: at + 0.006 * this.u(),
         });
       if (i === loop.length - 1 && this.u() < 0.5) {

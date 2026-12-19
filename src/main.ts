@@ -9,10 +9,11 @@ import { Wind } from './grass/wind';
 import { connectMidi } from './midi';
 import { buildPanel } from './panel';
 import { Player } from './player';
-import { Scope } from './scope';
+import { Scope, TRAIL_COLOURS } from './scope';
 import { DEFAULT_SETTINGS, loadSettings, POLYPHONY, saveSettings, type Settings } from './settings';
-import type { SynthEvent } from './synth/engine';
+import { SOURCES, type SynthEvent } from './synth/engine';
 import { Synth } from './synth/synth';
+import { Timeline } from './timeline';
 import { Tempo } from './tempo';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -76,9 +77,38 @@ const pushSound = () => {
 
 const soundButton = $<HTMLButtonElement>('sound');
 const drawer = $('scope');
-const scope = new Scope(drawer, synth);
+const timeline = new Timeline(tempo, (pitch) => field.describe(pitch).name);
+// Kept even while the panel is shut, so opening it shows what was just played.
+synth.onReport = (time, peaks) => timeline.record(time, peaks, synth.voices, trails.list);
+const scope = new Scope(drawer, synth, timeline);
+// Pointing at a trail's lane lights that trail in the grass.
+scope.onPoint = (trail) => (hot = trail);
+let windSolo = false;
+scope.onMix = (what, trail) => {
+  if (trail) {
+    const on = !trail[what];
+    trail.mute = trail.solo = false;
+    trail[what] = on;
+  } else if (what === 'mute') setWind(!settings.windOn);
+  else {
+    windSolo = !windSolo;
+    if (windSolo && !settings.windOn) setWind(true);
+  }
+  showTrails();
+};
+/** How loud each source is let through. A removed trail's place keeps its last value, so a muted one stays silent as it goes. */
+const gains = Array<number>(SOURCES).fill(1);
+/** Who gets through: those soloed if there are any, otherwise those not muted. You always do. */
+function mix() {
+  const soloing = windSolo || trails.list.some((t) => t.solo);
+  gains[1] = +(!soloing || windSolo);
+  for (const t of trails.list) gains[t.slot + 2] = +(soloing ? t.solo : !t.mute);
+  synth.send({ type: 'gains', values: [...gains] });
+  scope.show(trails.list, { mute: !settings.windOn, solo: windSolo }, gains);
+}
 soundButton.onclick = () => {
   drawer.hidden = !drawer.hidden;
+  document.body.classList.toggle('watching', !drawer.hidden);
   soundButton.setAttribute('aria-expanded', String(!drawer.hidden));
   synth.watch(!drawer.hidden);
   layout();
@@ -151,18 +181,33 @@ $('place').onclick = () => openPanel(panel.inert);
 
 const windButton = $<HTMLButtonElement>('wind');
 const trailButton = $<HTMLButtonElement>('trail');
+const hoverButton = $<HTMLButtonElement>('hover');
+const [mouseHint, touchHint] = document.querySelectorAll('#hint span');
 const syncButtons = () => {
+  mouseHint.textContent = `Click to start the sound. Then ${settings.hoverOn ? 'move' : 'press'} to play${settings.trailOn ? ', drag to leave a trail' : ''}.`;
+  touchHint.textContent = `Touch to play.${settings.trailOn ? ' Drag to leave a trail that keeps playing.' : ''}`;
   windButton.setAttribute('aria-pressed', String(settings.windOn));
   trailButton.setAttribute('aria-pressed', String(settings.trailOn));
+  hoverButton.setAttribute('aria-pressed', String(settings.hoverOn));
   showCursor();
 };
 const setWind = (on: boolean) => {
   settings.windOn = on;
-  if (!on) wind.stop();
+  if (!on) {
+    wind.stop();
+    windSolo = false;
+  }
+  mix();
   syncButtons();
   changed(false);
 };
 windButton.onclick = () => setWind(!settings.windOn);
+hoverButton.onclick = () => {
+  settings.hoverOn = !settings.hoverOn;
+  player.leave();
+  syncButtons();
+  changed(false);
+};
 trailButton.onclick = () => {
   settings.trailOn = !settings.trailOn;
   syncButtons();
@@ -227,27 +272,40 @@ const trailing = () => settings.trailOn !== shiftDown;
 // Moving a trail changes it many times between frames; the grass and the buttons catch up once per frame.
 let trailsChanged = true;
 trails.onChange = () => (trailsChanged = true);
-const crosses = new Map<Trail, HTMLButtonElement>();
+const SVG = 'http://www.w3.org/2000/svg';
+/** Each trail's button, its line over the grass, and the dot that runs along it while the Sound panel is open. */
+const signs = new Map<Trail, { button: HTMLButtonElement; line: SVGGElement; dot: HTMLElement }>();
 function showTrails() {
   trailsChanged = false;
   const open = [...hands.values()].flatMap((h) => (h.kind === 'draw' ? [h.points] : []));
   sway.tread([...trails.list.map((t) => t.points), ...open]);
-  for (const [t, b] of crosses)
+  for (const [t, { button, line, dot }] of signs)
     if (!trails.list.includes(t)) {
-      b.remove();
-      crosses.delete(t);
+      for (const e of [button, line, dot]) e.remove();
+      signs.delete(t);
     }
+  mix();
   for (const t of trails.list) {
-    let b = crosses.get(t);
-    if (!b) {
-      b = Object.assign(document.createElement('button'), { type: 'button', textContent: '×', title: 'Remove this trail' });
-      b.setAttribute('aria-label', `Remove trail ${t.id}, ${t.beats} beats`);
-      b.onclick = () => trails.remove(t);
-      crosses.set(t, b);
-      $('trails').append(b);
+    let sign = signs.get(t);
+    if (!sign) {
+      const button = Object.assign(document.createElement('button'), { type: 'button', title: `Remove trail ${t.slot + 1}` });
+      button.setAttribute('aria-label', `Remove trail ${t.slot + 1}, ${t.beats} beats`);
+      button.append(String(t.slot + 1), Object.assign(document.createElement('span'), { textContent: '×' }));
+      button.onclick = () => trails.remove(t);
+      const line = document.createElementNS(SVG, 'g');
+      // Twice: a pale edge first, so the colour shows on any grass.
+      line.append(document.createElementNS(SVG, 'polyline'), document.createElementNS(SVG, 'polyline'));
+      const dot = document.createElement('i');
+      for (const e of [button, line, dot]) e.style.setProperty('--trail', TRAIL_COLOURS[t.slot]);
+      signs.set(t, (sign = { button, line, dot }));
+      $('trails').append(dot, button);
+      document.getElementById('lines')!.append(line);
     }
-    b.style.left = `${t.points[0].x * 100}%`;
-    b.style.bottom = `${aim(t.points[0].y) * 100}%`;
+    for (const e of [sign.button, sign.line, sign.dot]) e.classList.toggle('off', !gains[t.slot + 2]);
+    sign.button.style.left = `${t.points[0].x * 100}%`;
+    sign.button.style.bottom = `${aim(t.points[0].y) * 100}%`;
+    const path = t.points.map((p) => `${(p.x * 100).toFixed(2)},${((1 - aim(p.y)) * 100).toFixed(2)}`).join(' ');
+    for (const l of sign.line.children) l.setAttribute('points', path);
   }
 }
 
@@ -284,7 +342,7 @@ canvas.onpointermove = (e) => {
     if (e.pointerType === 'touch') return;
     shiftDown = e.shiftKey;
     hot = touchedTrail(p);
-    player.brush(p, now);
+    if (settings.hoverOn) player.brush(p, now);
     showCursor();
   } else if (hand.kind === 'play') {
     const { line } = hand;
@@ -298,8 +356,10 @@ canvas.onpointermove = (e) => {
         hands.set(e.pointerId, { kind: 'draw', ...line, last: field.distance(tuft, start) < 0.44 ? tuft : null });
         sway.press(start, p);
         showCursor();
-        return;
       }
+      // Until it is clear which this is, the note stays in tune.
+      player.shape(`hand-${e.pointerId}`, { press: force(e) });
+      return;
     }
     player.drag(`hand-${e.pointerId}`, p, force(e), now);
   }
@@ -463,6 +523,13 @@ function frame() {
   if (trailsChanged) showTrails();
   player.step(dt, now);
   const heads = synth.running ? trails.heads(synth.time - synth.latency).map((h) => ({ ...h, held: false, wake: 0 })) : [];
+  if (!drawer.hidden)
+    for (const [t, { dot, line }] of signs) {
+      const head = heads.find((h) => h.slot === t.slot);
+      dot.hidden = !head;
+      line.classList.toggle('hot', t === hot);
+      if (head) Object.assign(dot.style, { left: `${head.x * 100}%`, bottom: `${aim(head.y) * 100}%` });
+    }
   // A hand drawing a trail lights its line as it goes, just as a drag does.
   const pens = [...hands.values()].flatMap((h) => {
     if (h.kind !== 'draw') return [];
