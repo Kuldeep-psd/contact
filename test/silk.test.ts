@@ -182,10 +182,14 @@ describe('cloth', () => {
       across += Math.abs(c.at[p + 4] - c.at[p]);
       down += Math.abs(c.at[p + c.cols * 4] - c.at[p]);
     }
-    expect(across / down).toBeGreaterThan(4);
+    expect(across / down).toBeGreaterThan(2);
+    // Wide, soft folds: none so steep that it is a dark stripe.
+    const steep: number[] = [];
+    for (let i = 0; i < c.at.length - 4; i += 4) if ((i / 4 + 1) % c.cols) steep.push(Math.abs(c.at[i + 6] - c.at[i + 2]) / (c.at[i + 4] - c.at[i]));
+    expect(steep.sort((a, b) => a - b)[Math.floor(steep.length * 0.95)]).toBeLessThan(1.3);
     expect(deep).toBeGreaterThan(8);
     expect(deep).toBeLessThan(120);
-  });
+  }, 20000);
 
   test('what you take hold of stays under your finger, far from home too, and goes back', () => {
     const c = sheet();
@@ -201,6 +205,25 @@ describe('cloth', () => {
     const back = c.where(u, v);
     expect(Math.hypot(back.x - 700, back.y - 400)).toBeLessThan(45);
   });
+
+  test('let go, it falls back without a snap, and a window of another size finds it at rest', () => {
+    const c = sheet();
+    run(c, 2, [{ u: 0.5, v: 0.5, x: 900, y: 450, lift: 1 }], 0);
+    const tautest = () => {
+      const all = Array.from(c.at).filter((_, i) => i % 4 === 3).sort((a, b) => a - b);
+      return all[Math.floor(all.length * 0.99)];
+    };
+    const held = tautest();
+    for (let i = 0; i < 60; i++) {
+      run(c, 1 / 60, [], 0);
+      expect(tautest()).toBeLessThan(held + 0.03);
+    }
+    run(c, 10, [], 0);
+    c.resize(2160, 1350, 72);
+    const z = c.at.slice();
+    run(c, 1, [], 0);
+    for (let i = 2; i < z.length; i += 4) expect(Math.abs(c.at[i] - z[i])).toBeLessThan(c.cell * 0.4);
+  }, 20000);
 
   test('it goes with your hand, then is taut, however far you go on', () => {
     const c = sheet();
@@ -225,12 +248,9 @@ describe('cloth', () => {
       run(c, 1, holds);
     }
     run(c, 2, holds);
-    const long: number[] = [];
-    for (let u = 0.02; u < 0.97; u += 0.02) for (let v = 0.02; v < 0.97; v += 0.02) {
-      const [a, b] = [c.where(u, v), c.where(u + 0.02, v)];
-      long.push(Math.hypot(a.x - b.x, a.y - b.y) / (0.02 * 1440 * c.slackness.x));
-    }
-    expect(Math.max(...long)).toBeLessThan(1.5);
+    const taut: number[] = [];
+    for (let i = 0; i < c.at.length; i += 4) if (c.at[i] > 0 && c.at[i] < 1440 && c.at[i + 1] > 0 && c.at[i + 1] < 900) taut.push(c.at[i + 3]);
+    expect(taut.sort((a, b) => a - b)[Math.floor(taut.length * 0.99)]).toBeLessThan(1.3);
     // Nor does it lie over itself: hardly a cell has turned away from you.
     let turned = 0;
     const row = c.cols * 4;

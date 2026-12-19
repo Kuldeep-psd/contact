@@ -1,7 +1,7 @@
 /** Where the cloth is held. `u` and `v` are the place on the cloth, `x` and `y` where that has been taken, in pixels. */
 export interface Hold { u: number; v: number; x: number; y: number; lift: number }
 
-/** How much more cloth there is than room for it: across, so that it hangs in folds, and down. */
+/** How much more cloth there is than room for it where it is pulled, across and down. */
 const SLACK_X = 1.22;
 const SLACK_Y = 1.025;
 /** Cloth past each edge of the screen, as a part of the screen. */
@@ -12,25 +12,48 @@ const ACROSS = 1 + 2 * MARGIN;
 const DOWN = 1 + ABOVE + MARGIN;
 const STEP = 1 / 60;
 const ROUNDS = 5;
+/** Which points are joined: how many columns and rows apart, how much shorter than the cloth between them, and how stiffly. */
+const THREADS = [[1, 0, 1, 0.3, 0.95], [0, 1, 1, 0.3, 0.95], [1, 1, 1, 0.2, 0.2], [-1, 1, 1, 0.2, 0.2], [2, 0, 0.975, 0.3, 0.3], [0, 2, 0.995, 0.3, 0.3]];
+
+/** A fold: a narrow crest with a wide hollow beside it, -1 to 1. */
+const fold = (turn: number) => 2 * ((1 + Math.sin(turn)) / 2) ** 1.8 - 1;
+
+/** Folds that fan out from where the cloth is gathered, somewhere above its top edge. All in points of the grid. */
+function fan(k: number, j: number, x: number, above: number, folds: number) {
+  const t = Math.atan2(k - x, j + above);
+  const wide = fold(t * folds + 0.8 * Math.sin(t * 5) + 0.7 * Math.sin(j * 0.08)) * (0.7 + 0.3 * Math.sin(j * 0.07 + t * 6));
+  const fine = fold(t * folds * 2.3 + 1.2 * Math.sin(j * 0.09)) * (0.5 + 0.5 * Math.sin(t * 7 + j * 0.05));
+  return 2 * wide + 0.6 * fine;
+}
+
+/** How the cloth falls when nobody touches it, in cells towards you: from two gathers, in wide folds of which no two are alike. */
+function drape(k: number, j: number) {
+  const t = Math.max(0, Math.min(1, (k - 30) / 24));
+  const right = t * t * (3 - 2 * t);
+  const between = fold(k * 0.42 - j * 0.06 + 0.8 * Math.sin(j * 0.07)) * Math.exp(-(((k - 43) / 9) ** 2));
+  return fan(k, j, 20, 24, 17) * (1 - right) + fan(k, j, 70, 34, 20) * right + 1.1 * Math.sin(k * 0.12 + j * 0.06) + 1.1 * between;
+}
 
 /** A sheet hanging from its top edge, the hem free below the screen: points joined by threads. Positions are in pixels, `z` towards you. Places on it run 0..1 over the screen. */
 export class Cloth {
   cols = 0;
   rows = 0;
-  /** x, y, z and a spare for each point, row by row: the shape the picture reads. */
+  /** x, y, z and how taut for each point, row by row: the shape the picture reads. Taut is how long its threads are, for how long they should be. */
   at = new Float32Array(0);
   private was = new Float32Array(0);
   private home = new Float32Array(0);
-  /** Where each point is drawn to, x and y, and how firmly: home, unless cloth near it is pulled. */
+  /** Where each point is drawn to, x, y and z, and how firmly: home, unless cloth near it is pulled. */
   private rest = new Float32Array(0);
-  /** How deep the pleats are along the top, where it is gathered. */
-  private pleats = new Float32Array(0);
+  private fall = new Float32Array(0);
+  /** How far each point is in a pull, 0 to 1. It follows the hand a little late, so that nothing jumps when one comes or goes. */
+  private pulled = new Float32Array(0);
+  /** For each kind of thread, how long each one is as the cloth falls, and how long it is now: a pull brings more cloth in. */
+  private lengths: { calm: Float32Array; now: Float32Array; most: number }[] = [];
   /** Pixels from one point to the next. */
   cell = 1;
   /** What part of the screen's size the sheet has, and how far beyond the top left corner it begins. */
   readonly span = { x: ACROSS, y: DOWN };
   readonly before = { x: MARGIN, y: ABOVE };
-  readonly slackness = { x: SLACK_X, y: SLACK_Y };
   private width = 1;
   private height = 1;
   private left = 0;
@@ -39,7 +62,7 @@ export class Cloth {
   /** Returns whether it is a new sheet. */
   resize(width: number, height: number, across: number) {
     if (width === this.width && height === this.height) return false;
-    const [w, h] = [this.width, this.height];
+    const [w, h, was] = [this.width, this.height, this.cell];
     this.width = width;
     this.height = height;
     this.cell = Math.max(width, height) / across;
@@ -50,18 +73,22 @@ export class Cloth {
     const n = cols * rows;
     this.at = new Float32Array(n * 4);
     this.home = new Float32Array(n * 2);
-    this.rest = new Float32Array(n * 3);
-    this.pleats = Float32Array.from({ length: cols }, (_, k) => this.cell * (1.5 * Math.sin(k * 0.95 + 0.6 * Math.sin(k * 0.31)) + 0.7 * Math.sin(k * 0.43)));
+    this.rest = new Float32Array(n * 4);
+    if (!old) this.pulled = new Float32Array(n);
+    this.fall = Float32Array.from({ length: n }, (_, i) => this.cell * drape(i % cols, Math.floor(i / cols)));
     const [gx, gy] = [(width * ACROSS) / (cols - 1), (height * DOWN) / (rows - 1)];
     for (let j = 0, i = 0; j < rows; j++)
       for (let k = 0; k < cols; k++, i++) {
         const [x, y] = [k * gx - width * MARGIN, j * gy - height * ABOVE];
         this.home[i * 2] = x;
         this.home[i * 2 + 1] = y;
-        this.at.set(old ? [(old[i * 4] * width) / w, (old[i * 4 + 1] * height) / h, old[i * 4 + 2]] : [x, y, 0], i * 4);
-        // Each fold falls from its pleat.
-        if (!old) this.at[i * 4 + 2] = this.pleats[k];
+        this.at.set(old ? [(old[i * 4] * width) / w, (old[i * 4 + 1] * height) / h, (old[i * 4 + 2] * this.cell) / was, 1] : [x, y, this.fall[i], 1], i * 4);
       }
+    this.lengths = THREADS.map(([across, down, part]) => {
+      const flat = Math.hypot(across * gx, down * gy);
+      const calm = Float32Array.from({ length: n }, (_, i) => Math.hypot(flat, (this.fall[i + down * cols + across] ?? this.fall[i]) - this.fall[i]));
+      return { calm, now: calm.slice(), most: part * Math.hypot(across * gx * SLACK_X, down * gy * SLACK_Y) };
+    });
     this.was = this.at.slice();
     this.left = 0;
     this.follow([]);
@@ -158,20 +185,32 @@ export class Cloth {
   move(dt: number, holds: Hold[], front: number, gust: number) {
     this.left = Math.min(this.left + dt, 3 * STEP);
     if (this.left >= STEP) this.follow(holds);
-    while (this.left >= STEP) {
-      this.left -= STEP;
-      this.step(holds, front, gust);
+    const steps = Math.floor(this.left / STEP);
+    for (let i = 0; i < steps; i++) this.step(holds, front, gust);
+    this.left -= steps * STEP;
+    if (steps) this.tighten();
+  }
+
+  private tighten() {
+    const { at, cols, rows } = this;
+    const [across, down] = [this.lengths[0].now, this.lengths[1].now];
+    const row = cols * 4;
+    for (let p = 0, i = 0; p < at.length; p += 4, i++) {
+      const q = i % cols < cols - 1 ? p + 4 : p - 4, r = i < (rows - 1) * cols ? p + row : p - row;
+      const a = (at[q] - at[p]) ** 2 + (at[q + 1] - at[p + 1]) ** 2 + (at[q + 2] - at[p + 2]) ** 2;
+      const b = (at[r] - at[p]) ** 2 + (at[r + 1] - at[p + 1]) ** 2 + (at[r + 2] - at[p + 2]) ** 2;
+      at[p + 3] = Math.sqrt(Math.max(a / across[Math.min(p, q) >> 2] ** 2, b / down[Math.min(p, r) >> 2] ** 2));
     }
   }
 
   /** A pull brings the cloth around it along: the farther, the wider, so that it never folds through itself. */
   private follow(holds: Hold[]) {
-    const { home, rest, width, height, cell } = this;
+    const { home, rest, fall, width, height, cell } = this;
     const pulls = holds.map(({ u, v, x, y }) => {
       const [dx, dy] = [x - u * width, y - v * height];
       return { x: u * width, y: v * height, dx, dy, near: 1 / Math.max(8 * cell, 3 * Math.hypot(dx, dy)) ** 2 };
     });
-    for (let i = 0, h = 0, r = 0; h < home.length; i++, h += 2, r += 3) {
+    for (let i = 0, h = 0, r = 0; h < home.length; i++, h += 2, r += 4) {
       let x = 0, y = 0, all = 0;
       for (const p of pulls) {
         const w = 1 - ((home[h] - p.x) ** 2 + (home[h + 1] - p.y) ** 2) * p.near;
@@ -183,7 +222,10 @@ export class Cloth {
       const share = all > 1 ? 1 / all : 1;
       rest[r] = home[h] + x * share;
       rest[r + 1] = home[h + 1] + y * share;
-      rest[r + 2] = 0.008 + 0.02 * Math.min(1, all);
+      const pulled = (this.pulled[i] += (Math.min(1, all) - this.pulled[i]) * 0.12);
+      rest[r + 2] = fall[i] * (1 - pulled);
+      rest[r + 3] = 0.008 + 0.02 * pulled;
+      for (const { calm, now, most } of this.lengths) now[i] = calm[i] + Math.max(0, most - calm[i]) * pulled;
     }
   }
 
@@ -194,7 +236,7 @@ export class Cloth {
     for (let i = 0; i < n; i++) {
       const [q, k, j] = [i * 4, i % cols, (i / cols) | 0];
       const [x, y, z] = [at[q], at[q + 1], at[q + 2]];
-      const [hx, hy, tether] = [rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]];
+      const [hx, hy, hz, tether] = [rest[i * 4], rest[i * 4 + 1], rest[i * 4 + 2], rest[i * 4 + 3]];
       // Every point is drawn home a little, so that each chord stays where you learned it to be.
       let d = k / cols - front;
       d -= Math.floor(d + 0.5);
@@ -203,25 +245,16 @@ export class Cloth {
       const air = gust * cell * (0.35 + (1.1 * j) / rows) * (0.004 * Math.sin(t * 0.9 + k * 0.11 + j * 0.06) + 0.03 * wave * (0.7 + 0.3 * Math.sin(j * 0.16 + t * 1.3)));
       at[q] = x + (x - was[q]) * 0.95 + (hx - x) * tether;
       at[q + 1] = y + (y - was[q + 1]) * 0.95 + (hy - y) * tether + cell * (j === rows - 1 ? 0.1 : 0.015);
-      at[q + 2] = z + (z - was[q + 2]) * 0.96 - z * 0.01 + air;
+      at[q + 2] = z + (z - was[q + 2]) * 0.96 + (hz - z) * 0.01 + air;
       was[q] = x;
       was[q + 1] = y;
       was[q + 2] = z;
     }
     const gx = home[2] - home[0];
     const gy = home[cols * 2 + 1] - home[1];
-    const [rx, ry] = [gx * SLACK_X, gy * SLACK_Y];
-    const diagonal = Math.hypot(rx, ry);
     for (let round = 0; round < ROUNDS; round++) {
-      this.threads(1, 0, rx, 0.3, 0.95);
-      this.threads(0, 1, ry, 0.3, 0.95);
-      if (round % 2) {
-        this.threads(1, 1, diagonal, 0.2);
-        this.threads(-1, 1, diagonal, 0.2);
-        // Keeps it from creasing sharply.
-        this.threads(2, 0, rx * 1.95, 0.3);
-        this.threads(0, 2, ry * 1.99, 0.3);
-      }
+      // The longer ones keep it from creasing sharply.
+      for (let i = 0; i < (round % 2 ? THREADS.length : 2); i++) this.threads(i);
       for (const h of holds) this.hold(h);
       this.part(1, 0, 0, gx * 0.2);
       this.part(0, 1, 1, gy * 0.2);
@@ -266,22 +299,24 @@ export class Cloth {
     at[p] += (ay - by) * push; at[p + 1] += (bx - ax) * push;
   }
 
-  /** It is gathered in pleats along the top, and the sides keep their distance. More comes in from there when it is pulled, but no border is ever seen. */
+  /** It is held along the top, and the sides keep their distance. More comes in from there when it is pulled, but no border is ever seen. */
   private hang() {
-    const { at, rest, pleats, cols, rows, width, height } = this;
+    const { at, rest, fall, cols, rows, width, height } = this;
     for (let j = 0; j < rows; j++)
       for (let k = 0; k < cols; k += j && j < rows - 1 ? cols - 1 : 1) {
         const i = j * cols + k;
-        const [x, y] = [rest[i * 3], rest[i * 3 + 1]];
+        const [x, y] = [rest[i * 4], rest[i * 4 + 1]];
         at[i * 4] = k === 0 ? Math.min(x, -8) : k === cols - 1 ? Math.max(x, width + 8) : j === 0 ? x : at[i * 4];
         // The sides fall as they like, and so does the heavy hem. It only never comes into view.
         at[i * 4 + 1] = j === 0 ? Math.min(at[i * 4 + 1] + (y - at[i * 4 + 1]) * 0.02, -8) : j === rows - 1 ? Math.max(at[i * 4 + 1], height + 8) : at[i * 4 + 1];
-        if (!j) at[i * 4 + 2] = pleats[k];
+        if (!j) at[i * 4 + 2] = fall[k];
       }
   }
 
   /** Brings every pair of points this far apart on the grid towards its proper distance. */
-  private threads(across: number, down: number, rest: number, stiff: number, hard = stiff) {
+  private threads(kind: number) {
+    const [across, down, , stiff, hard] = THREADS[kind];
+    const length = this.lengths[kind].now;
     const { at, cols, rows } = this;
     const half = stiff * 0.5;
     // Silk gives way at once when it is pushed together, and not at all when it is pulled.
@@ -292,6 +327,7 @@ export class Cloth {
       let p = (j * cols + from) * 4;
       for (const end = (j * cols + to) * 4; p < end; p += 4) {
         const q = p + hop;
+        const rest = length[p >> 2];
         const px = at[p], py = at[p + 1], pz = at[p + 2];
         const qx = at[q], qy = at[q + 1], qz = at[q + 2];
         const dx = qx - px, dy = qy - py, dz = qz - pz;

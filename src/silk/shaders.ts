@@ -6,12 +6,12 @@ export const SILK_VERT = /* glsl */ `
 precision highp float;
 uniform highp sampler2D uCloth;
 uniform vec2 uRes, uGrid;
-uniform vec2 uSpan, uBefore, uSlack;
+uniform vec2 uSpan, uBefore;
 uniform float uDeep;
 out vec2 vOn, vAt;
 out vec3 vFace, vDown;
 out float vHigh;
-out vec2 vLong;
+out float vTaut;
 
 vec4 weights(float t) { float s = 1. - t; return vec4(s * s * s, 3. * t * t * t - 6. * t * t + 4., 3. * s * s * s - 6. * s * s + 4., t * t * t) / 6.; }
 vec4 slopes(float t) { float s = 1. - t; return vec4(-s * s, 3. * t * t - 4. * t, -3. * s * s + 4. * s, t * t) * .5; }
@@ -20,12 +20,13 @@ void main() {
   vec2 g = position.xy * (uGrid - 1.);
   vec2 cell = min(floor(g), uGrid - 2.), f = g - cell;
   vec4 wx = weights(f.x), wy = weights(f.y), sx = slopes(f.x), sy = slopes(f.y);
-  vec3 p = vec3(0.), across = vec3(0.), down = vec3(0.);
+  vec4 p = vec4(0.);
+  vec3 across = vec3(0.), down = vec3(0.);
   for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
-    vec3 q = texelFetch(uCloth, ivec2(clamp(cell + vec2(i, j) - 1., vec2(0.), uGrid - 1.)), 0).xyz;
+    vec4 q = texelFetch(uCloth, ivec2(clamp(cell + vec2(i, j) - 1., vec2(0.), uGrid - 1.)), 0);
     p += q * wx[i] * wy[j];
-    across += q * sx[i] * wy[j];
-    down += q * wx[i] * sy[j];
+    across += q.xyz * sx[i] * wy[j];
+    down += q.xyz * wx[i] * sy[j];
   }
   // Up the screen is up from here on.
   across.y = -across.y;
@@ -34,8 +35,7 @@ void main() {
   vDown = down;
   vHigh = p.z;
   vOn = position.xy * uSpan - uBefore;
-  // How much longer than it should be each thread is here: those that run across, and those that run down.
-  vLong = vec2(length(across), length(down)) * (uGrid - 1.) / (uRes * uSpan * uSlack);
+  vTaut = max(1., p.w);
   vAt = p.xy / uRes;
   vec2 at = vAt * 2. - 1.;
   gl_Position = vec4(at.x, -at.y, clamp(-p.z / uDeep, -1., 1.), 1.);
@@ -52,7 +52,7 @@ uniform float uTonic[16];
 in vec2 vOn, vAt;
 in vec3 vFace, vDown;
 in float vHigh;
-in vec2 vLong;
+in float vTaut;
 out vec4 colour;
 
 float sq(float x) { return x * x; }
@@ -89,15 +89,16 @@ void main() {
   float soft = sq(.5 + .5 * facing);
   // Down in a fold less light arrives.
   float deep = smoothstep(-2.2, 1.6, vHigh / uCell);
-  vec3 c = base * (.08 + .6 * soft) * mix(.5, 1., deep);
+  vec3 c = base * (.15 + .62 * soft) * mix(.72, 1., deep);
 
   // Silk shines along its threads: a long gleam where they turn to face the light, sharper one way than the other.
-  vec3 h1 = normalize(sun + eye), h2 = normalize(sky + eye);
-  float warp = pow(max(0., 1. - sq(dot(down, h1))), 26.) * pow(max(0., 1. - sq(dot(across, h1))), 9.);
+  // The light for it is low, or folds that hang straight down would never catch it.
+  vec3 h1 = normalize(vec3(-.62, .2, .8) + eye), h2 = normalize(sky + eye);
+  float warp = pow(max(0., 1. - sq(dot(down, h1))), 26.) * pow(max(0., 1. - sq(dot(across, h1))), 24.);
   float weft = pow(max(0., 1. - sq(dot(across, h2))), 15.) * pow(max(0., 1. - sq(dot(down, h2))), 5.);
-  float slub = .86 + .28 * noise(thread * vec2(.035, 1.3));
+  float slub = .94 + .12 * noise(thread * vec2(.035, 1.3));
   vec3 gleam = mix(base * 1.7 + vec3(.1, .07, .06), vec3(1., .83, .68), .34);
-  c += gleam * warp * slub * .78 * mix(.4, 1., deep);
+  c += gleam * warp * slub * .62 * mix(.4, 1., deep);
   c += mix(base, vec3(.45, .34, .62), .55) * weft * .3;
   // The two threads are dyed apart, so it changes colour where it turns away.
   float turn = 1. - n.z;
@@ -107,8 +108,8 @@ void main() {
   // more cloth there is to get through, so the folds stay dark and the light moves over them as they move.
   vec2 off = (vAt - vec2(.5, .42)) * vec2(1., .9);
   float lamp = .05 + .95 * exp(-dot(off, off) * 9.);
-  float thin = min(1.35, max(1., vLong.x) * max(1., vLong.y)) * exp(-3.2 * (1. / max(n.z, .12) - 1.)) * mix(.55, 1., deep);
-  float weave = .94 + .12 * noise(thread * vec2(1.1, .04)) * (.5 + noise(thread * vec2(.05, 1.2)));
+  float thin = min(1.35, vTaut) * exp(-1.7 * (1. / max(n.z, .12) - 1.)) * mix(.75, 1., deep);
+  float weave = .97 + .06 * noise(thread * vec2(1.1, .04)) * (.5 + noise(thread * vec2(.05, 1.2)));
   c += ((base * 1.2 + sqrt(base) * .2) * lamp + vec3(.3, .17, .09) * exp(-dot(off, off) * 24.)) * vec3(1., .9, .78) * thin * weave;
 
   // A gold thread between one chord and the next, double beside the key note. Finer ones for the voicings.
@@ -117,12 +118,11 @@ void main() {
   float edge = min(into, 1. - into);
   float key = into < .5 ? max(uTonic[at], at > 0 ? uTonic[at - 1] : 0.) : max(uTonic[at], at < 15 ? uTonic[at + 1] : 0.);
   // A thread that is pulled gets thinner.
-  vec2 fine = 1. / pow(max(vLong, 1.), vec2(2.5));
-  float seam = (1. - smoothstep(.3, 1.3, edge / px / fine.y)) * step(.5, band) * step(band, uBands - .5);
+  float seam = (1. - smoothstep(.3, 1.3, edge / px * pow(vTaut, 2.5))) * step(.5, band) * step(band, uBands - .5);
   seam += key * (1. - smoothstep(.3, 1.2, abs(edge - 6. * uBands / uRes.x) / px)) * step(.5, band) * step(band, uBands - .5);
   float level = fract(vOn.y * 5.);
   float rung = (1. - smoothstep(.2, 1.1, min(level, 1. - level) / py)) * step(.1, vOn.y) * step(vOn.y, .9);
-  vec3 gold = vec3(.95, .68, .36) * (.16 + .7 * soft + 1.1 * warp);
+  vec3 gold = vec3(.95, .68, .36) * (.16 + .7 * soft + .6 * warp);
   c = mix(c, gold, clamp(seam * .62 + rung * .13, 0., 1.));
 
   // What sounds is lit from behind, and the light spreads along the threads.
