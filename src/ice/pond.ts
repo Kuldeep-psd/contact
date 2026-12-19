@@ -2,9 +2,9 @@ import { Noise } from '../synth/effects';
 
 /** Straight sides a sheet is cut from before its corners are rounded. The shader reads them in two groups of four. */
 export const SIDES = 8;
-/** Open water kept between sheets when they are set out, in pixels. */
+/** Open water kept between sheets when they are set out. */
 const GAP = 9;
-/** Water kept clear at the sides of the screen. */
+/** Water kept clear at the sides. */
 const EDGE = 8;
 /** How far a sheet floats back after a push. Beyond this it stays where it was put. */
 const SLACK = 10;
@@ -13,7 +13,7 @@ const CALM = 4;
 /** Seconds before the same two sheets can ring each other again. */
 const REST = 0.16;
 
-/** One sheet of ice. Places are in pixels from the top left of the stage; x and y are its middle. */
+/** One sheet of ice. Places are on the stage, from its top left; x and y are its middle. */
 export interface Floe {
   x: number; y: number; vx: number; vy: number;
   /** Where it floats back to. */
@@ -37,18 +37,15 @@ export interface Push { x: number; y: number; r: number; vx: number; vy: number 
 /** The water and what floats on it: sheets set out by size, pushed about, and ringing where they meet. */
 export class Pond {
   floes: Floe[] = [];
-  width = 1;
-  height = 1;
-  private top = 0;
-  private bottom = 1;
   private clock = 0;
   /** When a hand last pushed. Until the water has calmed, sheets stay where they end up; after that they keep their places. */
   private pushed = -Infinity;
-  /** Where everything was before the Sound panel took the bottom of the water. */
-  private kept?: { bottom: number; clock: number; homes: number[][] };
   private readonly met = new Map<number, number>();
   /** Two sheets have met, at this speed in pixels a second. */
   onBump: (a: number, b: number, speed: number) => void = () => {};
+
+  /** `top` and `bottom` are the edges of the water that nothing covers. */
+  constructor(readonly width: number, readonly height: number, private readonly top: number, private readonly bottom: number) {}
 
   /** Cuts new sheets, biggest first, and sets them out. */
   fill(count: number) {
@@ -74,33 +71,6 @@ export class Pond {
     this.tidy();
   }
 
-  /** `top` and `bottom` are the edges of the water that nothing covers. */
-  resize(width: number, height: number, top: number, bottom: number) {
-    if (this.width === width && this.top === top && this.bottom === bottom) return;
-    const [sx, sy] = [width / this.width, (bottom - top) / (this.bottom - this.top)];
-    // Only the bottom moves when the Sound panel opens, and then everything goes back where it was when it closes.
-    const panel = this.width > 1 && sx === 1 && this.top === top;
-    const same = this.width > 1 && (panel || Math.abs(Math.log(sx / sy)) < 0.5);
-    if (!panel || (this.kept && this.pushed > this.kept.clock)) this.kept = undefined;
-    if (panel) this.kept ??= { bottom: this.bottom, clock: this.clock, homes: this.floes.map((f) => [f.homeX, f.homeY]) };
-    const old = this.top;
-    Object.assign(this, { width, height, top, bottom });
-    if (!this.floes.length) return;
-    // A phone turned on its side has nowhere to keep the old arrangement.
-    if (!same) return this.tidy();
-    this.size();
-    if (this.kept?.bottom === bottom) {
-      this.floes.forEach((f, i) => ([f.x, f.y] = [f.homeX, f.homeY] = this.kept!.homes[i]));
-      this.kept = undefined;
-      return;
-    }
-    for (const f of this.floes) {
-      f.homeX = f.x *= sx;
-      f.homeY = f.y = top + (f.y - old) * sy;
-    }
-    this.settle();
-  }
-
   /** Big ones are low and small ones high; all together they cover most of the water. */
   private size() {
     const n = this.floes.length;
@@ -112,7 +82,6 @@ export class Pond {
 
   /** Back to the starting order: from the biggest at the bottom, side to side, up to the smallest. */
   tidy() {
-    this.kept = undefined;
     const { floes, width } = this;
     this.size();
     const rows: Floe[][] = [[]];

@@ -8,7 +8,8 @@ const SHARED = /* glsl */ `
 float sq(float x) { return x * x; }
 precision highp float;
 uniform vec2 uRes;
-uniform float uTime, uRatio;
+uniform float uTime;
+uniform vec2 uRatio;
 // Where each wave began, how far it has come and how strong it still is.
 uniform vec4 uWaves[${WAVES}];
 // Where each hand is, whether it is on ice (1) or in water (-1), and how fast it moves.
@@ -44,7 +45,7 @@ export const WATER_FRAG = /* glsl */ `
 ${SHARED}
 out vec4 colour;
 void main() {
-  vec2 p = vec2(gl_FragCoord.x, uRes.y * uRatio - gl_FragCoord.y) / uRatio;
+  vec2 p = vec2(gl_FragCoord.x, uRes.y * uRatio.y - gl_FragCoord.y) / uRatio;
   vec2 u = p / uRes;
   vec2 s = ripple(p);
   // Still water holds a dim sky. Waves bend it.
@@ -139,7 +140,7 @@ void main() {
   vec3 e = edge(p, r);
   float d = e.x + chip;
   vec2 way = spin(e.yz, -vPlace.w);
-  float soft_ = .8 / uRatio;
+  float soft_ = .8 / min(uRatio.x, uRatio.y);
   float top = 1. - smoothstep(-soft_, soft_, d);
 
   // Under it: the wall of the slab going down, green with depth, then its shadow. Ringing lights the water round it.

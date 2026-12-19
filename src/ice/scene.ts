@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { narrow } from '../device';
 import { Pace } from '../pace';
+import { STAGE, view } from '../stage';
 import { Noise } from '../synth/effects';
 import { PARTIALS, SHEETS } from './events';
 import type { Floe, Pond } from './pond';
@@ -121,7 +122,7 @@ export class Scene {
   private readonly camera = new THREE.Camera();
   private readonly pace = new Pace(narrow);
   private readonly uniforms = {
-    uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uRatio: { value: 1 },
+    uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uRatio: { value: new THREE.Vector2(1, 1) },
     uWaves: { value: Array.from({ length: WAVES }, () => new THREE.Vector4()) }, uHands: { value: Array.from({ length: HANDS }, () => new THREE.Vector4()) },
     uGrain: { value: grain() }, uCracks: { value: cracks() },
   };
@@ -151,10 +152,12 @@ export class Scene {
   }
 
   resize(width: number, height: number) {
-    this.renderer.setPixelRatio(this.pace.ratio);
-    this.renderer.setSize(width, height, false);
+    const { ratio } = this.pace;
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(view.width, view.height, false);
     this.uniforms.uRes.value.set(width, height);
-    this.uniforms.uRatio.value = this.pace.ratio;
+    // Pixels for each unit of the stage.
+    this.uniforms.uRatio.value.set((ratio * view.width) / STAGE.width, (ratio * view.height) / STAGE.height);
   }
 
   /** How brightly a sheet glows now, 0..1. */

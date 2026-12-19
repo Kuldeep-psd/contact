@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { narrow } from '../device';
 import { Pace } from '../pace';
+import { view } from '../stage';
 import type { Cloth } from './cloth';
 import { LIGHTS, SILK_FRAG, SILK_VERT } from './shaders';
 
@@ -32,7 +33,7 @@ export class Scene {
 
   resize(width: number, height: number) {
     this.renderer.setPixelRatio(this.pace.ratio);
-    this.renderer.setSize(width, height, false);
+    this.renderer.setSize(view.width, view.height, false);
     this.uniforms.uRes.value.set(width, height);
   }
 

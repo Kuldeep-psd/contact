@@ -2,6 +2,7 @@ import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
 import { load, save } from '../settings';
+import { at, below, shown, STAGE, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
@@ -23,7 +24,7 @@ interface Hand {
   id: number;
   u: number;
   v: number;
-  /** Where they closed, and where they have the cloth now, in pixels. The pointer can be further on, as silk does not stretch. */
+  /** Where they closed, and where they have the cloth now, on the stage. The pointer can be further on, as silk does not stretch. */
   from: { x: number; y: number };
   x: number;
   y: number;
@@ -43,7 +44,7 @@ const HOLD = 0.35;
 /** How far the cloth must be drawn for a fold to stay, as a part of the whole way. */
 const FOLD = 0.14;
 /** Pixels at the bottom that belong to buttons. */
-const BELOW = narrow ? 130 : 48;
+const BELOW = [48, 130] as const;
 /** How loud the breeze's own notes are. */
 const BREATH = 0.5;
 /** Pixels around a pin that are the pin. */
@@ -55,10 +56,9 @@ export function silk(shell: Shell): Program {
   const { synth, tempo, clock } = shell;
   const settings = load(STORE, DEFAULTS);
   const scene = new Scene(canvas);
-  const cloth = new Cloth();
+  const cloth = new Cloth(STAGE.width, STAGE.height, narrow ? 56 : 72);
   const pins = new Pins(tempo);
   const hands = new Map<number, Hand>();
-  let size = { width: 1, height: 1 };
 
   let tuning: Tuning;
   /** The chord of every band, in its lowest voicing. */
@@ -233,13 +233,18 @@ export function silk(shell: Shell): Program {
   let hover: { u: number; v: number } | undefined;
   let overPin = false;
   /** A place as a part of the screen. A hand can go past its edges. */
-  const part = (p: { x: number; y: number }) => ({ x: clamp(p.x / size.width), y: clamp(p.y / size.height) });
-  /** Where a pin is. It always stays clear of the buttons, so that you can take hold of it again. */
+  const part = (p: { x: number; y: number }) => ({ x: clamp(p.x / STAGE.width), y: clamp(p.y / STAGE.height) });
+  /** Where a pin holds the cloth. */
   const place = (p: Pin) => ({
-    x: Math.max(30, Math.min(size.width - 30, p.to.x * size.width)),
-    y: Math.max(76, Math.min(size.height - BELOW, p.to.y * size.height)),
+    x: Math.max(30, Math.min(STAGE.width - 30, p.to.x * STAGE.width)),
+    y: Math.max(76, Math.min(STAGE.height - BELOW[+narrow], p.to.y * STAGE.height)),
   });
-  const spoken = ({ group, id, pitches, x, pull, open }: Hand): SilkEvent => ({ type: 'chord', group, id, pitches, x: x / size.width, pull, open });
+  /** Where in the window it is taken hold of, which is always clear of the buttons. This must not move the cloth, or the window would be heard. */
+  const grip = (p: Pin) => {
+    const { x, y } = shown(place(p).x, place(p).y);
+    return { x: Math.max(30, Math.min(view.width - 30, x)), y: Math.max(76, Math.min(view.height - below(...BELOW), y)) };
+  };
+  const spoken = ({ group, id, pitches, x, pull, open }: Hand): SilkEvent => ({ type: 'chord', group, id, pitches, x: x / STAGE.width, pull, open });
   /** Says all of a pin's chord to the engine, which begins it or, if it sounds already, only moves it. */
   const sing = (p: Pin) => {
     lit[p.group] = { u: p.u, v: p.v, open: p.open };
@@ -255,23 +260,27 @@ export function silk(shell: Shell): Program {
       sing(p);
     }
   }
+  /** The pin under a point in the window. How near that is, is how near it looks. */
   const pinAt = (x: number, y: number) =>
-    pins.list.filter((p) => !held(p)).map((p) => ({ p, far: Math.hypot(place(p).x - x, place(p).y - y) })).filter(({ far }) => far < NEAR).sort((a, b) => a.far - b.far)[0]?.p;
+    pins.list.filter((p) => !held(p)).map((p) => {
+      const on = grip(p);
+      return { p, far: Math.hypot(on.x - x, on.y - y) };
+    }).filter(({ far }) => far < NEAR).sort((a, b) => a.far - b.far)[0]?.p;
   const showCursor = () => (canvas.dataset.cursor = hands.size ? 'pull' : overPin ? 'pin' : 'open');
 
   canvas.onpointerdown = (e) => {
     if (e.button !== 0 || early()) return;
     canvas.setPointerCapture(e.pointerId);
-    const [x, y] = [e.clientX, e.clientY];
+    const { x, y } = at(e);
     const keep = settings.pinOn !== e.shiftKey;
-    const pin = pinAt(x, y);
+    const pin = pinAt(e.clientX, e.clientY);
     if (pin) {
-      const from = { x: pin.from.x * size.width, y: pin.from.y * size.height };
-      const at = place(pin);
-      const come = Math.hypot(at.x - from.x, at.y - from.y) || 1;
+      const from = { x: pin.from.x * STAGE.width, y: pin.from.y * STAGE.height };
+      const now = place(pin);
+      const come = Math.hypot(now.x - from.x, now.y - from.y) || 1;
       const more = cloth.given(come) / come;
-      const off = { x: from.x + (at.x - from.x) * more - x, y: from.y + (at.y - from.y) * more - y };
-      hands.set(e.pointerId, { group: pin.group, id: pin.id, u: pin.u, v: pin.v, from, ...at, off, at: clock(), pull: pin.pull, open: pin.open, pitches: pin.pitches, pin, keep: true });
+      const off = { x: from.x + (now.x - from.x) * more - x, y: from.y + (now.y - from.y) * more - y };
+      hands.set(e.pointerId, { group: pin.group, id: pin.id, u: pin.u, v: pin.v, from, ...now, off, at: clock(), pull: pin.pull, open: pin.open, pitches: pin.pitches, pin, keep: true });
     } else {
       const { u, v } = cloth.under(x, y);
       const { pitches, name } = chordAt(u, v);
@@ -287,14 +296,15 @@ export function silk(shell: Shell): Program {
   };
   canvas.onpointermove = (e) => {
     const h = hands.get(e.pointerId);
+    const { x, y } = at(e);
     if (!h) {
-      hover = e.pointerType === 'touch' ? undefined : cloth.under(e.clientX, e.clientY);
+      hover = e.pointerType === 'touch' ? undefined : cloth.under(x, y);
       overPin = e.pointerType !== 'touch' && !!pinAt(e.clientX, e.clientY);
       showCursor();
       return;
     }
     const others = holding().filter((o) => o.of !== h && o.of !== h.pin);
-    Object.assign(h, cloth.reach(h, h.from, { x: e.clientX + h.off.x, y: e.clientY + h.off.y }, others));
+    Object.assign(h, cloth.reach(h, h.from, { x: x + h.off.x, y: y + h.off.y }, others));
     shape(h);
   };
   function shape(h: Hand) {
@@ -302,7 +312,7 @@ export function silk(shell: Shell): Program {
     h.open = opening(h.from, h.y);
     const { pull, open } = h;
     if (h.pin) Object.assign(h.pin, { pull, open, to: part(h) });
-    send({ type: 'pull', group: h.group, pull, open, x: h.x / size.width });
+    send({ type: 'pull', group: h.group, pull, open, x: h.x / STAGE.width });
   }
   const lift = (e: PointerEvent) => {
     const h = hands.get(e.pointerId);
@@ -403,11 +413,7 @@ export function silk(shell: Shell): Program {
       for (const h of hands.values()) if (!h.pin) synth.send(spoken(h));
       for (const n of keys.values()) synth.send(struck(n));
     },
-    layout(width, height) {
-      size = { width, height };
-      scene.resize(width, height);
-      cloth.resize(width, height, narrow ? 56 : 72);
-    },
+    layout: () => scene.resize(STAGE.width, STAGE.height),
     play() {
       if (settings.breezeOn && synth.running) blow(synth.time);
       for (const p of said.keys()) if (!pins.list.includes(p)) said.delete(p);
@@ -476,14 +482,14 @@ export function silk(shell: Shell): Program {
       scene.draw(dt, now, cloth, lights.slice(0, LIGHTS), dyed.map((c) => c.tonic), front, settings.breezeOn ? 1 : 0, hands.size || !hover ? undefined : bandAt(hover.u));
 
       for (const [p, sign] of signs) {
-        const { x, y } = place(p);
+        const { x, y } = grip(p);
         // Below the fold, or above it near the bottom.
-        const at = y > size.height - BELOW - 40 ? y - 42 : y + 14;
-        sign.style.translate = `${x.toFixed(1)}px ${at.toFixed(1)}px`;
+        sign.style.translate = `${x.toFixed(1)}px ${(y + (y > view.height - below(...BELOW) - 40 ? -70 : 14)).toFixed(1)}px`;
         sign.classList.toggle('off', !gains[p.slot + 2]);
       }
       marks.forEach((m, i) => {
-        const { x, y } = cloth.where((i + 0.5) / marks.length, 0.86);
+        const on = cloth.where((i + 0.5) / marks.length, 0.86);
+        const { x, y } = shown(on.x, on.y);
         m.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
       });
     },

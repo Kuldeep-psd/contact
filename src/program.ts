@@ -53,6 +53,7 @@ export interface Program {
   reset(): void;
   /** The sound has started, or this program has just been chosen. Says all it needs to the engine. */
   wake(): void;
+  /** The window has changed, which must never be heard: see `stage.ts`. */
   layout(width: number, height: number): void;
   /** Plays what plays by itself up to `until`, on the audio clock. Runs in hidden pages too. */
   play(until: number): void;

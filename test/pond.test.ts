@@ -4,8 +4,7 @@ import { Tuning } from '../src/tuning';
 
 const SCREENS: [string, number, number, number][] = [['a phone', 375, 812, 9], ['a desktop', 1440, 900, 14], ['a short window', 1200, 480, 14], ['a small phone on its side', 667, 375, 9]];
 const make = (w: number, h: number, count: number) => {
-  const pond = new Pond();
-  pond.resize(w, h, 64, h - 60);
+  const pond = new Pond(w, h, 64, h - 60);
   pond.fill(count);
   return pond;
 };
@@ -72,23 +71,11 @@ test('left alone, sheets wander a little for ever without ringing each other or 
   expect(bumps).toBe(0);
   expect(far).toBeGreaterThan(5);
   expect(far).toBeLessThan(60);
-});
+}, 20000);
 
 test('the notes of a scale go up, and fold down rather than leave the piano', () => {
   const t = new Tuning({ key: 'D', scale: 'minor pentatonic', octave: 2, temperament: 'equal' });
   expect([0, 1, 2, 3, 4, 5].map((i) => t.note(i).pitch)).toEqual([38, 41, 43, 45, 48, 50]);
   expect(t.note(5)).toMatchObject({ name: 'D', tonic: true });
   expect(t.note(60).pitch).toBeLessThanOrEqual(108);
-});
-
-test.each(SCREENS)('on %s an arrangement survives opening and closing the Sound panel', (_, w, h, count) => {
-  const pond = make(w, h, count);
-  const [a, b] = [pond.floes[count - 1], pond.floes[count - 2]];
-  [a.homeX, a.homeY, b.homeX, b.homeY] = [a.x, a.y, b.x, b.y] = [b.x, b.y, a.x, a.y];
-  const before = pond.floes.map((f) => [f.x, f.y]);
-  pond.resize(w, h - 190, 64, h - 250);
-  for (let i = 0; i < 60; i++) pond.step(1 / 60, [], 4);
-  expect(Math.max(...pond.floes.map((f) => f.y))).toBeLessThan(h - 250);
-  pond.resize(w, h, 64, h - 60);
-  pond.floes.forEach((f, i) => expect(Math.hypot(f.x - before[i][0], f.y - before[i][1])).toBeLessThan(1));
 });

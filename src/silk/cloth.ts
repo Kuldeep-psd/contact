@@ -1,4 +1,4 @@
-/** Where the cloth is held. `u` and `v` are the place on the cloth, `x` and `y` where that has been taken, in pixels. */
+/** Where the cloth is held. `u` and `v` are the place on the cloth, `x` and `y` where that has been taken, on the stage. */
 export interface Hold { u: number; v: number; x: number; y: number; lift: number }
 
 /** How much more cloth there is than room for it where it is pulled, across and down. */
@@ -34,7 +34,7 @@ function drape(k: number, j: number) {
   return fan(k, j, 20, 24, 17) * (1 - right) + fan(k, j, 70, 34, 20) * right + 1.1 * Math.sin(k * 0.12 + j * 0.06) + 1.1 * between;
 }
 
-/** A sheet hanging from its top edge, the hem free below the screen: points joined by threads. Positions are in pixels, `z` towards you. Places on it run 0..1 over the screen. */
+/** A sheet hanging from its top edge, the hem free below the screen: points joined by threads. Positions are on the stage, `z` towards you. Places on it run 0..1 over the screen. */
 export class Cloth {
   cols = 0;
   rows = 0;
@@ -49,32 +49,25 @@ export class Cloth {
   private pulled = new Float32Array(0);
   /** For each kind of thread, how long each one is as the cloth falls, and how long it is now: a pull brings more cloth in. */
   private lengths: { calm: Float32Array; now: Float32Array; most: number }[] = [];
-  /** Pixels from one point to the next. */
+  /** How far it is from one point to the next. */
   cell = 1;
   /** What part of the screen's size the sheet has, and how far beyond the top left corner it begins. */
   readonly span = { x: ACROSS, y: DOWN };
   readonly before = { x: MARGIN, y: ABOVE };
-  private width = 1;
-  private height = 1;
   private left = 0;
   private time = 0;
 
-  /** Returns whether it is a new sheet. */
-  resize(width: number, height: number, across: number) {
-    if (width === this.width && height === this.height) return false;
-    const [w, h, was] = [this.width, this.height, this.cell];
-    this.width = width;
-    this.height = height;
+  /** `across` is how many cells there are along the longer side. */
+  constructor(private readonly width: number, private readonly height: number, across: number) {
     this.cell = Math.max(width, height) / across;
     const [cols, rows] = [width * ACROSS, height * DOWN].map((s) => Math.ceil(s / this.cell) + 1);
-    const old = this.cols === cols && this.rows === rows ? this.at : undefined;
     this.cols = cols;
     this.rows = rows;
     const n = cols * rows;
     this.at = new Float32Array(n * 4);
     this.home = new Float32Array(n * 2);
     this.rest = new Float32Array(n * 4);
-    if (!old) this.pulled = new Float32Array(n);
+    this.pulled = new Float32Array(n);
     this.fall = Float32Array.from({ length: n }, (_, i) => this.cell * drape(i % cols, Math.floor(i / cols)));
     const [gx, gy] = [(width * ACROSS) / (cols - 1), (height * DOWN) / (rows - 1)];
     for (let j = 0, i = 0; j < rows; j++)
@@ -82,7 +75,7 @@ export class Cloth {
         const [x, y] = [k * gx - width * MARGIN, j * gy - height * ABOVE];
         this.home[i * 2] = x;
         this.home[i * 2 + 1] = y;
-        this.at.set(old ? [(old[i * 4] * width) / w, (old[i * 4 + 1] * height) / h, (old[i * 4 + 2] * this.cell) / was, 1] : [x, y, this.fall[i], 1], i * 4);
+        this.at.set([x, y, this.fall[i], 1], i * 4);
       }
     this.lengths = THREADS.map(([across, down, part]) => {
       const flat = Math.hypot(across * gx, down * gy);
@@ -90,10 +83,8 @@ export class Cloth {
       return { calm, now: calm.slice(), most: part * Math.hypot(across * gx * SLACK_X, down * gy * SLACK_Y) };
     });
     this.was = this.at.slice();
-    this.left = 0;
     this.follow([]);
-    if (!old) for (let i = 0; i < 50; i++) this.step([], 0, 0);
-    return true;
+    for (let i = 0; i < 50; i++) this.step([], 0, 0);
   }
 
   /** The part of the screen a point on the grid belongs to. */

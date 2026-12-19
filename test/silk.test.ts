@@ -154,11 +154,7 @@ describe('chords', () => {
 });
 
 describe('cloth', () => {
-  const sheet = () => {
-    const c = new Cloth();
-    c.resize(1440, 900, 72);
-    return c;
-  };
+  const sheet = () => new Cloth(1440, 900, 72);
   const run = (c: Cloth, seconds: number, holds = [] as Parameters<Cloth['move']>[1], gust = 1) => {
     for (let i = 0; i < seconds * 60; i++) c.move(1 / 60, holds, (i / 600) % 1, gust);
   };
@@ -206,7 +202,7 @@ describe('cloth', () => {
     expect(Math.hypot(back.x - 700, back.y - 400)).toBeLessThan(45);
   });
 
-  test('let go, it falls back without a snap, and a window of another size finds it at rest', () => {
+  test('let go, it falls back without a snap, and comes to rest', () => {
     const c = sheet();
     run(c, 2, [{ u: 0.5, v: 0.5, x: 900, y: 450, lift: 1 }], 0);
     const tautest = () => {
@@ -219,7 +215,6 @@ describe('cloth', () => {
       expect(tautest()).toBeLessThan(held + 0.03);
     }
     run(c, 10, [], 0);
-    c.resize(2160, 1350, 72);
     const z = c.at.slice();
     run(c, 1, [], 0);
     for (let i = 2; i < z.length; i += 4) expect(Math.abs(c.at[i] - z[i])).toBeLessThan(c.cell * 0.4);
@@ -271,8 +266,5 @@ describe('cloth', () => {
     for (let k = 0; k < c.cols; k++) expect(c.at[k * 4 + 1]).toBeLessThan(0);
     for (let k = 0; k < c.cols; k++) expect(c.at[((c.rows - 1) * c.cols + k) * 4 + 1]).toBeGreaterThan(900);
     for (let j = 0; j < c.rows; j++) expect(c.at[j * c.cols * 4]).toBeLessThan(0);
-    c.resize(375, 812, 56);
-    run(c, 3);
-    expect(Math.abs(c.where(0.5, 0.5).x - 187)).toBeLessThan(25);
   });
 });

@@ -48,6 +48,36 @@ A hanging sheet of cloth. Each band across it is a chord, low on the left and hi
 | Leave Breeze on | a breeze crosses the cloth in time. It draws a soft note from each band, out of what is pinned if anything is, and each pinned chord swells as it passes |
 | `Z` `A` `Q` `1` rows | play single notes over the chords, an octave a row; arrows move them |
 
+## Beads
+
+Beads of wood, glass and metal fall on brass rods that you draw. Where one lands is its note, low on the left and high on the right, and how it bounces is the beat. Every landing falls on a sixteenth (or a triplet, or wherever it falls: **Landings** in Tune).
+
+| Do this | and |
+| --- | --- |
+| Draw a line | beads bounce on it |
+| Take hold of a line by an end, or by the middle | tilts it, or moves it, and the beat changes |
+| Tap a line | strikes it. Push its ends together, or press its ×, and it is gone |
+| Tap the wall with Stream on | a stream of beads falls from there in time. Up to eight |
+| Tap where a stream comes out | changes how often a bead falls. Drag it to move it, and press its × to stop it |
+| Turn Stream off, or hold Shift | a tap drops one bead |
+| Press **Glass beads** | changes what new beads are made of: wood thuds an octave lower, and metal is small bells an octave higher |
+| `Z` `A` `Q` `1` rows | strike notes, an octave a row; arrows move them |
+
+## Ink
+
+Drops of ink in a dish of water. Each is a tone that goes on sounding, low on the left and high on the right, and the whole picture is the sound.
+
+| Do this | and |
+| --- | --- |
+| Press on the water | ink goes in. Stay longer for more of it. Up to eight |
+| Drag at once | stirs. Fast is rough, slow is smooth |
+| Let an ink spread | its tone widens from one voice to many. Higher up it is brighter |
+| Stir two together | where they mix, each changes the other's sound |
+| Press an ink's ×, or **Wash** | washes out that one, or all |
+| Turn Ink off, or hold Shift | a press sounds only while you hold it |
+| Leave Drip on | clear drops fall in time, each with a soft note out of the ink there, and push the ink aside |
+| `Z` `A` `Q` `1` rows | play notes over it, an octave a row; arrows move them |
+
 ## Run it
 
 ```bash
@@ -59,7 +89,7 @@ npm run dev
 
 `Space` sustains keys and `Esc` stops everything, whatever is playing by itself included.
 
-**Sound**, at the bottom, is a timeline of the last 16 seconds. You and whatever plays by itself (wind and trails, waves and what you kept, or breeze and pins) have tracks of their own, with names where notes or chords begin, and M and S to mute or solo all but you. Beside them is the sound at this moment: its wave and spectrum, and the parts it is made of.
+**Sound**, at the bottom, is a timeline of the last 16 seconds. You and whatever plays by itself (wind and trails, waves and what you kept, breeze and pins, streams, or drips and inks) have tracks of their own, with names where notes or chords begin, and M and S to mute or solo all but you. Beside them is the sound at this moment: its wave and spectrum, and the parts it is made of.
 
 MIDI keyboards connect from **Tune** (velocity, aftertouch, pitch wheel ±2, sustain pedal, mod wheel and CC 74 for brightness). **Record** saves a 24-bit WAV.
 
@@ -74,10 +104,13 @@ MIDI keyboards connect from **Tune** (velocity, aftertouch, pitch wheel ±2, sus
 | `src/grass/` | `field.ts` is which pitch lives where, `player.ts` turns hands and keys into notes, `wind.ts` and `trails.ts` play by themselves, and `sway.ts`, `scene.ts` and `shaders.ts` move and draw it. |
 | `src/ice/` | `engine.ts` is the sound: each sheet is five pairs of sines that taps and rubbing give energy. `pond.ts` is how sheets float, `parts.ts` what is kept, `program.ts` the gestures and waves, `scene.ts` and `shaders.ts` the picture. |
 | `src/silk/` | `engine.ts` is the sound: each note is two sung voices that melt between two vowels. `cloth.ts` is how the cloth hangs and is pulled, `chords.ts` which chord lives where, `pins.ts` what stays and the breeze, `program.ts` the gestures, `scene.ts` and `shaders.ts` the picture. |
+| `src/beads/` | `engine.ts` is the sound: each landing is a few partials dying away. `fall.ts` works out a bead's whole flight ahead of time and lands it on the beat, `streams.ts` is what keeps falling, `program.ts` the gestures, `scene.ts` and `shaders.ts` the picture. |
+| `src/ink/` | `engine.ts` is the sound: each tone is two sines bent by others. `water.ts` is how the water moves, and the specks of ink in it that both the sound and the picture follow. `program.ts` is the gestures, `scene.ts` and `shaders.ts` carry the colour along on the graphics card. |
+| `src/stage.ts` | The fixed size that every program plays on. The window and the Sound panel only change how it is shown, never what is heard. |
 | `src/tuning.ts`, `tempo.ts`, `panel.ts`, `scope.ts` | Scales, the one beat, the Tune panel and the Sound panel. |
 
 ```bash
-npm test         # tuning, aliasing, limiter, clicks, stuck notes, trails, wind, ice, silk
+npm test         # tuning, aliasing, limiter, clicks, stuck notes, trails, wind, ice, silk, beads, ink
 npm run render   # writes phrases to renders/*.wav without a browser
 npm run build    # static site in dist/
 ```

@@ -1,7 +1,8 @@
-import { calm } from '../device';
+import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
 import { load, save } from '../settings';
+import { at, shown, STAGE } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
@@ -70,7 +71,7 @@ export function ice(shell: Shell): Program {
   const { synth, tempo, clock } = shell;
   const settings = load(STORE, DEFAULTS);
   const scene = new Scene(canvas);
-  const pond = new Pond();
+  const pond = new Pond(STAGE.width, STAGE.height, 66, STAGE.height - (narrow ? 84 : 46));
   let tuning: Tuning;
   let notes: ReturnType<Tuning['note']>[] = [];
   let marks: HTMLElement[] = [];
@@ -144,7 +145,7 @@ export function ice(shell: Shell): Program {
 
   // ---- Waves ----
 
-  /** Pixels a wave covers in a beat: a quarter of the screen, the long way. */
+  /** How far a wave goes in a beat: a quarter of the stage, the long way. */
   const pace = () => Math.max(pond.width, pond.height) / 4;
   /** How strong it still is after this many beats. */
   const fade = (beats: number) => 0.8 * Math.exp(-0.6 * beats);
@@ -343,7 +344,8 @@ export function ice(shell: Shell): Program {
   canvas.onpointerdown = (e) => {
     if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
-    const [x, y, now] = [e.clientX, e.clientY, clock()];
+    const { x, y } = at(e);
+    const now = clock();
     const on = pond.at(x, y);
     // Real pressure only: a mouse reports a constant 0.5.
     const vel = e.pointerType === 'pen' ? 0.25 + 0.75 * e.pressure : 0.62;
@@ -356,21 +358,22 @@ export function ice(shell: Shell): Program {
   };
   canvas.onpointermove = (e) => {
     const h = hands.get(e.pointerId);
+    const { x, y } = at(e);
     const now = clock();
     if (!h) {
-      hover = e.pointerType === 'touch' ? undefined : pond.at(e.clientX, e.clientY);
+      hover = e.pointerType === 'touch' ? undefined : pond.at(x, y);
       showCursor();
       return;
     }
     const dt = Math.max(0.004, now - h.moved);
-    const [dx, dy] = [e.clientX - h.x, e.clientY - h.y];
+    const [dx, dy] = [x - h.x, y - h.y];
     const far = Math.hypot(dx, dy);
     if (!far) return;
     const ease = 1 - Math.exp(-dt / 0.03);
     h.vx += (dx / dt - h.vx) * ease;
     h.vy += (dy / dt - h.vy) * ease;
-    h.x = e.clientX;
-    h.y = e.clientY;
+    h.x = x;
+    h.y = y;
     h.moved = now;
     h.gone ||= Math.hypot(h.vx, h.vy) > 60;
     if (h.kind === 'ice') rub(h);
@@ -464,13 +467,6 @@ export function ice(shell: Shell): Program {
 
   // ---- Settings ----
 
-  let sized = { width: 1, height: 1 };
-  function layout() {
-    const { width, height } = sized;
-    scene.resize(width, height);
-    pond.resize(width, height, width < 700 ? 64 : 66, height - (width < 700 && !shell.watching() ? 84 : 46));
-    pushPlaces();
-  }
   const keepButton = document.getElementById('keep')!;
   const syncButtons = () => keepButton.setAttribute('aria-pressed', String(settings.keepOn));
   keepButton.onclick = () => {
@@ -518,10 +514,7 @@ export function ice(shell: Shell): Program {
       pushPlaces();
       mix();
     },
-    layout(width, height) {
-      sized = { width, height };
-      layout();
-    },
+    layout: () => scene.resize(STAGE.width, STAGE.height),
     play: arrive,
     keys: {
       note: (key, midi, vel) => play(key, tuning.tune(midi), vel),
@@ -628,9 +621,10 @@ export function ice(shell: Shell): Program {
           const [c, s] = [Math.cos(f.turn) * f.r, Math.sin(f.turn) * f.r];
           ghosts.push({ x: f.x + r.x * c - r.y * s, y: f.y + r.y * c + r.x * s, ice: true, speed: r.speed });
         }
-        const { x, y, r: size } = pond.floes[(p.hits[0] ?? p.rubs[0]).i];
+        const first = pond.floes[(p.hits[0] ?? p.rubs[0]).i];
+        const { x, y } = shown(first.x, first.y + first.r * 0.85);
         const sign = signs.get(p)!;
-        sign.style.translate = `${x.toFixed(1)}px ${(y + size * 0.85 - 28).toFixed(1)}px`;
+        sign.style.translate = `${x.toFixed(1)}px ${(y - 28).toFixed(1)}px`;
         sign.classList.toggle('off', !on);
       }
       for (const h of hands.values()) if (h.on !== undefined) lit[h.on] = 1;
@@ -640,7 +634,8 @@ export function ice(shell: Shell): Program {
 
       if (settings.names !== 'none')
         pond.floes.forEach((f, i) => {
-          marks[i].style.transform = `translate(${f.x.toFixed(1)}px, ${f.y.toFixed(1)}px) translate(-50%, -50%)`;
+          const { x, y } = shown(f.x, f.y);
+          marks[i].style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
           marks[i].style.setProperty('--lit', scene.glow(i).toFixed(2));
         });
       // The sound follows the sheets about, but not sixty times a second.

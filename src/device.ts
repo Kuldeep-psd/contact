@@ -1,6 +1,7 @@
 /** Phones and tablets. */
 export const coarse = matchMedia('(pointer: coarse)').matches;
-export const narrow = innerWidth < 700;
+/** Phones. By the device and not the window, as they have notes of their own. */
+export const narrow = coarse && Math.min(screen.width, screen.height) < 700;
 export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Phones get fewer voices so the sound never breaks up. */
