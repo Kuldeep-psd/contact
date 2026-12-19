@@ -7,6 +7,7 @@ import { Wind } from '../src/grass/wind';
 import { SCALES } from '../src/panel';
 import { Player } from '../src/player';
 import type { SynthEvent } from '../src/synth/engine';
+import { Tempo } from '../src/tempo';
 
 const BASE: FieldOptions = { key: 'D', scale: 'minor pentatonic', octave: 2, across: 12, rows: 6, climb: 2, snap: 0.5, temperament: 'equal' };
 const field = new Field(BASE);
@@ -108,8 +109,7 @@ test.each(['glide', 'strum'] as const)('no note is ever left hanging (%s)', (sli
 
 test('a trail repeats exactly, in time, and follows when moved', () => {
   const sent: SynthEvent[] = [];
-  const trails = new Trails(field, (e) => sent.push(e));
-  trails.bpm = 120;
+  const trails = new Trails(field, new Tempo(120), (e) => sent.push(e));
   const points = Array.from({ length: 41 }, (_, i) => ({ x: 0.1 + i * 0.01, y: 0.2 + 0.004 * i, t: i * 0.05 }));
   const trail = trails.add(points, 10)!;
   expect(trail.beats).toBe(4);
@@ -135,7 +135,7 @@ test('a trail repeats exactly, in time, and follows when moved', () => {
 
 test('a trail rejoins the beat after a long pause without a burst', () => {
   const sent: SynthEvent[] = [];
-  const trails = new Trails(field, (e) => sent.push(e));
+  const trails = new Trails(field, new Tempo(), (e) => sent.push(e));
   trails.add(Array.from({ length: 20 }, (_, i) => ({ x: 0.1 + i * 0.03, y: 0.4, t: i * 0.1 })), 0);
   trails.tick(0.1, 0.25);
   sent.length = 0;
@@ -147,7 +147,7 @@ test('a trail rejoins the beat after a long pause without a burst', () => {
 test('the wind plays in key at a musical pace, and arpeggiates held notes', () => {
   const run = (held: { pitch: number; x: number; y: number }[], amount = 0.6) => {
     const sent: SynthEvent[] = [];
-    const w = new Wind(field, (e) => sent.push(e));
+    const w = new Wind(field, new Tempo(), (e) => sent.push(e));
     w.amount = amount;
     for (let t = 0; t < 240; t += 0.025) w.tick(t, t + 0.15, held, held.length ? 1 : 0, 0);
     return ons(sent);
@@ -188,4 +188,30 @@ test('dragging leaves an unbroken path that springs back', () => {
   for (let x = 0.25; x < 0.75; x += 0.02) expect(trodden(x)).toBeGreaterThan(0.35);
   for (let i = 0; i < 300; i++) s.update(1 / 30, []);
   expect(Math.max(...s.state.filter((_, i) => i % 4 === 3))).toBeLessThan(0.02);
+});
+
+test('changing tempo mid-loop never bunches notes up, and wind and trails stay on one beat', () => {
+  const tempo = new Tempo(72);
+  const sent: (On & { now: number })[] = [];
+  let now = 0.013;
+  const keep = (e: SynthEvent) => e.type === 'on' && sent.push({ ...e, now });
+  const trails = new Trails(field, tempo, keep);
+  const wind = new Wind(field, tempo, keep);
+  const line = Array.from({ length: 80 }, (_, i) => ({ x: 0.1 + 0.01 * i, y: 0.5 + 0.3 * Math.sin(i / 6), t: i * 0.05 }));
+  const trail = trails.add(line, now)!;
+  const gap = (60 / 150) * Math.min(...trail.notes.slice(1).map((n, i) => n.beat - trail.notes[i].beat));
+  for (; now < 40; now += 0.025) {
+    if (now > 10) tempo.set(150, now);
+    if (now > 20) tempo.set(50, now);
+    if (now > 30) tempo.set(97, now);
+    trails.tick(now, now + 0.15);
+    wind.tick(now, now + 0.15, [], 0, 0);
+    for (const e of sent) if (e.now === now && e.kind === 'swell') expect(Math.abs(tempo.beatAt(e.at!) - Math.round(tempo.beatAt(e.at!)))).toBeLessThan(0.08);
+  }
+  for (const e of sent) expect(e.at! - e.now).toBeGreaterThan(-0.031);
+  const loop = sent.filter((e) => e.id >= 2e6).map((e) => e.at!);
+  expect(loop.length).toBeGreaterThan(60);
+  // The 150 ms already sent ahead may land a little early or late against the new tempo, but nothing piles up.
+  const close = loop.slice(1).filter((t, i) => t - loop[i] < gap * 0.5).length;
+  expect(close).toBeLessThanOrEqual(3);
 });

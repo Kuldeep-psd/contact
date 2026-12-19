@@ -12,6 +12,7 @@ import { Player } from './player';
 import { DEFAULT_SETTINGS, loadSettings, POLYPHONY, saveSettings, type Settings } from './settings';
 import type { SynthEvent } from './synth/engine';
 import { Synth } from './synth/synth';
+import { Tempo } from './tempo';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('field');
@@ -46,8 +47,9 @@ const player = new Player(field, {
     if (synth.running && strength > 0.2) scene.shed(p, 1 + Math.round(strength * 3), 2 + 5 * settings.length);
   },
 });
-const wind = new Wind(field, synth.send);
-const trails = new Trails(field, synth.send);
+const tempo = new Tempo(settings.bpm);
+const wind = new Wind(field, tempo, synth.send);
+const trails = new Trails(field, tempo, synth.send);
 
 // ---- Settings ----
 
@@ -62,7 +64,7 @@ const pushSound = () => {
     },
   });
   wind.amount = settings.wind;
-  wind.bpm = trails.bpm = bpm;
+  tempo.set(bpm, synth.time);
   player.slide = settings.slide;
 };
 
@@ -82,7 +84,7 @@ function layout() {
     return m;
   });
   labels.replaceChildren(...marks);
-  showTrails();
+  trailsChanged = true;
   $('place').textContent = `${settings.key} ${settings.scale}`;
 }
 
@@ -184,26 +186,46 @@ let drawing = false;
 const setDrawing = (on: boolean) => {
   drawing = on;
   trailButton.setAttribute('aria-pressed', String(on));
-  document.body.classList.toggle('drawing', on);
+  showCursor();
 };
 trailButton.onclick = () => setDrawing(!drawing);
 
-const crosses = $('trails');
+// Moving a trail changes it many times between frames; the grass and the buttons catch up once per frame.
+let trailsChanged = true;
+trails.onChange = () => (trailsChanged = true);
+const crosses = new Map<Trail, HTMLButtonElement>();
 function showTrails() {
+  trailsChanged = false;
   const open = [...hands.values()].flatMap((h) => (h.kind === 'draw' ? [h.points] : []));
   sway.tread([...trails.list.map((t) => t.points), ...open]);
-  crosses.replaceChildren(
-    ...trails.list.map((t, i) => {
-      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: '×', title: 'Remove this trail' });
-      b.setAttribute('aria-label', `Remove trail ${i + 1}, ${t.beats} beats`);
-      b.style.left = `${t.points[0].x * 100}%`;
-      b.style.bottom = `${aim(t.points[0].y) * 100}%`;
+  for (const [t, b] of crosses)
+    if (!trails.list.includes(t)) {
+      b.remove();
+      crosses.delete(t);
+    }
+  for (const t of trails.list) {
+    let b = crosses.get(t);
+    if (!b) {
+      b = Object.assign(document.createElement('button'), { type: 'button', textContent: '×', title: 'Remove this trail' });
+      b.setAttribute('aria-label', `Remove trail ${t.id}, ${t.beats} beats`);
       b.onclick = () => trails.remove(t);
-      return b;
-    }),
-  );
+      crosses.set(t, b);
+      $('trails').append(b);
+    }
+    b.style.left = `${t.points[0].x * 100}%`;
+    b.style.bottom = `${aim(t.points[0].y) * 100}%`;
+  }
 }
-trails.onChange = showTrails;
+
+/** The trail under the pointer, or in hand. It lights up to show it can be moved. */
+let hot: Trail | undefined;
+let shiftDown = false;
+/** The cursor always says what a press would do, and what it is doing. */
+function showCursor() {
+  const busy = [...hands.values()][0];
+  const trailing = drawing || shiftDown;
+  canvas.dataset.cursor = busy ? (busy.kind === 'draw' ? 'drawing' : 'holding') : trailing && !hot ? 'draw' : 'grab';
+}
 const pluck = (tuft: Field['tufts'][number], vel: number) =>
   synth.send({ type: 'on', id: 3e6 + plucks++, kind: 'pluck', pitch: tuft.pitch, vel, timbre: 0.4, x: tuft.x, y: tuft.y });
 let plucks = 0;
@@ -215,17 +237,19 @@ canvas.onpointerdown = (e) => {
   const p = place(e);
   const now = clock();
   if (drawing || e.shiftKey) {
-    const trail = trails.at(p);
-    if (trail) hands.set(e.pointerId, { kind: 'move', trail, ...p });
+    hot = trails.at(p);
+    if (hot) hands.set(e.pointerId, { kind: 'move', trail: hot, ...p });
     else {
       const tuft = field.tuftAt(p.x, p.y);
-      hands.set(e.pointerId, { kind: 'draw', points: [{ ...p, t: 0 }], from: now, last: null });
-      if (field.distance(tuft, p) < 0.44) pluck(tuft, 0.5);
+      const on = field.distance(tuft, p) < 0.44;
+      hands.set(e.pointerId, { kind: 'draw', points: [{ ...p, t: 0 }], from: now, last: on ? tuft : null });
+      if (on) pluck(tuft, 0.5);
     }
   } else {
     hands.set(e.pointerId, { kind: 'play' });
     player.press(`hand-${e.pointerId}`, p, force(e), now);
   }
+  showCursor();
   if (panel.classList.contains('open') && innerWidth < 700) openPanel(false);
 };
 canvas.onpointermove = (e) => {
@@ -233,7 +257,12 @@ canvas.onpointermove = (e) => {
   const p = place(e);
   const hand = hands.get(e.pointerId);
   if (!hand) {
-    if (e.pointerType !== 'touch') player.brush(p, now);
+    if (e.pointerType === 'touch') return;
+    // While aiming a trail, passing over the grass should not play it.
+    hot = drawing || e.shiftKey ? trails.at(p) : undefined;
+    if (drawing || e.shiftKey) player.leave();
+    else player.brush(p, now);
+    showCursor();
   } else if (hand.kind === 'play') player.drag(`hand-${e.pointerId}`, p, force(e), now);
   else if (hand.kind === 'move') {
     trails.move(hand.trail, p.x - hand.x, p.y - hand.y);
@@ -243,7 +272,7 @@ canvas.onpointermove = (e) => {
     if (field.distance(last, p) < 0.08) return;
     for (const { tuft } of crossed(field, last, p, hand.last)) pluck((hand.last = tuft), 0.45);
     hand.points.push({ ...p, t: now - hand.from });
-    showTrails();
+    sway.press(last, p);
   }
 };
 const lift = (e: PointerEvent) => {
@@ -252,12 +281,18 @@ const lift = (e: PointerEvent) => {
   hands.delete(e.pointerId);
   if (hand?.kind === 'play') player.lift(`hand-${e.pointerId}`, clock());
   if (hand?.kind === 'draw') {
-    if (!synth.running || !trails.add(hand.points, synth.time)) showTrails();
+    // Too short to be a trail: let the grass up again.
+    if (!synth.running || !trails.add(hand.points, synth.time)) trailsChanged = true;
   }
+  if (e.pointerType === 'touch') hot = undefined;
+  showCursor();
 };
 canvas.onpointerup = lift;
 canvas.onpointercancel = lift;
-canvas.onpointerleave = () => player.leave();
+canvas.onpointerleave = () => {
+  player.leave();
+  if (!hands.size) hot = undefined;
+};
 canvas.oncontextmenu = (e) => e.preventDefault();
 document.addEventListener('touchend', () => synth.wake(), { passive: true });
 
@@ -267,6 +302,10 @@ const ROWS = ['KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash', 'KeyA Key
 const shift = { col: 0, row: 0 };
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 addEventListener('keydown', (e) => {
+  if (e.key === 'Shift') {
+    shiftDown = true;
+    showCursor();
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const onControl = (e.target as HTMLElement).matches('input, select, button');
   if (e.code === 'Escape') {
@@ -295,14 +334,21 @@ addEventListener('keydown', (e) => {
   if (tuft) player.down(`key-${e.code}`, tuft.pitch, e.shiftKey ? 0.9 : 0.6, tuft, clock());
 });
 addEventListener('keyup', (e) => {
+  if (e.key === 'Shift') {
+    shiftDown = false;
+    if (!drawing && !hands.size) hot = undefined;
+    showCursor();
+  }
   if (e.code === 'Space') player.setPedal(false);
   player.up(`key-${e.code}`);
 });
 // Keys and fingers released while the page is out of sight are never reported.
 const letGo = () => {
   hands.clear();
+  shiftDown = false;
   player.release();
-  showTrails();
+  trailsChanged = true;
+  showCursor();
 };
 addEventListener('blur', letGo);
 // After a click, the space bar should sustain, not press the same button again.
@@ -353,10 +399,20 @@ function frame() {
   seen = fresh;
   // Grass under a hand is always lit; the rest is as bright as it is loud.
   const own = synth.running ? player.notes.map((n) => ({ ...n, level: 0.16 })) : [];
-  sway.light([...synth.voices, ...own]);
+  if (hot && !trails.list.includes(hot)) hot = undefined;
+  const reach = hot ? hot.points.filter((_, i) => i % 3 === 0).map(({ x, y }) => ({ x, y, level: 0.05 })) : [];
+  sway.light([...synth.voices, ...own, ...reach]);
+  if (trailsChanged) showTrails();
   player.step(dt, now);
   const heads = synth.running ? trails.heads(synth.time - synth.latency).map((h) => ({ ...h, held: false, wake: 0 })) : [];
-  sway.update(dt, [...player.touches(now), ...heads]);
+  // A hand drawing a trail lights its line as it goes, just as a drag does.
+  const pens = [...hands.values()].flatMap((h) => {
+    if (h.kind !== 'draw') return [];
+    const [b, a = b] = h.points.slice(-2).reverse();
+    const moving = b !== a && now - h.from - b.t < 0.08 ? 1 / Math.max(0.008, b.t - a.t) : 0;
+    return [{ x: b.x, y: b.y, vx: (b.x - a.x) * moving, vy: (b.y - a.y) * moving, held: true, wake: 1 }];
+  });
+  sway.update(dt, [...player.touches(now), ...heads, ...pens]);
   scene.draw(dt, now, settings.windOn ? 0.35 + 0.65 * settings.wind : 0.12);
 
   if (settings.names !== 'none')

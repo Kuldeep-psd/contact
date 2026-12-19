@@ -23,7 +23,7 @@ export class Sway {
   readonly state = new Float32Array(CELLS * 4);
   private readonly vel = new Float32Array(CELLS * 2);
   private readonly lit = new Float32Array(CELLS);
-  private worn = new Float32Array(CELLS * 3);
+  private readonly worn = new Float32Array(CELLS * 3);
   /** The path a moving hand leaves: lean across, lean away, strength. It springs back by itself. */
   private readonly wake = new Float32Array(CELLS * 3);
   private left = 0;
@@ -59,38 +59,41 @@ export class Sway {
     });
   }
 
-  /** Presses grass down along paths, leaning the way each was drawn. */
+  /** Presses one stretch of a path into a layer, leaning the way it goes. */
+  private stroke(layer: Float32Array, a: { x: number; y: number }, b: { x: number; y: number }, reach: number, strength: number) {
+    const dx = (b.x - a.x) * this.aspect;
+    const dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 0.0008) return;
+    // Fill in between reports, so a fast hand leaves a line and not a row of dots.
+    const steps = Math.min(24, Math.ceil(length / 0.025));
+    for (let s = 1; s <= steps; s++)
+      this.around(a.x + ((b.x - a.x) * s) / steps, a.y + ((b.y - a.y) * s) / steps, reach, (c, w) => {
+        const on = w * strength;
+        if (on > layer[c * 3 + 2]) {
+          layer[c * 3] = (1.4 * dx * on) / length;
+          layer[c * 3 + 1] = (1.4 * dy * on) / length;
+          layer[c * 3 + 2] = on;
+        }
+      });
+  }
+
+  /** Adds one stretch to a path that stays pressed. */
+  press(a: { x: number; y: number }, b: { x: number; y: number }) {
+    this.stroke(this.worn, a, b, 0.04, 1);
+  }
+
+  /** Starts the pressed paths over: for when one has moved or gone. */
   tread(paths: { x: number; y: number }[][]) {
-    const worn = new Float32Array(CELLS * 3);
-    for (const p of paths)
-      for (let i = 1; i < p.length; i++) {
-        const dx = (p[i].x - p[i - 1].x) * this.aspect;
-        const dy = p[i].y - p[i - 1].y;
-        const len = Math.hypot(dx, dy) || 1;
-        this.around(p[i].x, p[i].y, 0.04, (c, w) => {
-          if (w > worn[c * 3 + 2]) worn.set([(1.4 * dx * w) / len, (1.4 * dy * w) / len, w], c * 3);
-        });
-      }
-    this.worn = worn;
+    this.worn.fill(0);
+    for (const p of paths) for (let i = 1; i < p.length; i++) this.press(p[i - 1], p[i]);
   }
 
   private leaveWake(dt: number, touches: Touch[]) {
     const { wake } = this;
     const fade = Math.exp(-dt / 1.5);
     for (let i = 0; i < wake.length; i++) wake[i] *= fade;
-    for (const t of touches) {
-      const dx = t.vx * this.aspect * dt;
-      const dy = t.vy * dt;
-      const length = Math.hypot(dx, dy);
-      if (!t.wake || length < 0.0008) continue;
-      // Fill in between frames, so a fast drag leaves a line and not a row of dots.
-      const steps = Math.min(12, Math.ceil(length / 0.025));
-      for (let s = 0; s < steps; s++)
-        this.around(t.x - (t.vx * dt * s) / steps, t.y - (t.vy * dt * s) / steps, 0.058, (c, w) => {
-          const on = w * t.wake;
-          if (on > wake[c * 3 + 2]) wake.set([(1.35 * dx * on) / length, (1.35 * dy * on) / length, on], c * 3);
-        });
-    }
+    for (const t of touches) if (t.wake) this.stroke(wake, { x: t.x - t.vx * dt, y: t.y - t.vy * dt }, t, 0.058, t.wake);
   }
 
   update(dt: number, touches: Touch[]) {

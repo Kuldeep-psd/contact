@@ -1,5 +1,6 @@
 import { Noise } from '../synth/effects';
 import type { SynthEvent } from '../synth/engine';
+import type { Tempo } from '../tempo';
 import type { Field, Tuft } from './field';
 import { gust } from './gust';
 
@@ -32,9 +33,8 @@ export interface HeldNote {
  */
 export class Wind {
   amount = 0.6;
-  bpm = 72;
-  private next = 0;
-  private step = 0;
+  /** Sixteenths since the shared beat began. */
+  private step = -1;
   private id = 1e6;
   private readonly noise = new Noise(2027);
   private readonly loops: Slot[][];
@@ -42,7 +42,7 @@ export class Wind {
   private presence = 0;
   private last = 0;
 
-  constructor(public field: Field, private readonly send: (e: SynthEvent) => void) {
+  constructor(public field: Field, private readonly tempo: Tempo, private readonly send: (e: SynthEvent) => void) {
     this.loops = LOOPS.map((l) => Array.from({ length: l.length }, (_, i) => this.slot(i)));
   }
 
@@ -71,19 +71,16 @@ export class Wind {
   tick(now: number, until: number, held: HeldNote[], active: number, clock: number) {
     this.presence += (active - this.presence) * (1 - Math.exp(-Math.max(0, now - this.last) / (active > this.presence ? 0.3 : 6)));
     this.last = now;
-    if (this.next < now) this.next = now + 0.05;
-    while (this.next < until) {
-      this.play(this.next, held, clock);
-      const pair = 30 / this.bpm;
-      this.next += this.step % 2 === 0 ? pair * SWING : pair * (1 - SWING);
-      this.step++;
-    }
+    const when = (step: number) => this.tempo.timeAt(Math.floor(step / 2) / 2 + (step % 2 ? SWING / 2 : 0));
+    // Starting, or after a pause: join in at the next step.
+    if (this.step < 0 || when(this.step) < now - 0.03) this.step = Math.max(0, Math.ceil(this.tempo.beatAt(now + 0.02) * 4));
+    for (; when(this.step) < until; this.step++) this.play(Math.max(now, when(this.step)), held, clock);
   }
 
   stop() {
     for (const id of this.swells) this.send({ type: 'off', id });
     this.swells = [];
-    this.next = 0;
+    this.step = -1;
   }
 
   private play(at: number, held: HeldNote[], clock: number) {

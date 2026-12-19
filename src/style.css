@@ -29,8 +29,10 @@ body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color
   border-radius: 50%; background: var(--haze); font-size: 18px; line-height: 26px; padding: 0;
 }
 #trails button::after { content: ''; position: absolute; inset: -8px; }
-#field:active { cursor: grabbing; }
-.drawing #field { cursor: crosshair; }
+/* What a press would do, then what it is doing. */
+#field[data-cursor='holding'] { cursor: grabbing; }
+#field[data-cursor='draw'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' fill='none'%3E%3Ccircle cx='18' cy='18' r='11' stroke='%23232b1c' stroke-width='4.5'/%3E%3Ccircle cx='18' cy='18' r='11' stroke='%23fff3cf' stroke-width='2'/%3E%3Ccircle cx='18' cy='18' r='3.2' fill='%23fff3cf' stroke='%23232b1c' stroke-width='1.2'/%3E%3C/svg%3E") 18 18, crosshair; }
+#field[data-cursor='drawing'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' fill='none'%3E%3Ccircle cx='18' cy='18' r='15' stroke='%23fff3cf' stroke-opacity='.55' stroke-width='3'/%3E%3Ccircle cx='18' cy='18' r='8.5' fill='%23ffd977' stroke='%23232b1c' stroke-width='1.6'/%3E%3C/svg%3E") 18 18, crosshair; }
 
 button, select { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 :where(button, select, input):focus-visible { outline: 2px solid var(--seed); outline-offset: 3px; }
