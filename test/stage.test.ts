@@ -45,6 +45,10 @@ test.each([[1920, 1012], [1440, 520], [820, 1106], [720, 900], [2560, 1080]])('i
   const { x, y } = even.shown(333, 222);
   const back = even.at({ clientX: x + 40, clientY: y + 12 });
   expect([back.x, back.y].map((n) => +n.toFixed(6))).toEqual([333, 222]);
+  // And the same thing can be found in a picture of another shape.
+  const there = even.shown(back.x, back.y, { width: 1180, height: 820 });
+  Object.assign(view, { left: 0, top: 0, width: 1180, height: 820 });
+  expect(there).toEqual(even.shown(back.x, back.y));
 });
 
 test('every computer and tablet has one stage whatever its window, and every phone another whichever way it is held', async () => {

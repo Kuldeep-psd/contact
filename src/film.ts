@@ -1,7 +1,7 @@
 import { film as fine } from './asked';
 import type { Program } from './program';
 import { PROGRAMS } from './programs';
-import { view } from './stage';
+import { even, view } from './stage';
 import { hear, type Sound } from './synth/synth';
 import type { Noted, Take } from './take';
 import { Tempo } from './tempo';
@@ -60,6 +60,13 @@ const make: Make = ({ program: id, from, acts }, width, height) => {
 
   const seen = { ...from.view };
   const hands = new Map<number, Film['hands'][number]>();
+  /** Which part of the picture a hand is over. Ice keeps its shape, so there it is by what is under the hand: the window may have had another shape by then. */
+  const part = (e: { clientX: number; clientY: number }) => {
+    if (id !== 'ice') return { x: (e.clientX - seen.left) / seen.width, y: (e.clientY - seen.top) / seen.height };
+    const on = even.at(e);
+    const { x, y } = even.shown(on.x, on.y, size);
+    return { x: x / size.width, y: y / size.height };
+  };
   function again(a: Noted) {
     synth.time = a.at;
     now = Math.max(now, a.clock);
@@ -73,7 +80,7 @@ const make: Make = ({ program: id, from, acts }, width, height) => {
       case 'pointer': {
         const { type, id: pointerId, kind: pointerType, button, buttons, shift: shiftKey, pressure, x: clientX, y: clientY } = a.with;
         if (type === 'pointerleave' || ((type === 'pointerup' || type === 'pointercancel') && pointerType === 'touch')) hands.delete(pointerId);
-        else hands.set(pointerId, { x: (clientX - seen.left) / seen.width, y: (clientY - seen.top) / seen.height, down: buttons > 0, since: a.at - from.at });
+        else hands.set(pointerId, { ...part({ clientX, clientY }), down: buttons > 0, since: a.at - from.at });
         return void canvas.dispatchEvent(new PointerEvent(type, { pointerId, pointerType, button, buttons, shiftKey, pressure, clientX, clientY, bubbles: true }));
       }
       case 'click':
