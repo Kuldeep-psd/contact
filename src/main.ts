@@ -1,6 +1,7 @@
 import { fit, read, type Arrangement } from './arrangement';
 import { STAGE_KEPT } from './asked';
 import { path, played } from './buttons';
+import { count, startCounting } from './count';
 import { coarse, LATENCY, narrow, POLYPHONY } from './device';
 import { connectMidi } from './midi';
 import { buildPanel } from './panel';
@@ -249,13 +250,19 @@ const recording: Recording = new Recording({
   openFile: (file) => void openFile(file),
 });
 
+/** The program on screen was played, by hand or by key. */
+function begun() {
+  document.body.classList.remove('fresh');
+  count('Played');
+  count(`Played ${PROGRAMS[id].name}`);
+}
 // What is done is noted before it is done.
 for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave'] as const)
   document.addEventListener(type, (e) => {
     if (e.target !== stageOf()) return;
     if (type === 'pointerdown') {
       recording.quiet();
-      document.body.classList.remove('fresh');
+      begun();
     }
     recorder.note({ do: 'pointer', with: { type, id: e.pointerId, kind: e.pointerType, button: e.button, buttons: e.buttons, shift: e.shiftKey, pressure: e.pressure, x: e.clientX, y: e.clientY } });
   }, true);
@@ -272,7 +279,7 @@ function watchKeys({ keys }: Program) {
     all[name] = (...args) => {
       if (inside) return play.apply(keys, args);
       recorder.note({ do: 'key', with: [name, args] });
-      if (name === 'note' || name === 'place') document.body.classList.remove('fresh');
+      if (name === 'note' || name === 'place') begun();
       inside = true;
       try {
         return play.apply(keys, args);
@@ -560,3 +567,4 @@ const { program: saved } = load('contact', { program: 'grass' });
 // Another tab may have chosen something else since.
 void choose([...left.keys()][0] ?? (saved in PROGRAMS ? (saved as ProgramId) : 'grass'));
 frame();
+startCounting();

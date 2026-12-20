@@ -1,4 +1,5 @@
 import type { Arrangement } from './arrangement';
+import { count } from './count';
 import { cutWav } from './synth/wav';
 import { PEAK, type Recorder, type Take } from './take';
 import { LONGEST, Told, video } from './video';
@@ -190,6 +191,7 @@ export class Recording {
     if (kind === 'arrangement') {
       // Not called JSON, or some browsers would add that to its name.
       download(new Blob([JSON.stringify(this.host.arrangement())], { type: 'application/octet-stream' }), `${this.host.title()}.contact`);
+      count('Saved arrangement');
       return;
     }
     if (!take) return;
@@ -218,6 +220,7 @@ export class Recording {
         this.show();
       }
     }
+    count(`Saved ${kind}`);
     if (this.take === take) this.saved = true;
   }
 
