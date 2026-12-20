@@ -2,14 +2,16 @@
 export const WAVES = 8;
 export const HANDS = 4;
 
-/** Everything is in pixels from the top left of the stage. */
+/** Everything is in units of the stage, from its top left. The view may go on past its edges. */
 const SHARED = /* glsl */ `
 // Not pow(x, 2.), which is undefined below 0.
 float sq(float x) { return x * x; }
 precision highp float;
+// The size of the view, where its top left corner is, and the pixels for each unit.
 uniform vec2 uRes;
+uniform vec2 uFrom;
 uniform float uTime;
-uniform vec2 uRatio;
+uniform float uRatio;
 // Where each wave began, how far it has come and how strong it still is.
 uniform vec4 uWaves[${WAVES}];
 // Where each hand is, whether it is on ice (1) or in water (-1), and how fast it moves.
@@ -45,8 +47,8 @@ export const WATER_FRAG = /* glsl */ `
 ${SHARED}
 out vec4 colour;
 void main() {
-  vec2 p = vec2(gl_FragCoord.x, uRes.y * uRatio.y - gl_FragCoord.y) / uRatio;
-  vec2 u = p / uRes;
+  vec2 u = vec2(gl_FragCoord.x, uRes.y * uRatio - gl_FragCoord.y) / uRatio / uRes;
+  vec2 p = u * uRes + uFrom;
   vec2 s = ripple(p);
   // Still water holds a dim sky. Waves bend it.
   vec2 q = u + s * .035;
@@ -76,6 +78,7 @@ const BOX = /* glsl */ `float box(float r) { return r * 1.65 + 34.; }`;
 export const ICE_VERT = /* glsl */ `
 ${BOX}
 uniform vec2 uRes;
+uniform vec2 uFrom;
 // Place, size, turn. The sides: facing and distance. Levels of the five partials, then how formed the figure is,
 // how lit it is, how loud. Lean, seed, whether it is the key note.
 in vec4 aPlace, aNxA, aNxB, aNyA, aNyB, aHA, aHB, aLevel, aMore, aLook;
@@ -85,7 +88,7 @@ void main() {
   vAt = position.xy * box(aPlace.z);
   vPlace = aPlace; nxA = aNxA; nxB = aNxB; nyA = aNyA; nyB = aNyB; hA = aHA; hB = aHB;
   vLevel = aLevel; vMore = aMore; vLook = aLook;
-  vec2 p = (aPlace.xy + vAt) / uRes * 2. - 1.;
+  vec2 p = (aPlace.xy + vAt - uFrom) / uRes * 2. - 1.;
   gl_Position = vec4(p.x, -p.y, 0., 1.);
 }
 `;
@@ -140,7 +143,7 @@ void main() {
   vec3 e = edge(p, r);
   float d = e.x + chip;
   vec2 way = spin(e.yz, -vPlace.w);
-  float soft_ = .8 / min(uRatio.x, uRatio.y);
+  float soft_ = .8 / uRatio;
   float top = 1. - smoothstep(-soft_, soft_, d);
 
   // Under it: the wall of the slab going down, green with depth, then its shadow. Ringing lights the water round it.
@@ -197,7 +200,7 @@ void main() {
   c += SUN * vec3(.34, .29, .24) * min(1.2, warm);
   c += vec3(.5, .66, .66) * dot(ripple(here), LIGHT) * .42;
   // The sky lies on it, and slides as it leans.
-  vec2 sky = here / uRes + lean * .16;
+  vec2 sky = (here - uFrom) / uRes + lean * .16;
   float sun = exp(-length((sky - vec2(.1, -.12)) * vec2(1., .8)) * 2.1);
   c += SUN * sun * .34 + vec3(.05, .09, .1) * smoothstep(.45, .8, texture(uGrain, sky * .6 + .2).r);
 

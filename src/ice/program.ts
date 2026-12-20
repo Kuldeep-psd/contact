@@ -3,7 +3,7 @@ import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
 import { load, save } from '../settings';
-import { at, shown, STAGE } from '../stage';
+import { even, STAGE } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
@@ -345,7 +345,7 @@ export function ice(shell: Shell): Program {
   canvas.onpointerdown = (e) => {
     if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
-    const { x, y } = at(e);
+    const { x, y } = even.at(e);
     const now = clock();
     const on = pond.at(x, y);
     // Real pressure only: a mouse reports a constant 0.5.
@@ -359,7 +359,7 @@ export function ice(shell: Shell): Program {
   };
   canvas.onpointermove = (e) => {
     const h = hands.get(e.pointerId);
-    const { x, y } = at(e);
+    const { x, y } = even.at(e);
     const now = clock();
     if (!h) {
       hover = e.pointerType === 'touch' ? undefined : pond.at(x, y);
@@ -521,7 +521,7 @@ export function ice(shell: Shell): Program {
       pushPlaces();
       mix();
     },
-    layout: () => scene.resize(STAGE.width, STAGE.height),
+    layout: () => scene.resize(),
     play: arrive,
     keys: {
       note: (key, midi, vel) => play(key, tuning.tune(midi), vel),
@@ -630,7 +630,7 @@ export function ice(shell: Shell): Program {
           ghosts.push({ x: f.x + r.x * c - r.y * s, y: f.y + r.y * c + r.x * s, ice: true, speed: r.speed });
         }
         const first = pond.floes[(p.hits[0] ?? p.rubs[0]).i];
-        const { x, y } = shown(first.x, first.y + first.r * 0.85);
+        const { x, y } = even.shown(first.x, first.y + first.r * 0.85);
         const sign = signs.get(p)!;
         sign.style.translate = `${x.toFixed(1)}px ${(y - 28).toFixed(1)}px`;
         sign.classList.toggle('off', !on);
@@ -642,7 +642,7 @@ export function ice(shell: Shell): Program {
 
       if (settings.names !== 'none')
         pond.floes.forEach((f, i) => {
-          const { x, y } = shown(f.x, f.y);
+          const { x, y } = even.shown(f.x, f.y);
           marks[i].style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
           marks[i].style.setProperty('--lit', scene.glow(i).toFixed(2));
         });

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { narrow } from '../device';
 import { Pace } from '../pace';
-import { STAGE, view } from '../stage';
+import { even, view } from '../stage';
 import { Noise } from '../synth/effects';
 import { PARTIALS, SHEETS } from './events';
 import type { Floe, Pond } from './pond';
@@ -122,7 +122,7 @@ export class Scene {
   private readonly camera = new THREE.Camera();
   private readonly pace = new Pace(narrow);
   private readonly uniforms = {
-    uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uRatio: { value: new THREE.Vector2(1, 1) },
+    uRes: { value: new THREE.Vector2(1, 1) }, uFrom: { value: new THREE.Vector2() }, uTime: { value: 0 }, uRatio: { value: 1 },
     uWaves: { value: Array.from({ length: WAVES }, () => new THREE.Vector4()) }, uHands: { value: Array.from({ length: HANDS }, () => new THREE.Vector4()) },
     uGrain: { value: grain() }, uCracks: { value: cracks() },
   };
@@ -151,13 +151,14 @@ export class Scene {
     });
   }
 
-  resize(width: number, height: number) {
+  resize() {
     const { ratio } = this.pace;
+    const { scale, from } = even.frame();
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(view.width, view.height, false);
-    this.uniforms.uRes.value.set(width, height);
-    // Pixels for each unit of the stage.
-    this.uniforms.uRatio.value.set((ratio * view.width) / STAGE.width, (ratio * view.height) / STAGE.height);
+    this.uniforms.uRes.value.set(view.width / scale, view.height / scale);
+    this.uniforms.uFrom.value.set(from.x, from.y);
+    this.uniforms.uRatio.value = ratio * scale;
   }
 
   /** How brightly a sheet glows now, 0..1. */
@@ -209,7 +210,7 @@ export class Scene {
     for (const row of Object.values(rows)) row.needsUpdate = true;
     this.quads.instanceCount = pond.floes.length;
     // Before drawing, since it wipes the canvas.
-    if (this.pace.step(dt)) this.resize(uniforms.uRes.value.x, uniforms.uRes.value.y);
+    if (this.pace.step(dt)) this.resize();
     this.renderer.render(this.scene, this.camera);
   }
 }

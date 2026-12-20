@@ -39,5 +39,24 @@ export const at = (e: { clientX: number; clientY: number }) => {
 };
 /** From the stage to the part of the window that shows it. */
 export const shown = (x: number, y: number) => ({ x: (x * view.width) / STAGE.width, y: (y * view.height) / STAGE.height });
+/**
+ * The same three for what must keep its shape: the stage as large as fits in its view, in the middle and never stretched.
+ * `from` is the top left corner of the view, in the stage's units, and `scale` the pixels for each of them.
+ */
+export const even = {
+  frame() {
+    const scale = Math.min(view.width / STAGE.width, view.height / STAGE.height);
+    return { scale, from: { x: (STAGE.width - view.width / scale) / 2, y: (STAGE.height - view.height / scale) / 2 } };
+  },
+  at(e: { clientX: number; clientY: number }) {
+    const { scale, from } = even.frame();
+    const { x, y } = inView(e);
+    return { x: x / scale + from.x, y: y / scale + from.y };
+  },
+  shown(x: number, y: number) {
+    const { scale, from } = even.frame();
+    return { x: (x - from.x) * scale, y: (y - from.y) * scale };
+  },
+};
 /** Pixels at the bottom of it that belong to buttons. */
 export const below = (wide: number, tight: number) => (view.under ? tight : wide);

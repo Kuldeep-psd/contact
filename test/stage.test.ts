@@ -33,6 +33,20 @@ test.each([[1440, 790, 290], [1920, 1012, 290], [1024, 768, 290], [390, 844, 388
   expect([x, y]).toEqual([STAGE.width / 2, STAGE.height / 2]);
 });
 
+test.each([[1920, 1012], [1440, 520], [820, 1106], [720, 900], [2560, 1080]])('in a window of %i by %i, what must keep its shape does, all of it is in view, and a touch lands on it', async (width, height) => {
+  const { even, STAGE, view } = await open(width);
+  Object.assign(view, { left: 40, top: 12, width, height });
+  const [a, b] = [even.shown(0, 0), even.shown(STAGE.width, STAGE.height)];
+  expect((b.x - a.x) / (b.y - a.y)).toBeCloseTo(STAGE.width / STAGE.height, 6);
+  for (const n of [a.x, a.y, width - b.x, height - b.y]) expect(n).toBeGreaterThan(-1e-6);
+  expect(a.x + b.x).toBeCloseTo(width, 6);
+  expect(a.y + b.y).toBeCloseTo(height, 6);
+  expect(Math.min(a.x, a.y)).toBeCloseTo(0, 6);
+  const { x, y } = even.shown(333, 222);
+  const back = even.at({ clientX: x + 40, clientY: y + 12 });
+  expect([back.x, back.y].map((n) => +n.toFixed(6))).toEqual([333, 222]);
+});
+
 test('every computer and tablet has one stage whatever its window, and every phone another whichever way it is held', async () => {
   const computer = (await open(2560)).STAGE;
   expect((await open(500)).STAGE).toEqual(computer);
