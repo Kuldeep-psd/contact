@@ -164,3 +164,8 @@ test('the ping of a tine is not in tune with its note, as in a bell', () => {
   const x = Float32Array.from({ length: 4800 }, () => tine.next());
   expect(mag(x, 0, 2048, f * 6.98)).toBeGreaterThan(1.5 * mag(x, 0, 2048, f * 7));
 });
+
+test('a tape taken off while held lets go of the hand, so the next loop there runs', () => {
+  const { engine } = render(3, [TEMPO, [0, loop(0, 'keys', 4)], [0.5, { type: 'hand', source: 2, speed: 0 }], [1.5, { type: 'erase', source: 2 }], [1.5, loop(0, 'bass', 4)]], DRY);
+  expect((engine as TapeEngine).detail[1]).toBe(1);
+});

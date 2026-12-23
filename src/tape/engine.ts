@@ -172,7 +172,10 @@ export class TapeEngine implements Instrument<TapeEvent> {
       }
       case 'erase': {
         const r = this.reels[e.source - 2];
-        if (r?.on) r.next = { view: BLANK, at: 0 };
+        if (!r?.on) return;
+        r.next = { view: BLANK, at: 0 };
+        // A hand on it goes with it, or the next loop here would come in held.
+        if (r.hand !== null) Object.assign(r, { hand: null, back: 'spin' });
         return;
       }
       case 'tempo':

@@ -456,6 +456,8 @@ export function tape(shell: Shell): Program {
   // ---- Your own sounds ----
 
   let mine = 0;
+  /** Recordings and files are named for this visit, so an arrangement from another never finds one of them under its name. */
+  const visit = Math.random().toString(36).slice(2, 7);
   /** A recording, from when it is asked for to when it is on tape. `onto` is the tape it goes on, or none for a new one. */
   let mic: { onto?: Tape; from: number; to?: number; began?: number; blocks: Float32Array[]; shift: number; end?: () => void; stream?: MediaStream; done: boolean } | undefined;
   let warned = false;
@@ -480,7 +482,7 @@ export function tape(shell: Shell): Program {
     const first = Math.round((tempo.timeAt(from) + shift - began) * SR);
     const data = new Float32Array(Math.round((to - from) * per));
     for (let i = 0; i < data.length; i++) data[i] = heard[first + i] ?? 0;
-    const name = `mic ${++mine}`;
+    const name = `mic ${visit} ${++mine}`;
     samples.set(name, own(name, `Mic ${mine}`, data, tempo.bpm, SR));
     const onto = mic.onto && tapes.includes(mic.onto) ? mic.onto : undefined;
     stopMic();
@@ -541,7 +543,7 @@ export function tape(shell: Shell): Program {
         const ch = decoded.getChannelData(c);
         for (let i = 0; i < data.length; i++) data[i] += ch[i] / decoded.numberOfChannels;
       }
-      const name = `file ${++mine}`;
+      const name = `file ${visit} ${++mine}`;
       samples.set(name, own(name, file.name.replace(/\.[^.]*$/, '').slice(0, 24) || 'File', data, tempo.bpm, SR));
       const c = lately();
       if (where) put(name, where.x, where.y);
