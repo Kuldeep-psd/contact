@@ -7,6 +7,9 @@ export interface Settings extends Common {
   names: 'all' | 'none';
   /** Whether the magnets sing. */
   singOn: boolean;
+  /** Whether strumming back and forth and letting go keeps it going, and whether a drag on open ground lays a wire. */
+  loopsOn: boolean;
+  layOn: boolean;
   /** How the hand strikes the wires, and new kept strums do. */
   strum: Kind;
   drive: number;
@@ -17,7 +20,7 @@ export interface Settings extends Common {
 
 export const STORE = 'contact-wire';
 const { bend: _, ...sound } = WIRE_SOUND;
-export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', singOn: true, strum: 'ring' };
+export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', singOn: true, loopsOn: true, layOn: true, strum: 'ring' };
 
 export const GROUPS: Group<Settings>[] = [
   ['Sound', [

@@ -125,7 +125,8 @@ void main() {
   vec2 d = aEnds.zw - aEnds.xy;
   vLong = max(length(d), .001);
   vec2 t = d / vLong, n = vec2(-t.y, t.x);
-  float pad = aShape.x + aWave.x + aWave.z + abs(aShape.w) + 30.;
+  // Room for the wire, its swing, and the light it gives off when hot.
+  float pad = aShape.x + aWave.x + aWave.z + abs(aShape.w) + 30. + 60. * aWave.w;
   vOn = vec2(mix(-4., vLong + 4., position.x * .5 + .5), position.y * pad);
   vEnds = aEnds;
   vShape = aShape;
@@ -197,7 +198,9 @@ void main() {
   col += vec3(.55, .6, .66) * .18 * step(.5, vShape.y) * min(vShape.y, 1.);
   // Hot, it lights the air around it.
   float out_ = max(abs(y) - e - r, 0.);
-  vec3 halo = glowing(h) * (.55 * exp(-out_ / 5.) + .25 * exp(-out_ / 18.)) * ends;
+  // It fades out before the edge of what is drawn, so it never shows as a box.
+  float pad = vShape.x + vWave.x + vWave.z + abs(vShape.w) + 30. + 60. * h;
+  vec3 halo = glowing(h) * (.55 * exp(-out_ / 5.) + .25 * exp(-out_ / 18.)) * ends * (1. - smoothstep(.55, 1., abs(vOn.y) / pad));
   colour = vec4(col * covered + halo * (1. - covered), covered);
 }
 `;
