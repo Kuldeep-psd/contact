@@ -104,7 +104,7 @@ uniform vec3 uColour[${LANES}];
 uniform float uSplice[${LANES * SPLICES}];
 uniform float uSplices[${LANES}];
 // A piece in the hand: where, how many beats, how much it is there. Then the piece that is chosen: lane, from, to, how much.
-uniform vec4 uPiece, uPick;
+uniform vec4 uPiece;
 // A new loop as it is being made: lane, beats, how much. A knife's stroke, and how fresh it is.
 uniform vec4 uGhost, uBlade;
 uniform float uBladeThere;
@@ -238,11 +238,6 @@ void main() {
         float u = mod(l.y - n.y / BEAT, beats);
         vec3 t = oxide(side / W, dir, u, float(lane), px);
         t = spliced(t, u, side, beats, lane, px);
-        // The piece that is chosen is lighter.
-        if (uPick.w > 0. && int(uPick.x) == lane) {
-          float into = mod(u - uPick.y, beats), long_ = mod(uPick.z - uPick.y - 1e-4, beats) + 1e-4;
-          t *= 1. + .3 * uPick.w * step(into, long_);
-        }
         t *= 1. + .12 * l.w;
         c = mix(c, t, a);
       }

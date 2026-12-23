@@ -4,33 +4,34 @@ import type { Program, Shell } from '../program';
 import { tell } from '../recording';
 import { Scope, TRAIL_COLOURS } from '../scope';
 import { load } from '../settings';
-import { below, even, view } from '../stage';
+import { even } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
 import { along, DECK, LANES, laneAt, laneY, nearest, reach, run } from './deck';
 import type { TapeInside } from './engine';
 import type { Asked } from './maker';
-import { MADE, own, SAMPLES, type By, type Made, type Sample } from './samples';
+import { icon } from './icons';
+import { MADE, SAMPLES, type By, type Made, type Sample } from './samples';
 import { Scene, type LaneLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { FIRST, START } from './start';
-import { cut, insert, kept, lay, LONGEST, lift, opened, pieceAt, print, resized, sound, splices, tape as loop, type Piece, type Tape } from './tapes';
+import { cut, insert, kept, length, lift, opened, pieceAt, print, resized, sound, splices, tape as loop, type Piece, type Tape } from './tapes';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#tape canvas')!;
 const badges = document.getElementById('tapes')!;
-const tray = document.getElementById('tray')!;
-const picker = document.getElementById('sound-file') as HTMLInputElement;
+const labels = document.getElementById('tape-labels')!;
+const menu = document.getElementById('tape-sounds')!;
 
 /** The rate the sound runs at, everywhere. */
 const SR = 48000;
 /** Pixels a press may wander and still be a tap, and how near counts as on the tape. Fingers need more. */
 const TAP = 9;
 const NEAR = { mouse: 5, touch: 12 };
-/** Seconds a tape stays chosen after it was touched, for a sample to go on it. */
-const CHOSEN = 8;
-/** Longest a sound file can be, in bytes, before it is not even tried. */
-const BIGGEST = 6e7;
+/** Where a lane's label ends, on the plate just short of its head; on a phone, inside the loop past its first roller. */
+const LABEL_X = narrow ? DECK.head + DECK.r + 4 : DECK.head - DECK.r - DECK.tape * 1.85 - 14;
+/** How long a loop made from a lane's + is, in beats. */
+const FRESH = 4;
 const colour = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
 const wrap = (u: number, beats: number) => ((u % beats) + beats) % beats;
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -51,7 +52,7 @@ export function tape(shell: Shell): Program {
   const scene = new Scene(canvas, TRAIL_COLOURS.map(colour));
   const tapes: Tape[] = [];
   const hands = new Map<number, Hand>();
-  /** Every sample there is: those made here, under their names, and files opened. */
+  /** Every sample there is, made here, under their names. */
   const samples = new Map<string, Sample>();
   let current: Made = FIRST;
   let tuning: Tuning;
@@ -94,7 +95,9 @@ export function tape(shell: Shell): Program {
     }, soon);
   };
   const named = (name: string) => samples.get(name)?.label ?? SAMPLES.find((s) => s.name === name)?.label ?? 'blank tape';
-  const known = (name: string) => MADE.includes(name) || samples.has(name);
+  const known = (name: string) => MADE.includes(name);
+  /** What is on a tape, as it is kept. */
+  const pieces = (t: Tape) => JSON.stringify(kept([t], known)[0].pieces);
 
   // ---- Sound ----
 
@@ -175,7 +178,6 @@ export function tape(shell: Shell): Program {
     tapes.splice(at, 1);
     synth.send({ type: 'erase', source: t.slot + 2 });
     scene.print(t.slot, new Float32Array(0));
-    if (chosen?.tape === t) chosen = undefined;
     for (const [id, h] of hands) if (h.has !== 'ground' && h.tape === t) hands.delete(id);
     show();
   }
@@ -205,18 +207,12 @@ export function tape(shell: Shell): Program {
     tapes.push(t);
     if (MADE.includes(sample) && !samples.has(sample)) ask(sample as Made);
     refresh(t, synth.running ? tempo.timeAt(Math.ceil(beat + 0.05)) : 0);
-    choose(t, 0);
     show();
     return t;
   }
 
   // ---- Hands ----
 
-  /** The tape chosen, and its piece: what a sample goes on. */
-  let chosen: { tape: Tape; index: number; at: number } | undefined;
-  const choose = (t: Tape, index: number) => (chosen = { tape: t, index, at: clock() });
-  // A piece pulled off may leave the tape with fewer pieces than the one chosen.
-  const lately = () => (chosen && clock() - chosen.at < CHOSEN && tapes.includes(chosen.tape) ? { ...chosen, index: Math.min(chosen.index, chosen.tape.pieces.length - 1) } : undefined);
   let told = { text: '', till: 0 };
   const say = (text: string, seconds = 1.6) => (told = { text, till: clock() + seconds });
   let hover: { tape: Tape; u: number } | 'ground' | undefined;
@@ -260,6 +256,8 @@ export function tape(shell: Shell): Program {
 
   canvas.onpointerdown = (e) => {
     if (e.button !== 0) return;
+    // A press away from the list of sounds closes it, and does nothing else.
+    if (listFor !== undefined) return close(false);
     canvas.setPointerCapture(e.pointerId);
     const { x, y } = even.at(e);
     const base = { down: { x: e.clientX, y: e.clientY }, from: { x, y }, x, y, moved: false, last: { x, y, t: clock() } };
@@ -272,7 +270,6 @@ export function tape(shell: Shell): Program {
       hands.set(e.pointerId, { ...base, has: 'tape', tape: on.tape, does: 'hold', speed: 0, pace: 0 });
       // A finger on a tape brakes it.
       hold(on.tape, 0);
-      choose(on.tape, pieceAt(on.tape, on.u).index);
       say(`Tape ${on.tape.slot + 1}: ${on.tape.beats} beats`);
     } else {
       const lane = laneFor(y);
@@ -389,128 +386,141 @@ export function tape(shell: Shell): Program {
   };
   canvas.oncontextmenu = (e) => e.preventDefault();
 
-  // ---- The tray of samples ----
+  // ---- The labels on the plate, and the list of sounds ----
 
-  const chips = new Map<Made, HTMLButtonElement>();
-  /** A sample goes on the piece of tape under a point, or makes a loop of its own there. */
-  function put(name: string, x: number, y: number, touch = false) {
-    const on = under(x, y, touch);
-    if (on) {
-      const { index } = pieceAt(on.tape, on.u);
-      lay(on.tape, index, name);
-      if (MADE.includes(name) && !samples.has(name)) ask(name as Made);
-      refresh(on.tape);
-      choose(on.tape, index);
-      say(`${named(name)} on tape ${on.tape.slot + 1}`);
-    } else {
-      const beats = MADE.includes(name) ? reach(x) : clamp(Math.round(samples.get(name)?.beats ?? 4), 1, LONGEST);
-      make(laneFor(y), beats, name);
-      say(`${named(name)}, ${beats} beats`);
+  /** A button on the plate for each lane: what is on its tape, or a + where there is none. */
+  const tags = Array.from({ length: LANES }, (_, lane) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button' });
+    b.ariaHasPopup = 'menu';
+    b.ariaExpanded = 'false';
+    b.style.setProperty('--trail', TRAIL_COLOURS[lane]);
+    b.onclick = () => (listFor === lane ? close() : unfold(lane));
+    b.onpointerenter = () => (pointed = tapes.find((t) => t.slot === lane));
+    b.onpointerleave = () => (pointed = undefined);
+    labels.append(b);
+    return b;
+  });
+  labels.classList.toggle('narrow', narrow);
+  /** The sounds on a tape, each once, in the order they first come; none for blank tape. */
+  const soundsOn = (t: Tape) => [...new Set(t.pieces.map((p) => p.sample))].filter((n): n is Made => MADE.includes(n));
+  /** Writes each lane's label again, when what it says has changed. */
+  function relabel() {
+    for (const [lane, b] of tags.entries()) {
+      const t = tapes.find((t) => t.slot === lane);
+      const on = t ? soundsOn(t) : [];
+      const said = t ? on.join(' ') || '-' : '';
+      if (b.dataset.said === said) continue;
+      b.dataset.said = said;
+      b.classList.toggle('empty', !t);
+      const name = !t ? '' : on.length > 1 ? 'Mixed' : on.length ? named(on[0]) : 'Blank';
+      b.innerHTML = t ? on.slice(0, 3).map(icon).join('') + `<span>${name}</span>` : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>';
+      const list = new Intl.ListFormat('en').format(on.map(named)) || 'blank tape';
+      b.title = t ? `Tape ${lane + 1}: ${list}. Change its sound` : `Add a loop on lane ${lane + 1}`;
+      b.ariaLabel = b.title;
     }
   }
-  const pick = (name: Made) => {
-    current = name;
-    for (const [n, chip] of chips) chip.ariaPressed = String(n === name);
-    shell.renamed();
-  };
+  const items = new Map<Made, HTMLButtonElement>();
   for (const { name, label } of SAMPLES) {
-    const chip = Object.assign(document.createElement('button'), { type: 'button', textContent: label, title: `${label}: drag it onto a tape, or choose it for the next loop` });
-    chip.ariaPressed = String(name === current);
-    let drag: { x: number; y: number; moved: boolean } | undefined;
-    /** A drag ends in a click as well, which is not one. */
-    let dragged = false;
-    chip.onpointerdown = (e) => {
-      if (e.button !== 0) return;
-      chip.setPointerCapture(e.pointerId);
-      drag = { x: e.clientX, y: e.clientY, moved: false };
-      dragged = false;
-    };
-    chip.onpointermove = (e) => {
-      if (!drag) return;
-      drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > TAP;
-      if (!drag.moved) return;
-      chip.classList.add('carried');
-      chip.style.translate = `${e.clientX - drag.x}px ${e.clientY - drag.y}px`;
-      const { x, y } = even.at(e);
-      const on = under(x, y, e.pointerType === 'touch');
-      hover = on ? { tape: on.tape, u: on.u } : 'ground';
-      carrying = { name, x, y };
-    };
-    const end = (e: PointerEvent) => {
-      const was = drag;
-      drag = undefined;
-      carrying = undefined;
-      // A finger leaves nothing under it; a mouse finds what is under it again as it moves.
-      hover = undefined;
-      chip.classList.remove('carried');
-      chip.style.translate = '';
-      dragged = !!was?.moved;
-      if (!was?.moved || e.type !== 'pointerup') return;
-      const { x, y } = even.at(e);
-      const inside = e.clientX >= view.left && e.clientX <= view.left + view.width && e.clientY >= view.top && e.clientY <= view.top + view.height;
-      if (inside && !(e.clientY > tray.getBoundingClientRect().top - 8)) put(name, x, y, e.pointerType === 'touch');
-      shell.touched();
-    };
-    chip.onpointerup = end;
-    chip.onpointercancel = end;
-    chip.onclick = () => {
-      if (dragged) return void (dragged = false);
-      pick(name);
-      // A tape that was just touched takes it at once.
-      const c = lately();
-      if (c) {
-        lay(c.tape, Math.min(c.index, c.tape.pieces.length - 1), name);
-        if (!samples.has(name)) ask(name);
-        refresh(c.tape);
-        say(`${label} on tape ${c.tape.slot + 1}`);
-      } else {
-        ask(name);
-        say(`${label} for the next loop`);
-      }
-    };
-    chips.set(name, chip);
-    tray.append(chip);
+    const b = Object.assign(document.createElement('button'), { type: 'button', innerHTML: `${icon(name)}<span>${label}</span>` });
+    b.setAttribute('role', 'menuitemradio');
+    b.onclick = () => choose(name);
+    items.set(name, b);
+    menu.append(b);
   }
-  let carrying: { name: string; x: number; y: number } | undefined;
-  /** The lowest the tray can go, in the stage's part of the window: above the tabs. */
-  const tabs = document.getElementById('tabs')!;
-  let floor = () => view.height - below(16, 96);
-
-  // ---- Your own sounds ----
-
-  let mine = 0;
-  /** Files are named for this visit, so an arrangement from another never finds one of them under its name. */
-  const visit = Math.random().toString(36).slice(2, 7);
-  /** A sound file, made a sample, and put where it was dropped, or on the tape chosen, or on a new one. */
-  async function take(file: File, where?: { x: number; y: number }) {
-    try {
-      if (file.size > BIGGEST) throw new Error();
-      const decoded = await new OfflineAudioContext(1, 1, SR).decodeAudioData(await file.arrayBuffer());
-      const per = (60 / tempo.bpm) * SR;
-      const data = new Float32Array(Math.min(decoded.length, Math.round(LONGEST * per)));
-      for (let c = 0; c < decoded.numberOfChannels; c++) {
-        const ch = decoded.getChannelData(c);
-        for (let i = 0; i < data.length; i++) data[i] += ch[i] / decoded.numberOfChannels;
-      }
-      const name = `file ${visit} ${++mine}`;
-      samples.set(name, own(name, file.name.replace(/\.[^.]*$/, '').slice(0, 24) || 'File', data, tempo.bpm, SR));
-      const c = lately();
-      if (where) put(name, where.x, where.y);
-      else if (c) {
-        lay(c.tape, Math.min(c.index, c.tape.pieces.length - 1), name);
-        refresh(c.tape);
-        say(`${named(name)} on tape ${c.tape.slot + 1}`);
-      } else put(name, -1e3, laneY(laneFor(0)));
-    } catch {
-      tell('That file could not be read as sound. Try a WAV, MP3 or M4A file.');
+  /** The lane the list is open for. */
+  let listFor: number | undefined;
+  /** Opens the list of sounds beside a lane's label, the sound on it marked, and gives it the keys. */
+  function unfold(lane: number) {
+    close(false);
+    listFor = lane;
+    const t = tapes.find((t) => t.slot === lane);
+    const on = t ? soundsOn(t) : [current];
+    for (const [name, b] of items) b.ariaChecked = String(on.length === 1 && on[0] === name);
+    menu.ariaLabel = t ? `Sound for tape ${lane + 1}` : `Sound for a new loop on lane ${lane + 1}`;
+    tags[lane].ariaExpanded = 'true';
+    menu.hidden = false;
+    place();
+    items.get(on.length === 1 ? on[0] : 'keys')!.focus();
+  }
+  /** Closes the list; the keys go back to the label it came from, if they were in it and were being used. */
+  function close(back = true) {
+    if (listFor === undefined) return;
+    const tag = tags[listFor];
+    // Not after a pointer, which leaves no button with the keys, so that Space still sustains.
+    const inside = !!menu.querySelector(':focus-visible');
+    tag.ariaExpanded = 'false';
+    menu.hidden = true;
+    listFor = undefined;
+    if (back && inside) tag.focus();
+  }
+  /** How large the labels are drawn. */
+  const tagSize = () => (narrow ? 1 : clamp(even.frame().scale * 1.2, 0.72, 1));
+  /** Beside its label, as near level with it as there is room for, between the name and buttons at the top and the tabs; scrolled if there is not room for all of it. */
+  function place() {
+    if (listFor === undefined) return;
+    // Where draw() puts the label, worked out the same way, as after a resize it may not have been drawn there yet.
+    const at = even.shown(LABEL_X, laneY(listFor));
+    const box = menu.parentElement!.getBoundingClientRect();
+    const [x, y] = [at.x + (narrow ? tags[listFor].offsetWidth : 0) + 10, at.y];
+    const edge = (id: string, side: 'top' | 'bottom') => document.getElementById(id)!.getBoundingClientRect()[side] - box.top;
+    const [lo, hi] = [edge('head', 'bottom') + 8, Math.min(box.height, edge('tabs', 'top')) - 8];
+    menu.style.maxHeight = `${Math.max(120, hi - lo)}px`;
+    const top = Math.max(lo, Math.min(hi - menu.offsetHeight, y - menu.offsetHeight / 2));
+    menu.style.translate = `${x.toFixed(1)}px ${top.toFixed(1)}px`;
+    menu.style.transformOrigin = `0px ${(y - top).toFixed(0)}px`;
+  }
+  /** Puts a sound on the whole of a tape, or a new loop of it in an empty lane, and it is what the ground makes next. */
+  function choose(name: Made) {
+    const lane = listFor!;
+    close();
+    current = name;
+    shell.renamed();
+    if (!samples.has(name)) ask(name);
+    const t = tapes.find((t) => t.slot === lane);
+    const label = named(name);
+    if (!t) {
+      make(lane, FRESH, name);
+      say(`${label}, ${FRESH} beats`);
+    } else if (t.pieces.some((p) => p.sample !== name)) {
+      // Each piece keeps where it was cut and where in its sound it starts, so cuts and splices stay as they were.
+      const was = t.pieces.map((p) => ({ ...p }));
+      for (const p of t.pieces) Object.assign(p, { sample: name, lost: undefined });
+      refresh(t);
+      // By what is on it, not which object it is: Clear's and Esc's Undo bring tapes back as new ones.
+      const now = pieces(t);
+      tell(`Tape ${lane + 1} is ${label} now.`, 'Undo', () => {
+        const t = tapes.find((t) => t.slot === lane && pieces(t) === now);
+        if (!t) return;
+        t.pieces = was;
+        t.beats = length(t);
+        refresh(t);
+      });
     }
+    shell.touched();
   }
-  document.getElementById('add-sound')!.onclick = () => picker.click();
-  picker.onchange = () => {
-    const [file] = picker.files ?? [];
-    picker.value = '';
-    if (file) void take(file);
+  menu.onkeydown = (e) => {
+    const all = [...items.values()];
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      close();
+    } else if (to !== undefined) {
+      e.preventDefault();
+      e.stopPropagation();
+      all[(to + all.length) % all.length].focus();
+    }
   };
+  // A press anywhere else closes it too; one on a label is that label's to take.
+  document.addEventListener('pointerdown', (e) => {
+    if (listFor !== undefined && !menu.contains(e.target as Node) && !labels.contains(e.target as Node) && e.target !== canvas) close(false);
+  }, true);
+  // Escape closes it before it stops everything.
+  addEventListener('keydown', (e) => {
+    if (listFor === undefined || e.key !== 'Escape') return;
+    e.stopImmediatePropagation();
+    close();
+  }, true);
 
   // ---- Keys ----
 
@@ -540,9 +550,9 @@ export function tape(shell: Shell): Program {
       ask(sample);
       refresh(t);
     }
-    pick(FIRST);
+    current = FIRST;
+    shell.renamed();
     ask(FIRST);
-    chosen = undefined;
     show();
   }
   tune();
@@ -573,8 +583,7 @@ export function tape(shell: Shell): Program {
     },
     layout() {
       scene.resize();
-      const lowest = Math.min(view.height - below(16, 96), tabs.getBoundingClientRect().top - view.top - 10);
-      floor = () => lowest;
+      place();
     },
     play() {},
     keys: {
@@ -620,8 +629,6 @@ export function tape(shell: Shell): Program {
       const beat = beatHeard();
       const flutter = calm ? 0 : settings.wow;
       const lanes: (LaneLook | undefined)[] = Array(LANES).fill(undefined);
-      const c = lately();
-      const fresh = c ? clamp((CHOSEN - (clock() - c.at)) / 1.5, 0, 1) : 0;
       const holding = [...hands.values()];
       for (const t of tapes) {
         const m = motion(t.slot);
@@ -633,13 +640,9 @@ export function tape(shell: Shell): Program {
       }
       const piece = holding.find((h): h is Extract<Hand, { has: 'piece' }> => h.has === 'piece');
       const making = holding.find((h): h is Extract<Hand, { has: 'ground' }> => h.has === 'ground' && h.does === 'new');
-      const ghost = making ? { lane: making.lane, beats: making.moved ? making.beats : reach(making.x), there: 1 }
-        : carrying && hover === 'ground' ? { lane: laneFor(carrying.y), beats: reach(carrying.x), there: 0.8 } : undefined;
-      const target = carrying && hover && hover !== 'ground' ? { tape: hover.tape, index: pieceAt(hover.tape, hover.u).index, there: 1 } : c ? { ...c, there: fresh } : undefined;
-      const range = target && { from: splices(target.tape)[target.index], to: splices(target.tape)[target.index] + target.tape.pieces[target.index].beats };
+      const ghost = making && { lane: making.lane, beats: making.moved ? making.beats : reach(making.x), there: 1 };
       scene.draw(dt, now, lanes, {
         piece: piece && { x: piece.x, y: piece.y, beats: piece.piece.beats, there: landing(piece) ? 1 : 0.72 },
-        pick: target && range && { lane: target.tape.slot, from: range.from, to: range.to, there: target.tape.pieces.length > 1 ? target.there : target.there * 0.5 },
         ghost,
         blade: { ...blade, there: clamp(1 - (now - blade.at) / 0.35, 0, 1) },
         hands: holding.filter((h) => h.has === 'tape').map((h) => ({ x: h.x, y: h.y, press: 1 })),
@@ -650,12 +653,13 @@ export function tape(shell: Shell): Program {
         sign.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
         sign.classList.toggle('off', !gains[t.slot + 2]);
       }
-      // The tray lies under the lanes, or above the buttons on a phone.
-      const { scale } = even.frame();
-      const at = even.shown(DECK.head + DECK.r + DECK.tape, DECK.top + DECK.pitch * LANES + (narrow ? 12 : 46));
-      const size = narrow ? Math.min(1, view.width / 390) : Math.min(1, Math.max(0.8, scale * 1.15));
-      tray.style.scale = String(size);
-      tray.style.translate = `${narrow ? (view.width - tray.offsetWidth * size) / 2 : at.x}px ${Math.min(at.y, floor() - tray.offsetHeight * size)}px`;
+      relabel();
+      labels.style.setProperty('--size', tagSize().toFixed(3));
+      for (const [lane, tag] of tags.entries()) {
+        const { x, y } = even.shown(LABEL_X, laneY(lane));
+        tag.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+        tag.classList.toggle('off', !!tapes.find((t) => t.slot === lane && !gains[t.slot + 2]));
+      }
     },
     readout(now) {
       for (const h of hands.values()) {
@@ -670,7 +674,7 @@ export function tape(shell: Shell): Program {
       if (key) return tuning.spell(key.pitch);
       if (hover && hover !== 'ground') {
         const p = hover.tape.pieces[pieceAt(hover.tape, hover.u).index];
-        return `Tape ${hover.tape.slot + 1}: ${named(p.sample)}${p.lost ? ', not kept' : ''}`;
+        return `Tape ${hover.tape.slot + 1}: ${named(p.sample)}`;
       }
       return '';
     },
@@ -685,6 +689,7 @@ export function tape(shell: Shell): Program {
       }
       hands.clear();
       hover = undefined;
+      close(false);
       showCursor();
     },
     stop() {
@@ -697,16 +702,12 @@ export function tape(shell: Shell): Program {
     open(saved) {
       this.letGo();
       empty();
+      // A sound that is not made here, such as a file from before, leaves its piece blank.
       const back = opened(obj(saved).tapes, known);
       tapes.push(...back);
       for (const t of back) for (const p of t.pieces) if (MADE.includes(p.sample)) ask(p.sample as Made);
       for (const t of back) refresh(t);
-      if (back.some((t) => t.pieces.some((p) => p.lost))) tell('Recordings and sound files are not kept in arrangements, so where they were the tape is blank.');
       show();
-    },
-    audio(file, where) {
-      const inside = where.clientX >= view.left && where.clientX <= view.left + view.width && where.clientY >= view.top && where.clientY <= view.top + view.height;
-      void take(file, inside ? even.at(where) : undefined);
     },
   };
 }

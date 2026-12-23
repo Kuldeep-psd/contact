@@ -70,6 +70,4 @@ export interface Program {
   open(kept: unknown): void;
   /** Seconds until it looks as it did, once opened: what is in the air, and what was swaying, is not kept. */
   readonly settles: number;
-  /** A sound file was dropped on the page, `where` in the window. Only programs that take them have this. */
-  audio?(file: File, where: { clientX: number; clientY: number }): void;
 }

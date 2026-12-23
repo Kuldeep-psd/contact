@@ -7,10 +7,9 @@ import { DECK_FRAG, FULL_VERT, GROUND_FRAG, HANDS, PRINT_ROWS, PRINT_WIDTH, SPLI
 
 /** A loop as it is drawn. `at` is the beat of it at the head; `chosen`, `held` and `pointed` run 0..1. */
 export interface LaneLook { beats: number; at: number; level: number; chosen: number; speed: number; held: number; flutter: number; splices: number[] }
-/** What hands are doing: a piece held up, the piece chosen, a loop being made, a knife's stroke. All in stage units. */
+/** What hands are doing: a piece held up, a loop being made, a knife's stroke. All in stage units. */
 export interface Doing {
   piece?: { x: number; y: number; beats: number; there: number };
-  pick?: { lane: number; from: number; to: number; there: number };
   ghost?: { lane: number; beats: number; there: number };
   blade?: { ax: number; ay: number; bx: number; by: number; there: number };
   hands: { x: number; y: number; press: number }[];
@@ -33,7 +32,7 @@ export class Scene {
     uMove: { value: Array.from({ length: LANES }, () => new THREE.Vector4()) },
     uColour: { value: Array.from({ length: LANES }, () => new THREE.Vector3()) },
     uSplice: { value: new Float32Array(LANES * SPLICES) }, uSplices: { value: new Float32Array(LANES) },
-    uPiece: { value: new THREE.Vector4() }, uPick: { value: new THREE.Vector4() }, uGhost: { value: new THREE.Vector4() },
+    uPiece: { value: new THREE.Vector4() }, uGhost: { value: new THREE.Vector4() },
     uBlade: { value: new THREE.Vector4() }, uBladeThere: { value: 0 },
     uHands: { value: Array.from({ length: HANDS }, () => new THREE.Vector4()) },
   };
@@ -85,9 +84,8 @@ export class Scene {
       u.uSplices.value[i] = splices.length;
       splices.forEach((s, k) => (u.uSplice.value[i * SPLICES + k] = s));
     }
-    const { piece, pick, ghost, blade, hands } = doing;
+    const { piece, ghost, blade, hands } = doing;
     u.uPiece.value.set(piece?.x ?? 0, piece?.y ?? 0, piece?.beats ?? 0, piece?.there ?? 0);
-    u.uPick.value.set(pick?.lane ?? 0, pick?.from ?? 0, pick?.to ?? 0, pick?.there ?? 0);
     u.uGhost.value.set(ghost?.lane ?? 0, ghost?.beats ?? 0, ghost?.there ?? 0, 0);
     u.uBlade.value.set(blade?.ax ?? 0, blade?.ay ?? 0, blade?.bx ?? 0, blade?.by ?? 0);
     u.uBladeThere.value = blade?.there ?? 0;

@@ -379,8 +379,6 @@ const carries = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
 addEventListener('dragover', (e) => {
   if (!carries(e)) return;
   e.preventDefault();
-  // A program that takes sounds is told that one can go on it.
-  $('dropping').textContent = program?.audio ? 'Drop a sound to put it on tape, or an arrangement to open it' : 'Drop it to open the arrangement';
   $('dropping').hidden = false;
 });
 addEventListener('dragleave', (e) => {
@@ -391,8 +389,7 @@ addEventListener('drop', (e) => {
   e.preventDefault();
   $('dropping').hidden = true;
   const [file] = e.dataTransfer!.files;
-  if (file && program?.audio && /^(audio|video)\//.test(file.type)) program.audio(file, e);
-  else if (file) void openFile(file);
+  if (file) void openFile(file);
 });
 
 // ---- MIDI ----

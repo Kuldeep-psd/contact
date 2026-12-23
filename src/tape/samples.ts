@@ -3,7 +3,7 @@ import { Noise, softclip } from '../synth/effects';
 import { Tuning } from '../tuning';
 import { sine, Tine } from './tine';
 
-/** What there is to put on tape without bringing your own: each made here, in the key and at the tempo. */
+/** What there is to put on tape: each made here, in the key and at the tempo. */
 export const SAMPLES = [
   { name: 'keys', label: 'Keys', beats: 16 },
   { name: 'drums', label: 'Drums', beats: 8 },
@@ -415,15 +415,4 @@ const MAKE: Record<Made, (by: By, sr: number) => Float32Array> = { keys, drums, 
 export function make(name: Made, by: By, sr: number): Sample {
   const { label, beats } = SAMPLES.find((s) => s.name === name)!;
   return { name, label, beats, bpm: by.bpm, data: MAKE[name](by, sr), round: true };
-}
-
-/** A recorded or opened sound, with its ends faded so that it never clicks where it is joined. */
-export function own(name: string, label: string, data: Float32Array, bpm: number, sr: number): Sample {
-  const fade = Math.min(data.length >> 1, Math.round(sr * 0.005));
-  for (let i = 0; i < fade; i++) {
-    const w = Math.sin((Math.PI / 2) * (i / fade)) ** 2;
-    data[i] *= w;
-    data[data.length - 1 - i] *= w;
-  }
-  return { name, label, beats: (data.length / sr) * (bpm / 60), bpm, data, round: false };
 }
