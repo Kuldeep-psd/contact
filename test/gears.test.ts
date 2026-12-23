@@ -3,10 +3,10 @@ import { BeadsEngine } from '../src/beads/engine';
 import type { BeadsEvent } from '../src/beads/events';
 import { GearsEngine } from '../src/gears/engine';
 import { KINDS, SOUNDS, type GearsEvent, type GearsParams } from '../src/gears/events';
-import { layout, NARROWEST, PAD } from '../src/gears/box';
+import { LARGEST, layout, SEAT } from '../src/gears/box';
 import { chord, named, sounds, steps, title } from '../src/gears/notes';
 import { snapped, START } from '../src/gears/start';
-import { BAR, count, grown, MOST, nearest, place, SIZES, Train, weight, whole } from '../src/gears/train';
+import { angleOf, BAR, count, grown, MOST, nearest, place, SIZES, slotAt, Train, weight, whole } from '../src/gears/train';
 import { Noise } from '../src/synth/effects';
 import { LAYERS, SOURCES } from '../src/synth/instrument';
 import { Tuning } from '../src/tuning';
@@ -208,43 +208,69 @@ test('the box holds sixteen gears, two or more of a kind among them, and no more
 
 // ---- The box ----
 
-const AREA = { x: 70, y: 118, w: 1780, h: 870 };
+const AREA = { x: 56, y: 92, w: 1808, h: 900 };
 const inside = (l: ReturnType<typeof layout>) => l.box.x >= AREA.x - 1e-6 && l.box.y >= AREA.y - 1e-6 && l.box.x + l.box.w <= AREA.x + AREA.w + 1e-6 && l.box.y + l.box.h <= AREA.y + AREA.h + 1e-6;
+/** Which row an item is in, by the shaft it sits on: its axle is its radius, less what reaches below, above the shaft. */
+const rowOf = (l: ReturnType<typeof layout>, i: number, r: number) => l.rows.findIndex((row) => Math.abs(l.at[i].y + (r - SEAT) * l.k - row.y) < 1e-6);
 
-test('the box lays its gears out in order in one row, centred, and makes room when one grows', () => {
-  const radii = [192, 120, 152, 192, 96, 64];
+test('the box lays its gears out in order on shafts, each gear sitting on one, centred, and fills the frame', () => {
+  const radii = [192, 120, 152, 192, 96, 96];
   const l = layout(radii, AREA, 1);
-  expect(l.rows).toHaveLength(1);
   expect(inside(l)).toBe(true);
-  // In order, left to right, on one line, none over another.
+  // Every gear sits on a shaft, in order, left to right along it and row after row, none over another.
+  const rows = radii.map((r, i) => rowOf(l, i, r));
+  expect(rows.every((r) => r >= 0)).toBe(true);
   for (let i = 1; i < radii.length; i++) {
-    expect(l.at[i].y).toBe(l.at[0].y);
-    expect(l.at[i].x - l.at[i - 1].x).toBeGreaterThan((radii[i] + radii[i - 1]) * l.k);
+    expect(rows[i]).toBeGreaterThanOrEqual(rows[i - 1]);
+    if (rows[i] === rows[i - 1]) expect(l.at[i].x - l.at[i - 1].x).toBeGreaterThan((radii[i] + radii[i - 1]) * l.k);
   }
   expect(l.box.x + l.box.w / 2).toBeCloseTo(AREA.x + AREA.w / 2, 6);
-  // The snare grows: the case makes room for it, and everything shrinks a little to fit.
+  // The case takes most of the height there is.
+  expect(l.box.h).toBeGreaterThan(AREA.h * 0.9);
+  // The snare grows: the case makes room for it.
   const grown = layout(radii.map((r, i) => (i === 1 ? 192 : r)), AREA, 1);
-  expect((grown.at[2].x - grown.at[0].x) / grown.k).toBeGreaterThan((l.at[2].x - l.at[0].x) / l.k);
   expect(grown.k).toBeLessThanOrEqual(l.k);
-  // Held by a hand, the gear being sized stays where it is, and the rest move round it.
-  const pinned = layout(radii.map((r, i) => (i === 1 ? 192 : r)), AREA, 1, { i: 1, ...l.at[1] });
-  expect(pinned.at[1].x).toBeCloseTo(l.at[1].x, 9);
-  expect(pinned.at[1].y).toBeCloseTo(l.at[1].y, 9);
+  // Held by a hand, the gear being sized keeps its place on its shaft, and nothing else changes scale.
+  const row = l.rows[rows[1]];
+  const held = layout(radii.map((r, i) => (i === 1 ? 192 : r)), AREA, 1, { k: l.k, rows: l.rows.length, i: 1, x: l.at[1].x, y: row.y });
+  expect(held.k).toBe(l.k);
+  expect(held.rows).toHaveLength(l.rows.length);
+  expect(held.at[1].x).toBeCloseTo(l.at[1].x, 9);
+  expect(held.rows[rowOf(held, 1, 192)].y).toBeCloseTo(row.y, 9);
 });
 
-test('a simple box is small, and a complex one takes more rows to keep its gears big', () => {
-  const one = layout([120, 64], AREA, 1);
-  expect(one.k).toBe(1);
-  expect(one.box.w).toBe(Math.max(NARROWEST, 2 * 120 + 40 + 2 * 64 + 2 * PAD));
+test('a simple box is small with big gears, and a complex one takes more rows', () => {
+  const one = layout([120, 96], AREA, 1);
+  expect(one.rows).toHaveLength(1);
+  expect(one.k).toBe(LARGEST);
   const many = layout(Array(16).fill(152), AREA, 1);
+  expect(one.box.w).toBeLessThan(many.box.w);
   expect(many.rows.length).toBeGreaterThan(1);
   expect(inside(many)).toBe(true);
   // Rows keep the order, and are as even as they can be.
-  const counts = many.rows.map((r) => many.at.filter((p) => Math.abs(p.y - r.y) < 1e-6).length);
+  const counts = many.rows.map((_, r) => many.at.filter((__, i) => rowOf(many, i, 152) === r).length);
   expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
   for (let i = 1; i < 16; i++) expect(many.at[i].y > many.at[i - 1].y || many.at[i].x > many.at[i - 1].x).toBe(true);
-  // On a phone, the opening wraps to two rows.
-  expect(layout([192, 120, 152, 192, 96, 64], { x: 6, y: 66, w: 378, h: 600 }, 0.36).rows).toHaveLength(2);
+  // On a phone, the opening wraps to two rows or more.
+  expect(layout([192, 120, 152, 192, 96, 96], { x: 6, y: 66, w: 378, h: 600 }, 0.36).rows.length).toBeGreaterThan(1);
+});
+
+test('the tooth drawn in a direction is the one a press there changes, for every size, with swing or without', () => {
+  for (const swing of [0.5, 0.56, 0.66])
+    for (const teeth of SIZES)
+      for (const turn of [0, 1, 2.25, -0.4, 7.83])
+        for (let k = 0; k < teeth; k++) {
+          const a = angleOf(teeth, k, turn, swing);
+          expect(a).toBeGreaterThanOrEqual(0);
+          expect(a).toBeLessThan(1);
+          expect(slotAt(teeth, turn, a, swing)).toBe(k);
+          // A little to either side is still that tooth.
+          expect(slotAt(teeth, turn, a + 0.2 / 16, swing)).toBe(k);
+          expect(slotAt(teeth, turn, a - 0.2 / 16, swing)).toBe(k);
+        }
+  // Stopped on a bar line, the first tooth is at the top, and the gear turns clockwise: the second beat is on the left.
+  expect(angleOf(4, 0, 3, 0.5)).toBe(0);
+  expect(angleOf(4, 1, 3, 0.5)).toBe(0.75);
 });
 
 // ---- Notes ----
@@ -263,7 +289,8 @@ test('the 808 and the keys are stepped through the scale, and Perc through its s
   expect(sounds('keys', 0, bass, keys).map((s) => s.pitch)).toEqual(chord(keys, 0));
   expect(sounds('keys', 3, bass, keys).map((s) => s.pitch)).toEqual(chord(keys, 3));
   expect(steps('keys', bass, keys)).toEqual([0, 4]);
-  expect([0, 1, 2].map((i) => title('perc', i, bass, keys, false))).toEqual(['Clap', 'Rim', 'Shaker']);
+  expect([0, 1, 2].map((i) => title('perc', i, bass, keys, false))).toEqual(['Perc', 'Perc', 'Perc']);
+  expect([0, 1, 2].map((i) => sounds('perc', i, bass, keys)[0].sound)).toEqual([CLAP, RIM, SHAKER]);
   expect(sounds('perc', 1, bass, keys)[0].sound).toBe(RIM);
   expect(steps('kick', bass, keys)).toEqual([0, 0]);
 });

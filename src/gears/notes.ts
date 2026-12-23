@@ -57,8 +57,6 @@ export function title(kind: Kind, step: number, bass: Tuning, keys: Tuning, note
       return notes ? `808 ${bass.describe(what[0].pitch).name}` : '808';
     case 'keys':
       return notes ? `Keys ${named(what.map((w) => w.pitch))}` : 'Keys';
-    case 'perc':
-      return PERC[Math.max(0, Math.min(2, Math.round(step)))];
     default:
       return kind[0].toUpperCase() + kind.slice(1);
   }

@@ -17,6 +17,8 @@ export interface GearLook {
   struck: number; grow: number; age: number; unit: number; style: number; lift: number;
   /** A tooth just snapped off or put back, or -1, and how long ago; how far it has stopped; the radii of the sizes either side, or 0. */
   changed: number; since: number; held: number; bigger: number; smaller: number;
+  /** How far below its axle the shaft it sits on runs; how many fine teeth its rim has; how strongly its collar shows, 0 to 1; how brightly it is lit, 1 as usual. */
+  shaft: number; fine: number; collar: number; light: number;
 }
 /** The case as drawn: where it is, each row's shaft line, the bars between rows, how far the shafts have turned and how big parts are. */
 export interface CaseLook { box: { x: number; y: number; w: number; h: number }; rows: number[]; bridges: number[]; turn: number; k: number }
@@ -27,7 +29,7 @@ export interface ChipLook { x: number; y: number; angle: number; unit: number; k
 const GEARS = 17;
 const CHIPS = 16;
 
-/** Draws the plate, the gearbox, its gears and the teeth that fall from them. Holds no musical state. */
+/** Draws the bench, the gearbox, its gears and the teeth that fall from them. Holds no musical state. */
 export class Scene {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -42,7 +44,7 @@ export class Scene {
   };
   /** The gears alone, to draw one by itself as a picture. */
   private readonly alone = new THREE.Scene();
-  private readonly gears = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4, aG: 4 }, GEARS);
+  private readonly gears = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4, aG: 4, aH: 4 }, GEARS);
   private readonly chips = this.instances({ aWhere: 4, aLook: 4 }, CHIPS);
 
   constructor(canvas: HTMLCanvasElement, unit: number) {
@@ -103,7 +105,7 @@ export class Scene {
   private put(gears: GearLook[]) {
     this.fill(this.gears, Math.min(GEARS, gears.length), (i) => {
       const g = gears[i];
-      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, g.bend, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, g.flash], [g.struck, g.grow, g.age, g.unit], [g.style, g.lift, g.changed, g.since], [g.held, g.bigger, g.smaller, 0]];
+      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, g.bend, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, g.flash], [g.struck, g.grow, g.age, g.unit], [g.style, g.lift, g.changed, g.since], [g.held, g.bigger, g.smaller, 0], [g.shaft, g.fine, g.collar, g.light]];
     });
   }
 

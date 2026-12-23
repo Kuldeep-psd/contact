@@ -31,6 +31,14 @@ export function nearest(teeth: number, at: number, swing: number) {
   return best;
 }
 
+/**
+ * Where tooth `k` is drawn on a gear turned `turn` turns, as turns clockwise from the top, 0 up to 1; and the tooth drawn
+ * nearest a direction from the axle. The gear turns clockwise, so a tooth meets the striker at the top when the gear has
+ * turned as far as its place in the bar. The shaders draw by the same rule.
+ */
+export const angleOf = (teeth: number, k: number, turn: number, swing: number) => (((turn - place(teeth, k, swing)) % 1) + 1) % 1;
+export const slotAt = (teeth: number, turn: number, angle: number, swing: number) => nearest(teeth, (((turn - angle) % 1) + 1) % 1, swing);
+
 /** How a tooth is counted: "2", "2 and", "3 e", "4 a", "1 trip", "1 let". */
 export function count(teeth: number, k: number) {
   const at = (k / teeth) * BAR;
