@@ -1,20 +1,20 @@
 {
   "contact": 1,
   "program": "gears",
-  "stage": "wide",
+  "stage": "tall",
   "settings": {
-    "key": "F#",
-    "scale": "harmonic minor",
+    "key": "A",
+    "scale": "dorian",
     "temperament": "equal",
     "a4": 440,
     "volume": 0.8,
-    "bpm": 160,
-    "tone": 0.8,
-    "space": 0.15,
+    "bpm": 90,
+    "tone": 0.3,
+    "space": 0.3,
     "turning": true,
     "kind": "kick",
     "names": "none",
-    "swing": 0.5
+    "swing": 0.62
   },
   "kept": {
     "kind": "kick",
@@ -30,11 +30,11 @@
           -1,
           -1,
           -1,
-          63158
+          64382
         ]
       },
       {
-        "kind": "perc",
+        "kind": "snare",
         "teeth": 4,
         "snapped": [
           -1,
@@ -48,19 +48,6 @@
       },
       {
         "kind": "hat",
-        "teeth": 12,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          0,
-          -1
-        ]
-      },
-      {
-        "kind": "bass",
         "teeth": 16,
         "snapped": [
           -1,
@@ -69,33 +56,7 @@
           -1,
           -1,
           -1,
-          63422
-        ]
-      },
-      {
-        "kind": "keys",
-        "teeth": 16,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          64950
-        ]
-      },
-      {
-        "kind": "kick",
-        "teeth": 12,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          1023,
-          -1
+          10794
         ]
       },
       {
@@ -108,7 +69,7 @@
           -1,
           -1,
           -1,
-          57307
+          63479
         ],
         "step": 1
       },
@@ -122,23 +83,9 @@
           -1,
           -1,
           -1,
-          65271
+          49022
         ],
-        "step": 7
-      },
-      {
-        "kind": "keys",
-        "teeth": 16,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          45055
-        ],
-        "step": 2
+        "step": 0
       },
       {
         "kind": "bass",
@@ -148,7 +95,34 @@
           -1,
           -1,
           -1,
-          63,
+          223,
+          -1,
+          -1
+        ],
+        "step": 2
+      },
+      {
+        "kind": "keys",
+        "teeth": 2,
+        "snapped": [
+          2,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      },
+      {
+        "kind": "keys",
+        "teeth": 8,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          223,
           -1,
           -1
         ],

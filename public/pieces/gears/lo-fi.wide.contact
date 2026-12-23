@@ -1,20 +1,20 @@
 {
   "contact": 1,
   "program": "gears",
-  "stage": "tall",
+  "stage": "wide",
   "settings": {
-    "key": "Eb",
-    "scale": "minor pentatonic",
+    "key": "F",
+    "scale": "dorian",
     "temperament": "equal",
     "a4": 440,
     "volume": 0.8,
-    "bpm": 96,
-    "tone": 0.45,
-    "space": 0.35,
+    "bpm": 76,
+    "tone": 0.3,
+    "space": 0.45,
     "turning": true,
     "kind": "kick",
     "names": "none",
-    "swing": 0.5
+    "swing": 0.62
   },
   "kept": {
     "kind": "keys",
@@ -30,7 +30,7 @@
           -1,
           -1,
           -1,
-          64438
+          64246
         ]
       },
       {
@@ -47,7 +47,20 @@
         ]
       },
       {
-        "kind": "hat",
+        "kind": "perc",
+        "teeth": 4,
+        "snapped": [
+          -1,
+          -1,
+          5,
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      },
+      {
+        "kind": "perc",
         "teeth": 16,
         "snapped": [
           -1,
@@ -56,35 +69,36 @@
           -1,
           -1,
           -1,
-          41890
+          32703
+        ],
+        "step": 1
+      },
+      {
+        "kind": "hat",
+        "teeth": 8,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          85,
+          -1,
+          -1
         ]
       },
       {
         "kind": "perc",
-        "teeth": 12,
+        "teeth": 16,
         "snapped": [
           -1,
           -1,
           -1,
           -1,
           -1,
-          2941,
-          -1
+          -1,
+          8738
         ],
         "step": 2
-      },
-      {
-        "kind": "perc",
-        "teeth": 3,
-        "snapped": [
-          -1,
-          5,
-          -1,
-          -1,
-          -1,
-          -1,
-          -1
-        ]
       },
       {
         "kind": "bass",
@@ -97,6 +111,20 @@
           -1,
           -1,
           65526
+        ],
+        "step": 2
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          64255
         ]
       },
       {
@@ -110,51 +138,11 @@
           -1,
           -1,
           -1
-        ]
-      },
-      {
-        "kind": "snare",
-        "teeth": 12,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          3835,
-          -1
-        ]
-      },
-      {
-        "kind": "bass",
-        "teeth": 8,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          247,
-          -1,
-          -1
         ],
-        "step": -1
+        "step": 2
       },
       {
         "kind": "keys",
-        "teeth": 8,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          247,
-          -1,
-          -1
-        ],
-        "step": 4
-      },
-      {
-        "kind": "hat",
         "teeth": 2,
         "snapped": [
           1,
@@ -165,76 +153,6 @@
           -1,
           -1
         ]
-      },
-      {
-        "kind": "perc",
-        "teeth": 16,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          32639
-        ],
-        "step": 1
-      },
-      {
-        "kind": "bass",
-        "teeth": 16,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          64511
-        ],
-        "step": 1
-      },
-      {
-        "kind": "keys",
-        "teeth": 12,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          3967,
-          -1
-        ],
-        "step": 1
-      },
-      {
-        "kind": "bass",
-        "teeth": 12,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          3071,
-          -1
-        ],
-        "step": 2
-      },
-      {
-        "kind": "keys",
-        "teeth": 6,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          31,
-          -1,
-          -1,
-          -1
-        ],
-        "step": 2
       }
     ],
     "parts": []

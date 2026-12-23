@@ -1,0 +1,133 @@
+{
+  "contact": 1,
+  "program": "gears",
+  "stage": "wide",
+  "settings": {
+    "key": "E",
+    "scale": "lydian",
+    "temperament": "equal",
+    "a4": 440,
+    "volume": 0.8,
+    "bpm": 72,
+    "tone": 0.35,
+    "space": 0.65,
+    "turning": true,
+    "kind": "kick",
+    "names": "none",
+    "swing": 0.62
+  },
+  "kept": {
+    "kind": "keys",
+    "turning": true,
+    "gears": [
+      {
+        "kind": "kick",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          64502
+        ]
+      },
+      {
+        "kind": "snare",
+        "teeth": 4,
+        "snapped": [
+          -1,
+          -1,
+          5,
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      },
+      {
+        "kind": "hat",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          41634
+        ]
+      },
+      {
+        "kind": "perc",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65407
+        ],
+        "step": 1
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65534
+        ]
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65471
+        ],
+        "step": 1
+      },
+      {
+        "kind": "keys",
+        "teeth": 2,
+        "snapped": [
+          2,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      },
+      {
+        "kind": "keys",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65471
+        ],
+        "step": 1
+      }
+    ],
+    "parts": []
+  }
+}

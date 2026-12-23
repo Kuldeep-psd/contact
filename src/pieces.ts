@@ -44,11 +44,11 @@ export const BUILT: Record<ProgramId, Built[]> = {
     { slug: 'one-drop', name: 'One drop' },
   ],
   gears: [
-    { slug: 'clockwork', name: 'Clockwork' },
-    { slug: 'footwork', name: 'Footwork' },
-    { slug: 'fives-and-sevens', name: 'Fives and sevens' },
-    { slug: 'drunk-walk', name: 'Drunk walk' },
-    { slug: 'one-tooth', name: 'One tooth' },
+    { slug: 'boom-bap', name: 'Dusty corner' },
+    { slug: 'lo-fi', name: 'Porch light' },
+    { slug: 'half-time', name: 'Low ceiling' },
+    { slug: 'ambient', name: 'Low light' },
+    { slug: 'broken', name: 'Behind the beat' },
   ],
   tape: [
     { slug: 'breakneck', name: 'Breakneck' },
