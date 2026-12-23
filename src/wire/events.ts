@@ -7,8 +7,8 @@ export const PULSES = [0, 1, 0.5, 0.25] as const;
 /** How a hand strikes the wires: open and ringing, palm-muted, dead, or with a glass slide that glides up into the note. */
 export const KINDS = ['ring', 'chug', 'scratch', 'slide'] as const;
 export type Kind = (typeof KINDS)[number];
-/** What the wires are: an electric guitar's, through an amp; an acoustic guitar's, in its wooden body; a harp's; a sitar's, buzzing on its bridge. */
-export const INSTRUMENTS = ['electric', 'acoustic', 'harp', 'sitar'] as const;
+/** What the wires are: an electric guitar's, through an amp; an acoustic guitar's, in its wooden body; a sitar's, buzzing on its bridge. */
+export const INSTRUMENTS = ['electric', 'acoustic', 'sitar'] as const;
 export type Instrument = (typeof INSTRUMENTS)[number];
 
 export interface WireParams {

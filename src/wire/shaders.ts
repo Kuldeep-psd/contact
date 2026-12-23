@@ -17,8 +17,8 @@ uniform float uHot;
 uniform vec3 uLamp;
 uniform vec3 uFill;
 uniform vec3 uAmp;
-// How much the stage is each instrument's, as it changes: electric, acoustic, harp, sitar.
-uniform vec4 uLook;
+// How much the stage is each instrument's, as it changes: electric, acoustic, sitar.
+uniform vec3 uLook;
 const float PI = 3.14159265;
 const vec3 LAMP = vec3(.95, .97, 1.);
 const vec3 FILL = vec3(.75, .62, .5);
@@ -35,8 +35,8 @@ vec3 glowing(float h) {
   vec3 c = mix(vec3(.55, .03, .0), vec3(1., .3, .04), smoothstep(.2, .6, h));
   return mix(c, vec3(1., .82, .55), smoothstep(.72, 1., h)) * h * h;
 }
-// What the strings are: steel, phosphor bronze, gut and nylon, and a sitar's brassy steel.
-vec3 strings() { return uLook.x * vec3(1.) + uLook.y * vec3(1.1, .8, .52) + uLook.z * vec3(1.08, .95, .78) + uLook.w * vec3(1.1, .9, .6); }
+// What the strings are: steel, phosphor bronze, and a sitar's brassy steel.
+vec3 strings() { return uLook.x * vec3(1.) + uLook.y * vec3(1.1, .8, .52) + uLook.z * vec3(1.1, .9, .6); }
 // What wires and posts cast their shadows by: the lamp, which is high, so they fall short and soft.
 const vec2 CAST = vec2(7., 10.);
 `;
@@ -73,8 +73,8 @@ void main() {
   float fine = noise(p * .9) * .6 + noise(p * .31) * .4;
   float speck = step(.985, hash(floor(p * .7)));
   vec3 stone = vec3(.06, .064, .07) * (.78 + .44 * layer) * (.9 + .16 * fine) + speck * vec3(.014, .015, .017);
-  // An acoustic's spruce top, a harp's dark walnut, a sitar's lacquered teak.
-  stone = uLook.x * stone + uLook.y * wood(p, vec3(.16, .1, .052), .35) + uLook.z * wood(p, vec3(.085, .056, .04), .8) + uLook.w * wood(p, vec3(.15, .06, .034), .55);
+  // An acoustic's spruce top, a sitar's lacquered teak.
+  stone = uLook.x * stone + uLook.y * wood(p, vec3(.16, .1, .052), .35) + uLook.z * wood(p, vec3(.15, .06, .034), .55);
   // The lamp makes a broad pool of light on it, where it hangs on average, and the far corners fall away into the dark.
   float lit = exp(-sq(length((p - vec2(${(STAGE.width * 0.34).toFixed(1)}, ${(STAGE.height * 0.3).toFixed(1)})) * vec2(.75, 1.)) / ${(STAGE.width * 0.6).toFixed(1)}));
   colour = vec4(stone * (.42 + 1.25 * lit), 1.);

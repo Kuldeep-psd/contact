@@ -324,7 +324,32 @@ describe('the wire engine', () => {
       return db(rms(L, SR, 6 * SR) + rms(R, SR, 6 * SR));
     };
     const electric = chord(0);
-    for (const k of [1, 2, 3]) expect(Math.abs(chord(k) - electric)).toBeLessThan(4);
+    for (const k of [1, 2]) expect(Math.abs(chord(k) - electric)).toBeLessThan(4);
+  }, 60000);
+
+  it('the acoustic and the sitar each sound unlike the electric', () => {
+    const one = (instrument: number, params: Partial<WireParams> = {}) =>
+      render(2, [[0, tune(0, 62)], [0.05, pluck(0, 0.05, 0.7)], [1, { type: 'damp', string: 0, on: true }]], { instrument, space: 0, ...params }).L;
+    const f0 = hz(62);
+    const at = (x: Float32Array, t: number, f: number) => mag(x, Math.round(t * SR), Math.round(0.03 * SR), f);
+    // How high its sound sits, in harmonics of its note.
+    const centre = (x: Float32Array, t: number) => {
+      const h = Array.from({ length: 16 }, (_, k) => at(x, t, f0 * (k + 1)));
+      return h.reduce((a, b, k) => a + b * (k + 1), 0) / h.reduce((a, b) => a + b, 0);
+    };
+    const knock = (x: Float32Array) => db(at(x, 0.05, 100) + at(x, 0.05, 200)) - db(at(x, 0.05, f0));
+    const after = (x: Float32Array) => db(rms(x, Math.round(1.3 * SR), Math.round(1.6 * SR))) - db(rms(x, Math.round(0.8 * SR), SR));
+    const clean = one(0, { drive: 0 });
+    const electric = one(0);
+    const acoustic = one(1);
+    const sitar = one(2);
+    // An acoustic is brighter than an electric played clean, and its box booms under every pluck.
+    expect(centre(acoustic, 0.06)).toBeGreaterThan(centre(clean, 0.06) + 1);
+    expect(knock(acoustic)).toBeGreaterThan(knock(electric) + 5);
+    // A sitar is brighter still, and its sympathetic strings go on ringing after its own is stilled.
+    expect(centre(sitar, 0.06)).toBeGreaterThan(centre(electric, 0.06) + 1);
+    expect(after(sitar)).toBeGreaterThan(after(electric) + 3);
+    for (const x of [acoustic, sitar]) expect(finite(x)).toBe(true);
   }, 60000);
 
   it('stays bounded with drive and feedback all the way up', () => {

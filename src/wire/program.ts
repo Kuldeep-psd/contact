@@ -37,7 +37,7 @@ type Hand = { from: Point; down: Point; last: Point; at: number; x: number; y: n
 type Look = { kick: number; since: number; give: Ends; gave: number; soft: number };
 
 /** What each instrument is called, on its button. */
-const NAMES = ['Electric guitar', 'Acoustic guitar', 'Harp', 'Sitar'];
+const NAMES = ['Electric guitar', 'Acoustic guitar', 'Sitar'];
 /** How near counts as on it, in pixels. Fingers need more. */
 const NEAR = { mouse: { magnet: 22, post: 18, wire: 12 }, touch: { magnet: 32, post: 28, wire: 22 } };
 /** Pixels a press may wander and still be a tap. */
@@ -75,7 +75,7 @@ export function wire(shell: Shell): Program {
   const kindNow = () => Math.max(0, KINDS.indexOf(settings.strum));
   const playing = () => Math.max(0, INSTRUMENTS.indexOf(settings.instrument));
   /** How much the stage looks like each instrument's, as it changes from one to the next. */
-  const look: [number, number, number, number] = [0, 0, 0, 0];
+  const look: [number, number, number] = [0, 0, 0];
   look[playing()] = 1;
   scene.look(look);
   const hands = new Map<number, Hand>();
