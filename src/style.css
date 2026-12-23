@@ -619,3 +619,6 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 @keyframes orb-breathe { 0%, 100% { scale: 0.86; } 50% { scale: 1.08; } }
 @keyframes orb-morph { 0% { transform: scale(1) rotate(0); } 45% { transform: scale(0.1) rotate(270deg); filter: blur(1px); } 72% { transform: scale(1.4) rotate(380deg); } 100% { transform: scale(1) rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .orb, .orb::before { animation: none !important; } }
+
+/* An acoustic or a raga has no amp, so nothing to drive and no amp to feed back through. */
+#panel[data-unplugged] .row[data-id='drive'], #panel[data-unplugged] .row[data-id='feedback'] { display: none; }

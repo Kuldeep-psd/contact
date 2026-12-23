@@ -202,7 +202,7 @@ export function wire(shell: Shell): Program {
     layers: ['Wires', 'Magnets', 'Amp', 'Room'],
     values: (s) => [
       s.ringing ? `${s.ringing} ringing` : 'silent', s.singing ? `${s.singing} singing` : 'none',
-      s.heat < 0.15 ? 'clean' : s.heat < 0.4 ? 'warm' : s.heat < 0.7 ? 'driven' : 'saturated', `${s.reverb.toFixed(1)} s`,
+      playing() === 1 ? 'wooden box' : playing() === 2 ? 'gourd' : s.heat < 0.15 ? 'clean' : s.heat < 0.4 ? 'warm' : s.heat < 0.7 ? 'driven' : 'saturated', `${s.reverb.toFixed(1)} s`,
     ],
     other: 'Ghost', kept: 'Part',
     wave: '#b8bec6', whole: '#e9d2b0', panel: '#0d0f12', grid: '#1d2127', bars: '#3a3f47', faint: '#8d949e', text: '#eceef1',
@@ -748,6 +748,9 @@ export function wire(shell: Shell): Program {
     kindButton.firstChild!.textContent = cap(KINDS[kindNow()]);
     instrumentButton.textContent = NAMES[playing()];
     instrumentButton.dataset.instrument = INSTRUMENTS[playing()];
+    // Only the electric has an amp: its drive and feedback, and the amp among the layers of its sound, are not the others'.
+    document.getElementById('panel')!.toggleAttribute('data-unplugged', playing() > 0);
+    scope.name(2, playing() ? 'Body' : 'Amp');
     kindButton.dataset.kind = KINDS[kindNow()];
     shell.renamed();
   };
@@ -1163,6 +1166,7 @@ export function wire(shell: Shell): Program {
       this.keys.silence();
       this.letGo();
       empty();
+      document.getElementById('panel')!.removeAttribute('data-unplugged');
       pulses = [];
       send({ type: 'panic' });
     },

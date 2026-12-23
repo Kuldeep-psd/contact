@@ -179,18 +179,23 @@ export class Scope<K extends Kept = Kept> {
   private readonly tempo = el('p');
   private readonly loud = el('p');
   private readonly whole: Wave;
-  private readonly layers: { wave: Wave; value: HTMLElement }[];
+  private readonly layers: { wave: Wave; value: HTMLElement; title: HTMLElement }[];
   private readonly bins = new Float32Array(1024);
   private written = 0;
+
+  /** Names one of the layers anew, as when what makes it changes. */
+  name(layer: number, text: string) {
+    this.layers[layer].title.textContent = text;
+  }
 
   constructor(private readonly synth: Sound, private readonly line: Timeline, private readonly look: Look) {
     this.you = new Track('You', 0, false, look);
     this.wind = new Track(look.other, 1, true, look);
     this.whole = new Wave(synth.probes[0], look.whole, 2);
-    this.layers = look.layers.map((_, i) => ({ wave: new Wave(synth.probes[1 + i], look.wave, 1.5), value: el('p') }));
+    this.layers = look.layers.map((name, i) => ({ wave: new Wave(synth.probes[1 + i], look.wave, 1.5), value: el('p'), title: el('h3', { textContent: name }) }));
     this.wire(this.wind);
     this.tracks.append(this.you.el, this.wind.el);
-    const parts = this.layers.map(({ wave, value }, i) => el('section', {}, el('h3', { textContent: look.layers[i] }), wave.canvas, value));
+    const parts = this.layers.map(({ wave, value, title }) => el('section', {}, title, wave.canvas, value));
     this.parts = [
       el('div', {}, el('header', {}, el('h2', { textContent: `Last ${SPAN} seconds` }), this.tempo), this.tracks),
       el('div', { className: 'now' }, el('header', {}, el('h2', { textContent: 'Right now' }), this.loud), this.whole.canvas, el('div', { className: 'parts' }, ...parts)),

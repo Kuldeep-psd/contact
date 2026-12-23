@@ -35,6 +35,7 @@ export function buildPanel<S extends object>(root: HTMLElement, groups: Group<S>
     for (const c of controls) {
       const row = document.createElement('label');
       row.className = `row ${c.kind}`;
+      row.dataset.id = String(c.id);
       const name = Object.assign(document.createElement('span'), { className: 'name', textContent: c.label });
       if (c.kind === 'range') {
         const input = Object.assign(document.createElement('input'), { type: 'range', min: String(c.min), max: String(c.max), step: String(c.step) });
