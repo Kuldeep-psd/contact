@@ -12,7 +12,7 @@ import { INSTRUMENTS, KINDS, PULSES, STRINGS, WIRES, type WireEvent } from './ev
 import { MAGNET, Scene, type MagnetLook, type PostLook, type StrumLook, type WireLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { LEAST, ROOT, START, START_MAGNETS, START_STRUMS } from './start';
-import { along, GROOVES, groove, keepable, MOST_BEATS, tightened, voicing, RATES, strokesAlong, Strums, type Dot, type Move, type Strum } from './strums';
+import { along, GROOVES, keepable, MOST_BEATS, phrase, texture, tightened, RATES, strokesAlong, Strums, type Dot, type Move, type Strum } from './strums';
 import { above, crossing, harmonicAt, lengthOf, Magnets, nearest, snap, type Magnet, type Wire } from './wires';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#wire canvas')!;
@@ -166,53 +166,53 @@ export function wire(shell: Shell): Program {
   // ---- The ghost ----
 
   /**
-   * A guitarist nobody sees, comping: a pale strum across three or four wires, struck in a swung rhythm, which moves to
-   * other wires every two bars, as to the next chord. Its own part, 1. It is not one of the eight, and cannot be pressed.
+   * A guitarist nobody sees, playing over every wire: two bars at a time, from notes left to ring, through arpeggios and
+   * tremolo, to hard strums, as it rises and falls like wind. Its own part, 1. It is not one of the eight, and cannot be pressed.
    */
-  const ghosts = new Strums();
   const layRing = document.getElementById('lay-ring')!;
-  let ghost: Strum | undefined;
-  /** Ghost strums gone by, still fading, and the beat each ended on. */
-  let faded: { s: Strum; end: number }[] = [];
-  const BARS2 = 8;
-  /** How much it plays, 0..1, at the end of the two bars before: it rises and falls like wind, over some sixteen bars. */
-  let gust = 0.5;
+  type Haunt = { wire: Wire; beat: number; force: number; kind: number; t: number; kicked?: true };
+  /** What it has sent, to be shown as it is heard. */
+  let haunted: Haunt[] = [];
+  let queue: Haunt[] = [];
+  /** Where its next two bars begin, and how much it plays, 0..1, as the bars before ended. */
+  let phraseAt = -1;
+  let gust = 0.6;
+  let tex = 1;
   let grooveAt = Math.floor(Math.random() * GROOVES.length);
-  function haunt(start: number) {
-    const line = voicing(wires);
-    if (!line) return undefined;
+  function compose(start: number) {
+    const order = [...wires].sort((a, b) => a.pitch - b.pitch);
     const from = gust;
-    gust = clamp(0.5 + 0.42 * Math.sin((start / 64) * 2 * Math.PI + 1) + 0.3 * (Math.random() - 0.5));
-    // A good player keeps a groove going, and only now and then changes it.
+    // Each instrument's ghost is its own player. A rock guitarist stays near full tilt; a singer stays gentle; a sitar
+    // player builds as a raga does, from a slow alap over some twelve bars to a racing jhala, and begins again.
+    const who = playing();
+    const wind = Math.sin((start / 32) * 2 * Math.PI + 1);
+    const raga = (start % 96) / 96;
+    gust = clamp(who === 2 ? raga ** 1.2 + 0.08 * (Math.random() - 0.5) : who === 1 ? 0.42 + 0.2 * wind + 0.15 * (Math.random() - 0.5) : 0.72 + 0.32 * wind + 0.2 * (Math.random() - 0.5));
+    // A good player stays with what it is doing a while, and changes when the wind does.
+    const want = texture(Math.max(from, gust), who);
+    if (want !== tex && (Math.random() < 0.7 || Math.abs(want - tex) > 1)) tex = want;
     if (Math.random() < 0.25) grooveAt = Math.floor(Math.random() * GROOVES.length);
-    const s = ghosts.add(line, groove(line, GROOVES[grooveAt], from, gust), start, BARS2, 0, -1, start);
-    shown.set(s, { born: -9, struck: -Infinity, seed: Math.random(), near: -9 });
-    return s;
-  }
-  function retire() {
-    if (!ghost) return;
-    faded.push({ s: ghost, end: Math.min(ghost.start + BARS2, Math.max(ghost.start, beatNow())) });
-    ghosts.remove(ghost);
-    ghost = undefined;
+    // Where along the wires its hand is, for these bars.
+    const t = 0.2 + 0.15 * Math.random();
+    return phrase(order.length, tex, from, gust, Math.random, GROOVES[grooveAt]).map((n) => ({ wire: order[n.i], beat: start + n.b, force: n.force, kind: n.kind, t: t + 0.04 * (Math.random() - 0.5) }));
   }
   function comp(until: number) {
-    if (!settings.ghostOn || !wires.length) return retire();
-    const play = (s: Strum, wire: Wire, t: number, beat: number, speed: number, kind: number) => {
-      if (!gains[1]) return;
-      // A little under a hand, so that what you play stays on top.
-      const strength = 0.85 * force((speed * tempo.bpm) / 60);
-      send({ type: 'pluck', id: ++ids, string: wire.slot, time: tempo.timeAt(beat), force: strength, at: t, source: 1, kind });
-      coming.push({ s, wire, beat, force: strength });
-    };
-    ghost ??= haunt(Math.ceil(beatNow() / 4) * 4);
-    while (ghost && until > ghost.start + BARS2) {
-      const next = ghost.start + BARS2;
-      ghosts.due(next, wires, play);
-      faded.push({ s: ghost, end: next });
-      ghosts.remove(ghost);
-      ghost = haunt(next);
+    if (!settings.ghostOn || !wires.length) {
+      queue = [];
+      phraseAt = -1;
+      return;
     }
-    ghosts.due(until, wires, play);
+    if (phraseAt < 0) phraseAt = Math.ceil(beatNow() / 4) * 4;
+    while (until >= phraseAt) {
+      queue.push(...compose(phraseAt));
+      phraseAt += 8;
+    }
+    while (queue.length && queue[0].beat <= until) {
+      const n = queue.shift()!;
+      if (!gains[1] || !wires.includes(n.wire)) continue;
+      send({ type: 'pluck', id: ++ids, string: n.wire.slot, time: tempo.timeAt(n.beat), force: Math.max(0.12, n.force), at: n.t, source: 1, kind: n.kind });
+      haunted.push(n);
+    }
   }
 
   // ---- Time ----
@@ -957,16 +957,23 @@ export function wire(shell: Shell): Program {
         const its = shown.get(c.s);
         if (its) its.struck = Math.max(its.struck, c.beat);
       }
-      coming = coming.filter((c) => c.beat > beat && (strums.list.includes(c.s) || c.s.slot < 0));
-      // The ghost's, pale: coming in as its two bars begin, and fading once they are over.
-      faded = faded.filter((f) => beat < f.end + 1.5);
-      const pale: StrumLook[] = [...faded, ...ghosts.list.map((s) => ({ s, end: Infinity }))].flatMap(({ s, end }) => {
-        const life = clamp(beat - s.start + 1) * clamp(1 - (beat - end) / 1.5);
-        if (life <= 0) return [];
-        const its = shown.get(s)!;
-        const since = ((beat - its.struck) * 60) / tempo.bpm;
-        const at = Math.min(beat, end - 0.01);
-        return [{ ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, kind: s.kind, there: 0.42 * life * (gains[1] ? 1 : 0.35), hand: 0, grown: 1, u: shuttle(s, at), tail: shuttle(s, at - (0.04 * tempo.bpm) / 60), flash: gains[1] ? 0.6 * Math.exp(-since * 9) : 0, seed: its.seed }];
+      coming = coming.filter((c) => c.beat > beat && strums.list.includes(c.s));
+      // The ghost's: a pale touch across each wire where and as it strikes it, gone in half a second.
+      const ago = (h: Haunt) => ((beat - h.beat) * 60) / tempo.bpm;
+      haunted = haunted.filter((h) => ago(h) < 0.5 && wires.includes(h.wire));
+      const pale: StrumLook[] = haunted.filter((h) => h.beat <= beat).slice(-14).map((h) => {
+        if (!h.kicked) {
+          kick(h.wire, h.force, h.kind);
+          h.kicked = true;
+        }
+        const w = h.wire;
+        const [dx, dy] = [w.bx - w.ax, w.by - w.ay];
+        const len = Math.hypot(dx, dy) || 1;
+        const half = 10 + 22 * h.force;
+        const [nx, ny] = [(-dy / len) * half, (dx / len) * half];
+        const [x, y] = [w.ax + dx * h.t, w.ay + dy * h.t];
+        const age = ago(h);
+        return { ax: x - nx, ay: y - ny, bx: x + nx, by: y + ny, kind: h.kind, there: 0.55 * (1 - age / 0.5), hand: 0, grown: 1, u: -9, tail: -9, flash: 0.8 * Math.exp(-age * 10), seed: (w.slot * 0.37) % 1 };
       });
       const strummed: StrumLook[] = strums.list.map((s) => {
         const its = shown.get(s) ?? { born: -9, struck: -Infinity, seed: 0.5, near: -9 };
@@ -998,7 +1005,7 @@ export function wire(shell: Shell): Program {
         look.forEach((w, i) => (look[i] = i === playing() ? Math.min(1, w + k) : Math.max(0, w - k)));
         scene.look(look);
       }
-      scene.draw(dt, now, hot, lights, drawn, posts, looked, [...pale, ...strummed]);
+      scene.draw(dt, now, hot, lights, drawn, posts, looked, [...strummed, ...pale]);
 
       const { scale } = even.frame();
       for (const [m, sign] of signs) {

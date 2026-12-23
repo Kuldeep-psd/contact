@@ -15,7 +15,7 @@ export interface StrumLook { ax: number; ay: number; bx: number; by: number; kin
 
 const POSTS = WIRES * 2 + 2;
 const MAGNETS = 10;
-const STRUMS = 9;
+const STRUMS = 24;
 export const THICK = narrow ? 3.4 : 4.2;
 export const POST = narrow ? 8.5 : 10.5;
 export const MAGNET = narrow ? 17 : 21;

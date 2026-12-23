@@ -183,59 +183,144 @@ export function strokesAlong(line: Ends, every: number, beats = 4): Move[] {
 }
 
 /** The wires a strum crosses, with where along it (`u`, from a) and where along each wire (`t`), from a to b. */
-/**
- * Where a ghost's accents fall in a bar of sixteenths: a funk figure, a rock push, the off-beat skank, and driving eighths.
- * Its hand never stops: down on every beat and eighth, up between, striking or passing over the strings.
- */
+/** Where a ghost's accents fall in a bar of sixteenths: a funk figure, a rock push, the off-beat skank, and driving eighths. */
 export const GROOVES = [
   [1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0],
   [1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0],
   [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0],
   [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1],
 ];
+
+/** A note the ghost plays: the beat in its two bars, the wire counting up from the lowest, how hard, and how it strikes. */
+export type GhostNote = { b: number; i: number; force: number; kind: number };
+
 /**
- * A ghost's two bars of strumming along a line, as a good player's: how much it plays rising and falling from `from` to `to`
- * (0..1) like a gust. Quiet, it lets open chords ring on the beat, rolled slowly; as it builds, eighths come in, muted between
- * the accents; at full tilt every sixteenth is struck, accents hard and open, the rest dead and choked. Harder is quicker.
+ * What a ghost plays: notes left to ring; arpeggios cascading over every wire; tremolo over a bass; full strums; a rock riff;
+ * a sitar player's alap, jor and jhala; a singer's fingerpicking and gentle strumming.
  */
-export function groove(line: Ends, accents: number[], from: number, to: number): Move[] {
-  const ends = [{ x: line.ax, y: line.ay }, { x: line.bx, y: line.by }];
-  const out: Move[] = [];
-  for (let k = 0; k < 32; k++) {
-    const step = k % 16;
-    const it = from + ((to - from) * k) / 31;
-    const accent = accents[step] === 1;
-    // A little swing on the sixteenths between.
-    const b = k * 0.25 + (k % 2 ? 0.03 : 0);
-    let kind = 0;
-    let roll: number;
-    if (accent && (it > 0.3 || step % 4 === 0)) roll = 0.025 + 0.12 * (1 - it);
-    else if (!accent && it > 0.75) [kind, roll] = [k % 4 === 3 ? 2 : 1, 0.035];
-    else if (!accent && it > 0.45 && k % 2 === 0) [kind, roll] = [1, 0.05];
-    else if (it <= 0.3 && step % 8 === 0) roll = 0.16;
-    else continue;
-    const up = k % 2;
-    out.push({ ...ends[up], b, lift: true, kind }, { ...ends[1 - up], b: b + roll, kind });
-  }
-  return out;
+export const TEXTURES = ['sparse', 'cascade', 'tremolo', 'strum', 'riff', 'alap', 'jor', 'jhala', 'fingers', 'folk'] as const;
+
+/** What a ghost plays, for how much it is playing (0..1), and who it is: 0 a rock guitarist, 1 a singer with an acoustic, 2 a sitar player. */
+export function texture(it: number, who = 0, rand = Math.random) {
+  const pick = (...xs: number[]) => xs[Math.floor(rand() * xs.length)];
+  if (who === 2) return it < 0.35 ? 5 : it < 0.7 ? 6 : 7;
+  if (who === 1) return it < 0.3 ? 0 : it < 0.55 ? 8 : pick(8, 9, 9);
+  if (it < 0.35) return 1;
+  if (it < 0.6) return pick(1, 4, 4);
+  if (it < 0.8) return pick(4, 2, 3);
+  return pick(3, 3, 4, 2);
 }
-/** A line for a ghost to strum: across three or four wires if it can, as a guitarist's chord, or as many as there are. */
-export function voicing<W extends Ends>(wires: W[], rand = Math.random): Ends | undefined {
-  let best: Ends | undefined;
-  let score = -Infinity;
-  for (let i = 0; i < 40 && wires.length; i++) {
-    const w = wires[Math.floor(rand() * wires.length)];
-    const t = 0.25 + 0.5 * rand();
-    const [x, y] = [w.ax + (w.bx - w.ax) * t, w.ay + (w.by - w.ay) * t];
-    const turn = Math.atan2(w.by - w.ay, w.bx - w.ax) + Math.PI / 2 + (rand() - 0.5) * 0.9;
-    const half = 110 + 130 * rand();
-    const [dx, dy] = [Math.cos(turn) * half, Math.sin(turn) * half];
-    const line = { ax: x - dx, ay: y - dy, bx: x + dx, by: y + dy };
-    const n = across(line, wires).length;
-    const it = n ? -Math.abs(n - 3.5) : -Infinity;
-    if (it > score) [best, score] = [line, it];
+
+const clamp1 = (x: number) => Math.min(1, Math.max(0, x));
+
+/**
+ * A ghost's two bars over `n` wires, numbered from the lowest note, as a good player's: how much it plays rising or falling
+ * from `from` to `to` (0..1), like wind. It is not a hand: it may strike any wire, any time.
+ */
+export function phrase(n: number, tex: number, from: number, to: number, rand = Math.random, groove = GROOVES[0]): GhostNote[] {
+  const out: GhostNote[] = [];
+  if (n < 1) return out;
+  const it = (b: number) => from + ((to - from) * b) / 8;
+  const loud = (b: number) => 0.45 + 0.55 * it(b);
+  const hit = (b: number, i: number, force: number, kind = 0) =>
+    out.push({ b: Math.max(0, b + 0.01 * (rand() - 0.5)), i: Math.max(0, Math.min(n - 1, i)), force: clamp1(force * (0.94 + 0.12 * rand())), kind });
+  const all = Array.from({ length: n }, (_, i) => i);
+  if (tex === 0) {
+    // Notes a beat or two apart, anywhere, left to ring; now and then two together.
+    for (let b = 0; b < 8; b += [1, 1, 1.5, 2][Math.floor(rand() * 4)]) {
+      hit(b, Math.floor(rand() * n), 0.25 + 0.6 * loud(b));
+      if (rand() < 0.4) hit(b + 0.03, Math.floor(rand() * n), 0.2 + 0.5 * loud(b));
+    }
+  } else if (tex === 1) {
+    // Rolling up and down over every wire, each left to ring into the next: a wash of the whole chord.
+    const up = [...all, ...all.slice(1, -1).reverse()];
+    const shapes = [up, up.map((i) => n - 1 - i), all.flatMap((i) => (i + 2 < n ? [i, i + 2] : [i]))];
+    const path = shapes[Math.floor(rand() * shapes.length)];
+    const step = it(0) > 0.4 ? 0.25 : 0.5;
+    let k = Math.floor(rand() * path.length);
+    for (let b = 0; b < 8; b += step) hit(b, path[k++ % path.length], loud(b) * (b % 1 === 0 ? 1 : 0.8));
+  } else if (tex === 2) {
+    // Fast picking on a high wire, swelling, moving every half bar, over the lowest struck on the bar.
+    const tops = all.slice(-3).reverse();
+    const line = Array.from({ length: 4 }, () => tops[Math.floor(rand() * tops.length)]);
+    for (let b = 0; b < 8; b += 0.25) hit(b, line[Math.floor(b / 2)], loud(b) * (b % 1 === 0 ? 1 : 0.82));
+    for (const b of [0, 4]) hit(b, 0, loud(b) + 0.1);
+    if (n > 3 && it(4) > 0.6) for (const b of [2.5, 6.5]) hit(b, 1, loud(b));
+  } else if (tex === 4) {
+    // Palm-muted eighths on the two lowest wires, opening into a ringing power chord on the accents; a slide up high to end each bar.
+    for (let k = 0; k < 16; k++) {
+      const b = k * 0.5;
+      if (groove[(k * 2) % 16] === 1) for (const [j, i] of [0, 1, 2].entries()) hit(b + j * 0.012, i, loud(b) + 0.25);
+      else for (const [j, i] of [0, 1].entries()) hit(b + j * 0.008, i, loud(b) * 0.9, 1);
+      if (it(b) > 0.75 && k % 2 === 1) hit(b + 0.25, 0, loud(b) * 0.75, 1);
+    }
+    for (const b of [3.5, 7.5]) hit(b, n - 1 - Math.floor(rand() * Math.min(2, n)), loud(b) + 0.1, 3);
+  } else if (tex >= 5 && tex <= 7) {
+    // A sitar player: the lowest wire the drone, the highest the chikari struck for rhythm, the melody walking between.
+    const lo = n > 3 ? 1 : 0;
+    const hi = n > 3 ? n - 2 : n - 1;
+    const chik = n - 1;
+    let m = lo + Math.floor(rand() * (hi - lo + 1));
+    const walk = () => (m = Math.max(lo, Math.min(hi, m + [-1, -1, 1, 1, 2, -2, 0][Math.floor(rand() * 7)])));
+    hit(0, 0, loud(0) * 0.7);
+    if (tex === 5) {
+      // Alap: free and slow, each note leaned into from below, now and then shaken.
+      for (let b = 0.5 + rand(); b < 7.5; b += 1 + 1.5 * rand()) {
+        hit(b, walk(), 0.3 + 0.35 * loud(b), rand() < 0.45 ? 3 : 0);
+        if (rand() < 0.3) hit(b + 0.25, m, 0.25 + 0.25 * loud(b));
+      }
+    } else if (tex === 6) {
+      // Jor: a steady pulse, the melody on the beat, the chikari between.
+      for (let b = 0; b < 8; b += 0.5) {
+        if (b % 1 === 0) hit(b + 0.01, b % 2 === 0 || rand() < 0.5 ? walk() : m, loud(b) * 0.9, rand() < 0.2 ? 3 : 0);
+        else hit(b, chik, loud(b) * 0.45);
+      }
+      hit(4, 0, loud(4) * 0.6);
+    } else {
+      // Jhala: the melody on each beat and the chikari ringing fast between; then a tihai, a figure three times, landing on the one.
+      for (let b = 0; b < 5; b += 0.25) hit(b + 0.01, b % 1 === 0 ? walk() : chik, b % 1 === 0 ? loud(b) + 0.15 : loud(b) * 0.55);
+      const top = Math.max(lo, Math.min(hi, m + 1));
+      const figure = [top, Math.max(lo, top - 1), Math.max(lo, top - 2)];
+      for (let r = 0; r < 3; r++) figure.forEach((i, j) => hit(5 + r + j * 0.25, i, loud(5 + r) + 0.1 * r));
+    }
+  } else if (tex === 8) {
+    // Fingerpicking: the thumb walking between two bass wires on the beats, fingers on the treble between, pinched on the one.
+    const bass = [0, Math.min(2, n - 1)];
+    const treble = all.slice(Math.max(0, n - 3));
+    for (let b = 0; b < 8; b++) {
+      hit(b, bass[b % 2], 0.25 + 0.4 * loud(b));
+      if (b % 4 === 0) hit(b + 0.01, n - 1, 0.25 + 0.3 * loud(b));
+      hit(b + 0.5, treble[(b * 2 + 1) % treble.length], 0.2 + 0.3 * loud(b));
+      if (it(b) > 0.42 && b % 2 === 1) hit(b + 0.75, treble[b % treble.length], 0.18 + 0.25 * loud(b));
+    }
+  } else if (tex === 9) {
+    // A singer's strum: down, down-up, up-down-up, unhurried and soft, the up-strokes catching only the top wires.
+    for (let bar = 0; bar < 2; bar++)
+      for (const [e, down] of [[0, 1], [2, 1], [3, 0], [5, 0], [6, 1], [7, 0]]) {
+        const b = bar * 4 + e * 0.5;
+        const wires = down ? all : all.slice(Math.max(0, n - 4)).reverse();
+        wires.forEach((i, j) => hit(b + j * 0.03, i, (down ? 0.2 + 0.45 * loud(b) : 0.15 + 0.3 * loud(b)) * (1 - 0.03 * j)));
+      }
+  } else {
+    // Strummed hard over every wire: down on the beats and eighths, up between, accents open and the rest choked.
+    for (let k = 0; k < 32; k++) {
+      const b = k * 0.25;
+      const accent = groove[k % 16] === 1;
+      const down = k % 2 === 0;
+      let kind = 0;
+      let force = loud(b) + 0.2;
+      if (!accent) {
+        if (it(b) > 0.75) [kind, force] = [k % 4 === 3 ? 2 : 1, loud(b) * 0.85];
+        else if (it(b) > 0.5 && down) [kind, force] = [1, loud(b) * 0.8];
+        else continue;
+      }
+      // Up, a hand catches mostly the top wires.
+      const wires = down ? all : all.slice(Math.max(0, n - 4)).reverse();
+      const roll = kind ? 0.012 : 0.02;
+      wires.forEach((i, j) => hit(b + j * roll, i, force * (1 - 0.04 * j), kind));
+    }
   }
-  return best;
+  return out.sort((a, b) => a.b - b.b);
 }
 
 export function across<W extends Ends>(s: Ends, wires: W[]) {

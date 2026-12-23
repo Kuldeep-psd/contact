@@ -5,7 +5,7 @@ import { Tempo } from '../src/tempo';
 import { Tuning } from '../src/tuning';
 import { WireEngine } from '../src/wire/engine';
 import type { WireEvent, WireParams } from '../src/wire/events';
-import { across, groove, GROOVES, keepable, strokesAlong, Strums, tightened, turns, voicing, type Dot } from '../src/wire/strums';
+import { across, keepable, phrase, strokesAlong, Strums, texture, tightened, turns, type Dot } from '../src/wire/strums';
 import { crossing, harmonicAt, Magnets, NODES, snap, type Wire } from '../src/wire/wires';
 import { db, mag, REVERB, rms, SR } from './helpers';
 
@@ -184,39 +184,43 @@ describe('kept strums', () => {
     expect(firsts.map((h) => h.beat)).toEqual([0, 1, 2, 3].map((b) => expect.closeTo(b, 6)));
     expect(firsts.map((h) => h.slot)).toEqual([0, 2, 0, 2]);
   });
-  it('a ghost strums like a good player: quiet, open chords on the beat; at full tilt every sixteenth, accents open and the rest choked', () => {
-    const line = { ax: 40, ay: 200, bx: 360, by: 200 };
-    const strikes = (from: number, to: number, accents = GROOVES[0]) => {
-      const ss = new Strums();
-      ss.add(line, groove(line, accents, from, to), 0, 8, 0, -1, -0.001);
-      const out: { slot: number; beat: number; kind: number; speed: number }[] = [];
-      ss.due(7.99, wires, (_, w, __, beat, speed, kind) => out.push({ slot: w.slot, beat, kind, speed }));
-      return out.sort((a, b) => a.beat - b.beat);
-    };
-    // Quiet: only open chords, on beats, rolled slowly.
-    const quiet = strikes(0.1, 0.1);
-    expect(quiet.length).toBeGreaterThan(0);
-    expect(quiet.every((h) => h.kind === 0)).toBe(true);
-    // Full tilt: all thirty-two sixteenths struck, three wires each, some open and most choked.
-    const full = strikes(1, 1);
-    expect(full.length).toBe(32 * 3);
-    expect(full.filter((h) => h.kind === 0).length).toBe(GROOVES[0].filter(Boolean).length * 2 * 3);
-    expect(full.some((h) => h.kind === 1) && full.some((h) => h.kind === 2)).toBe(true);
-    // Down on the beat and up between: the first wire struck tells which way.
-    for (let k = 0; k < 32; k++) expect(full[k * 3].slot).toBe(k % 2 ? 2 : 0);
-    // Accents are struck faster than they are when quiet.
-    expect(Math.min(...full.filter((h) => h.kind === 0).map((h) => h.speed))).toBeGreaterThan(Math.max(...quiet.map((h) => h.speed)));
-    // It builds: more strikes as a gust rises.
-    expect(strikes(0.2, 0.9).length).toBeGreaterThan(strikes(0.2, 0.2).length);
-  });
-  it('a ghost strums three or four wires where it can, and none when there are no wires', () => {
-    let seed = 1;
+  it('a ghost plays over every wire, harder and busier as it rises, from ringing notes to hard strums', () => {
+    let seed = 7;
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const many = [0, 1, 2, 3, 4, 5].map((k) => ({ ...wire(100 + 60 * k, 0, 100 + 60 * k, 400), slot: k }));
-    for (let i = 0; i < 20; i++) expect(across(voicing(many, rand)!, many).length).toBeGreaterThanOrEqual(3);
-    expect(across(voicing(wires.slice(0, 1), rand)!, wires).length).toBeGreaterThanOrEqual(1);
-    expect(voicing([], rand)).toBeUndefined();
+    const n = 6;
+    const play = (tex: number, it: number) => phrase(n, tex, it, it, rand);
+    for (const tex of [1, 3]) expect(new Set(play(tex, 0.7).map((x) => x.i)).size).toBe(n);
+    // Over a few of its quieter phrases, too, every wire is played.
+    expect(new Set([0, 1, 2, 3].flatMap(() => play(0, 0.2)).map((x) => x.i)).size).toBe(n);
+    const mean = (xs: { force: number }[]) => xs.reduce((a, x) => a + x.force, 0) / xs.length;
+    expect(play(3, 1).length).toBeGreaterThan(play(1, 0.5).length);
+    expect(play(1, 0.5).length).toBeGreaterThan(play(0, 0.1).length);
+    expect(mean(play(3, 1))).toBeGreaterThan(0.75);
+    expect(mean(play(3, 1))).toBeGreaterThan(mean(play(0, 0.1)) + 0.25);
+    // Every note in its two bars, on a wire there is, and in order.
+    for (const tex of [0, 1, 2, 3]) {
+      const p = play(tex, 0.9);
+      expect(p.every((x) => x.b >= 0 && x.b < 8.2 && x.i >= 0 && x.i < n && x.force > 0 && x.force <= 1)).toBe(true);
+      expect(p.every((x, k) => !k || p[k - 1].b <= x.b)).toBe(true);
+    }
+    // Each instrument's ghost is its own player: a rock guitarist, a singer with an acoustic, a sitar player through a raga.
+    expect(texture(0.1, 1)).toBe(0);
+    expect([8, 9]).toContain(texture(0.9, 1));
+    expect([2, 3, 4]).toContain(texture(0.95, 0));
+    expect([texture(0.1, 2), texture(0.5, 2), texture(0.9, 2)]).toEqual([5, 6, 7]);
+    for (let tex = 4; tex < 10; tex++) {
+      const p = play(tex, 0.8);
+      expect(p.length).toBeGreaterThan(8);
+      expect(p.every((x) => x.b >= 0 && x.b < 8.2 && x.i >= 0 && x.i < n && x.force > 0 && x.force <= 1)).toBe(true);
+    }
+    // A riff chugs, muted, on the lowest wires; a jhala keeps striking the chikari, the highest; a singer never strikes hard.
+    expect(play(4, 0.6).filter((x) => x.kind === 1).every((x) => x.i <= 1)).toBe(true);
+    expect(play(7, 0.9).filter((x) => x.i === n - 1).length).toBeGreaterThan(10);
+    expect(Math.max(...play(9, 0.6).map((x) => x.force))).toBeLessThan(0.75);
+    // With one wire, it plays that one.
+    expect(phrase(1, 3, 1, 1, rand).every((x) => x.i === 0)).toBe(true);
   });
+
   it('makes quick strokes on the grid for a strum no hand played', () => {
     const moves = strokesAlong({ ax: 40, ay: 200, bx: 360, by: 200 }, 0.5);
     const ss = new Strums();
