@@ -169,3 +169,13 @@ test('a tape taken off while held lets go of the hand, so the next loop there ru
   const { engine } = render(3, [TEMPO, [0, loop(0, 'keys', 4)], [0.5, { type: 'hand', source: 2, speed: 0 }], [1.5, { type: 'erase', source: 2 }], [1.5, loop(0, 'bass', 4)]], DRY);
   expect((engine as TapeEngine).detail[1]).toBe(1);
 });
+
+test('a hand on a tape before its sound has come holds it once it does, as on the first touch of a visit', () => {
+  const { engine } = render(2, [TEMPO, [0, { type: 'hand', source: 2, speed: 0 }], [0.1, loop(0, 'keys', 4)]], DRY);
+  expect((engine as TapeEngine).detail[1]).toBe(0);
+});
+
+test('stopping everything lets go of every hand, so the next loop runs', () => {
+  const { engine } = render(3, [TEMPO, [0, loop(0, 'keys', 4)], [0.5, { type: 'hand', source: 2, speed: 0 }], [1.5, { type: 'panic' }], [1.6, loop(0, 'bass', 4)]], DRY);
+  expect((engine as TapeEngine).detail[1]).toBe(1);
+});
