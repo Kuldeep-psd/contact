@@ -596,7 +596,7 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { #panel, #hint { transition: none; } #hands[data-waiting] { animation: none; opacity: 0.6; } }
 
 /*
- * The Ghost's switch is a small living orb, moving as the player it is now does: crackling and quick on Electric, slow and
+ * The Ghost's switch is a small living orb, moving as the player it is now does: quick on Electric, slow and
  * breathing on Acoustic, swirling the other way on Raga; a dim, still ring when off. Changing player it shrinks,
  * spinning, and pops back as the other.
  */
@@ -608,7 +608,7 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 #ghost[aria-pressed='false'] .orb { box-shadow: inset 0 0 0 1.5px currentColor; }
 #ghost[aria-pressed='false'] .orb::before, #ghost[aria-pressed='false'] .orb::after { opacity: 0; }
 #ghost[aria-pressed='true'][data-who='electric'] .orb { --orb: conic-gradient(from 0deg, #f4f8ff, #5d8dff, #b07bff, #e9f2ff, #3f6bff, #f4f8ff); }
-#ghost[aria-pressed='true'][data-who='electric'] .orb::before { animation: orb-spin 0.9s linear infinite, orb-crackle 1.3s steps(1) infinite; }
+#ghost[aria-pressed='true'][data-who='electric'] .orb::before { animation: orb-spin 0.9s linear infinite; }
 #ghost[aria-pressed='true'][data-who='acoustic'] .orb { --orb: conic-gradient(from 40deg, #fff1d6, #f0b765, #e98a6b, #ffe3b0, #fff1d6); animation: orb-breathe 2.6s ease-in-out infinite; }
 #ghost[aria-pressed='true'][data-who='acoustic'] .orb::before { animation: orb-spin 7s linear infinite; }
 #ghost[aria-pressed='true'][data-who='sitar'] .orb { --orb: conic-gradient(from 0deg, #ffcf5a, #ff6a3d, #d63a8c, #ff9a3d, #ffe08a, #ffcf5a); }
@@ -616,7 +616,6 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 .orb.morph { animation: orb-morph 0.46s cubic-bezier(.3, 0, .3, 1) !important; }
 @keyframes orb-spin { to { transform: rotate(360deg); } }
 @keyframes orb-spin-back { to { transform: rotate(-360deg); } }
-@keyframes orb-crackle { 0%, 100% { opacity: 1; } 31% { opacity: 0.55; } 34% { opacity: 1; } 62% { opacity: 0.7; } 64% { opacity: 1; } }
 @keyframes orb-breathe { 0%, 100% { scale: 0.86; } 50% { scale: 1.08; } }
 @keyframes orb-morph { 0% { transform: scale(1) rotate(0); } 45% { transform: scale(0.1) rotate(270deg); filter: blur(1px); } 72% { transform: scale(1.4) rotate(380deg); } 100% { transform: scale(1) rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .orb, .orb::before { animation: none !important; } }
