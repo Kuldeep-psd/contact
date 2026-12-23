@@ -15,6 +15,8 @@ import type { Layout } from './wires';
 export interface WireLook {
   ax: number; ay: number; bx: number; by: number; thick: number; hint: number; wound: number; there: number;
   swing: number; n: number; sing: number; heat: number; at: number; kick: number; age: number; flash: number;
+  /** How muted its last stroke was: a chug shakes only the part by the felt. */
+  mute: number;
 }
 /** A solid thing: see KIND. `turn` in radians, `size` half its width. `more` is what its kind needs. */
 export interface ThingLook {
@@ -22,7 +24,7 @@ export interface ThingLook {
   tint: [number, number, number, number]; more: [number, number, number, number];
 }
 
-const THINGS = 64;
+const THINGS = 128;
 
 /** Draws the slate and the felt, and the wires and things on it. Holds no musical state. */
 export class Scene {
@@ -36,9 +38,9 @@ export class Scene {
     uRes: { value: new THREE.Vector2(1, 1) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uTime: { value: 0 }, uHot: { value: 0 }, uUnit: { value: U },
     uLamp: { value: new THREE.Vector3() }, uFill: { value: new THREE.Vector3() }, uAmp: { value: new THREE.Vector3() }, uGround: { value: this.target.texture },
     uWires: { value: Array.from({ length: WIRES }, () => new THREE.Vector4()) }, uHeat: { value: new Float32Array(WIRES) },
-    uCentre: { value: new THREE.Vector2() }, uFelt: { value: new THREE.Vector2() }, uArc: { value: new THREE.Vector2() }, uSockets: { value: new THREE.Vector4() }, uShake: { value: new THREE.Vector4() },
+    uCentre: { value: new THREE.Vector2() }, uFelt: { value: new THREE.Vector2() }, uArc: { value: new THREE.Vector2() }, uSockets: { value: new THREE.Vector4() }, uShake: { value: new THREE.Vector4() }, uLit: { value: new THREE.Vector4() }, uBar: { value: 0 },
   };
-  private readonly wires = this.instances({ aEnds: 4, aShape: 4, aWave: 4, aKick: 4 }, WIRES + 3);
+  private readonly wires = this.instances({ aEnds: 4, aShape: 4, aWave: 4, aKick: 4, aMute: 1 }, WIRES + 3);
   private readonly under = this.instances({ aPlace: 4, aKind: 4, aTint: 4, aMore: 4 }, THINGS);
   private readonly over = this.instances({ aPlace: 4, aKind: 4, aTint: 4, aMore: 4 }, THINGS);
 
@@ -97,9 +99,10 @@ export class Scene {
 
   /**
    * `lights` are where the lamp, the fill and the amp are, in stage units, with their heights. `shake` is how hard each
-   * socket's felt is shaking. `under` lie below the wires, `over` above them.
+   * socket's felt is shaking, `lit` how much it is lit, and `bar` how far through its bar the beat is, 0..1. `under` lie
+   * below the wires, `over` above them.
    */
-  draw(dt: number, time: number, hot: number, lights: [number, number, number][], shake: number[], wires: WireLook[], under: ThingLook[], over: ThingLook[]) {
+  draw(dt: number, time: number, hot: number, lights: [number, number, number][], shake: number[], lit: number[], bar: number, wires: WireLook[], under: ThingLook[], over: ThingLook[]) {
     const { uniforms } = this;
     uniforms.uTime.value = time % 1000;
     uniforms.uHot.value = hot;
@@ -108,6 +111,8 @@ export class Scene {
     uniforms.uFill.value.set(...side);
     uniforms.uAmp.value.set(...amp);
     uniforms.uShake.value.set(shake[0] ?? 0, shake[1] ?? 0, shake[2] ?? 0, shake[3] ?? 0);
+    uniforms.uLit.value.set(lit[0] ?? 0, lit[1] ?? 0, lit[2] ?? 0, lit[3] ?? 0);
+    uniforms.uBar.value = bar;
     uniforms.uWires.value.forEach((v, i) => {
       const w = wires[i];
       if (w) v.set(w.ax, w.ay, w.bx, w.by);
@@ -121,7 +126,7 @@ export class Scene {
     };
     fill(this.wires, wires.length, (i) => {
       const w = wires[i];
-      return [[w.ax, w.ay, w.bx, w.by], [w.thick, w.hint, w.wound, w.there], [w.swing, w.n, w.sing, w.heat], [w.at, w.kick, w.age, w.flash]];
+      return [[w.ax, w.ay, w.bx, w.by], [w.thick, w.hint, w.wound, w.there], [w.swing, w.n, w.sing, w.heat], [w.at, w.kick, w.age, w.flash], [w.mute]];
     });
     const things = (set: typeof this.under, list: ThingLook[]) =>
       fill(set, list.length, (i) => {

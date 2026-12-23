@@ -4,14 +4,14 @@ import { LAYERS, SOURCES } from '../src/synth/instrument';
 import { Tuning } from '../src/tuning';
 import { WireEngine } from '../src/wire/engine';
 import { LOOPED, type WireEvent, type WireParams } from '../src/wire/events';
-import { due, harmonicAt, keeping, NODES, over, plucks, snap, strands, zoneAt, type Chord, type Layout, type Stroke } from '../src/wire/wires';
+import { due, harmonicAt, keeping, NODES, over, plucks, snap, strands, trim, zoneAt, type Chord, type Layout, type Stroke } from '../src/wire/wires';
 import { db, mag, REVERB, rms, SR } from './helpers';
 
 const ladder = new Tuning({ key: 'D', scale: 'minor pentatonic', octave: 1, temperament: 'equal' });
 const ROOT = 1600;
 const LEAST = 84;
 /** The wide layout, as start.ts has it. */
-const LAYOUT: Layout = { centre: { x: 220, y: 996 }, felt: [200, 310], arc: [-4, -82], sockets: [-10, -32, -54, -76], start: 195, splay: [14, 30], near: 40, peg: 30 };
+const LAYOUT: Layout = { centre: { x: 290, y: 990 }, felt: [230, 350], arc: [-5, -92], sockets: [-14, -37, -60, -83], start: 232, splay: [8, 17], near: 40, peg: 30 };
 
 describe('snapping a length to a note', () => {
   it('gives the key note at the root length, and an octave up at half of it', () => {
@@ -60,6 +60,18 @@ describe('a chord of three wires', () => {
     expect(over(LAYOUT, [chord], mid.x, mid.y)?.chord).toBe(chord);
     expect(over(LAYOUT, [chord], mid.x + 400, mid.y + 400)).toBeUndefined();
   });
+  it('leaves no gap between two chords: a point between them is over the nearer', () => {
+    const a: Chord = { socket: 1, length: 900, pitch: 40 };
+    const b: Chord = { socket: 2, length: 900, pitch: 43 };
+    const at = (deg: number, r: number) => {
+      const t = (deg * Math.PI) / 180;
+      return over(LAYOUT, [a, b], LAYOUT.centre.x + r * Math.cos(t), LAYOUT.centre.y + r * Math.sin(t))?.chord;
+    };
+    expect(at(-44, 800)).toBe(a);
+    expect(at(-53, 800)).toBe(b);
+    // Outside the fan it is bare slate.
+    expect(at(-10, 800)).toBeUndefined();
+  });
 });
 
 describe('strokes', () => {
@@ -85,18 +97,24 @@ describe('the loop pedal keeps whole bars', () => {
   it('keeps nothing before anything is played', () => {
     expect(keeping([], 5)).toBeUndefined();
   });
-  it('pressed just after a bar line, keeps up to it; later in a bar, plays that bar through first', () => {
+  it('keeps up to the last bar played in, playing it through first if it is the bar it is pressed in', () => {
     expect(keeping(at(0, 1, 2, 3, 4, 5, 6, 7), 8.3)).toEqual({ from: 0, to: 2 });
     expect(keeping(at(0, 1, 2, 3, 4, 5), 5.5)).toEqual({ from: 0, to: 2 });
-    expect(keeping(at(4, 5, 6, 7), 9.5)).toEqual({ from: 1, to: 3 });
+    // Played up to a bar line and then stopped: the bar it is pressed in is left out, so the loop has no empty bar.
+    expect(keeping(at(4, 5, 6, 7), 9.5)).toEqual({ from: 1, to: 2 });
   });
   it('leaves out bars of silence after a riff, and the riff before a whole bar of rest', () => {
     expect(keeping(at(0, 2, 4, 6), 17)).toEqual({ from: 0, to: 2 });
     expect(keeping(at(0, 1, 12, 13), 14)).toEqual({ from: 3, to: 4 });
   });
-  it('makes three bars four, and keeps the last four of more', () => {
-    expect(keeping(at(0, 4, 8), 8.5)).toEqual({ from: 0, to: 4 });
+  it('keeps the last two of three bars, and the last four of more', () => {
+    expect(keeping(at(0, 4, 8), 8.5)).toEqual({ from: 1, to: 3 });
     expect(keeping(at(0, 4, 8, 12, 16, 20), 20.5)).toEqual({ from: 2, to: 6 });
+  });
+  it('cuts what it was keeping down to the bars played in, when the hand let go early', () => {
+    expect(trim(at(0, 1, 2, 3, 4), 0, 4)).toEqual({ from: 0, to: 2 });
+    expect(trim(at(4, 5), 0, 2)).toEqual({ from: 1, to: 2 });
+    expect(trim(at(), 0, 2)).toBeUndefined();
   });
   it('plays a loop round and round from where it begins', () => {
     const s = (beat: number): Stroke => ({ beat, socket: 0, zone: 'chug', scratch: false, accent: false, down: true, per: 2, s: 0.05 });
@@ -162,6 +180,23 @@ describe('the wire engine', () => {
     expect(scratch[1]).toBeLessThan(scratch[0] - 35);
     // A chug still has its punch.
     expect(chug[0]).toBeGreaterThan(open[0] - 12);
+  }, 30000);
+
+  it('picked fast on one wire, each stroke is heard as its own: the pick stops the string before it strikes again', () => {
+    const ev: [number, WireEvent][] = [[0, tune(0, 40)]];
+    // Sixteenths at 96 a minute.
+    const [{ mute }] = plucks({ zone: 'one', scratch: false, accent: false, down: true, per: 4 });
+    for (let k = 0; k < 12; k++) ev.push([0, pluck(0, 0.2 + k * 0.15625, mute, 0.62)]);
+    const own = render(2.2, ev, { space: 0 }).layers[LAYERS];
+    // Just before each stroke against the loudest just after it.
+    const dips: number[] = [];
+    for (let k = 4; k < 11; k++) {
+      const t = 0.2 + k * 0.15625;
+      const peak = rms(own, Math.round((t + 0.003) * SR), Math.round((t + 0.02) * SR));
+      const before = rms(own, Math.round((t - 0.012) * SR), Math.round((t - 0.001) * SR));
+      dips.push(db(peak) - db(before));
+    }
+    expect(Math.min(...dips)).toBeGreaterThan(3);
   }, 30000);
 
   it('a magnet sings the harmonic of its node', () => {

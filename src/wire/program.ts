@@ -14,7 +14,7 @@ import { DEFAULTS, GROUPS, STORE } from './settings';
 import { KIND } from './shaders';
 import { DIAL, DOCK, FELT, LAYOUT, LEAST, PEDAL, ROOT, ROW, START_CHORDS, START_LOOP, START_MAGNET, U } from './start';
 import {
-  aside, BAR, downAt, due, frame, harmonicAt, keeping, lengthOf, nearest, over, PACE_NAMES, PACES, plucks, REACH, RISE, snap, strands, within, zoneAt,
+  aside, BAR, downAt, due, frame, harmonicAt, keeping, lengthOf, nearest, over, PACE_NAMES, PACES, plucks, REACH, RISE, snap, strands, trim, within, zoneAt,
   type Chord, type Loop, type Stroke, type Zone,
 } from './wires';
 
@@ -57,10 +57,10 @@ type Under =
   | { is: 'magnet'; magnet: Magnet }
   | { is: 'dock' };
 /** A stroke on its way, for the picture: when it is heard, which wires, and how. */
-type Kick = { time: number; socket: number; s: number; wires: { wire: number; delay: number }[]; force: number; mute: number; down: boolean; live: boolean };
+type Kick = { time: number; socket: number; s: number; wires: { wire: number; delay: number }[]; force: number; mute: number; down: boolean; accent: boolean; live: boolean };
 
 /** Things learned, so that the readout stops teaching them. */
-const LEARN = { hold: 1, felt: 2, pedal: 4, scratch: 8, pace: 16, retune: 32, magnet: 64 };
+const LEARN = { hold: 1, felt: 2, pedal: 4, scratch: 8, pace: 16, retune: 32, magnet: 64, accent: 128 };
 /** Seconds of strokes of yours sent ahead: short, so that letting go or moving is soon heard. */
 const AHEAD = 0.06;
 /** Pixels a press may wander and still be a tap. */
@@ -72,8 +72,23 @@ const DRONE = 0.55;
 const MOST = SOURCES - 2;
 /** Beats of strokes remembered, for the pedal. */
 const MEMORY = 40;
-const MAGNET_SIZE = 20 * U;
-const PICK = 25 * U;
+const MAGNET_SIZE = 25 * U;
+const PICK = 31 * U;
+/** Fainter copies trailing a pick that is down. */
+const ECHOES = 3;
+/** How far along from `o` the way `d` goes it first comes into a box, as its left, top, right and bottom. */
+function enters(o: Point, d: Point, [x0, y0, x1, y1]: number[]) {
+  let [lo, hi] = [0, Infinity];
+  for (const [p, v, a, z] of [[o.x, d.x, x0, x1], [o.y, d.y, y0, y1]]) {
+    if (Math.abs(v) < 1e-9) {
+      if (p < a || p > z) return Infinity;
+      continue;
+    }
+    lo = Math.max(lo, Math.min((a - p) / v, (z - p) / v));
+    hi = Math.min(hi, Math.max((a - p) / v, (z - p) / v));
+  }
+  return lo <= hi ? lo : Infinity;
+}
 const clamp = (x: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 const smooth = (x: number) => clamp(x) * clamp(x) * (3 - 2 * clamp(x));
 const colour = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
@@ -124,7 +139,12 @@ export function wire(shell: Shell): Program {
     const { o, d } = frame(LAYOUT, socket);
     const room = (v: number, lo: number, hi: number, from: number) => (v > 0 ? (hi - from) / v : v < 0 ? (lo - from) / v : Infinity);
     const m = 40 * U;
-    return Math.min(room(d.x, m, STAGE.width - m, o.x), room(d.y, m, STAGE.height - m, o.y)) - LAYOUT.peg;
+    let most = Math.min(room(d.x, m, STAGE.width - m, o.x), room(d.y, m, STAGE.height - m, o.y));
+    // Nor into the pedal, the dial, the dock or the row of what is kept, with room to spare.
+    const g = 60 * U;
+    for (const b of [{ ...PEDAL }, { x: DIAL.x, y: DIAL.y, w: DIAL.r * 2, h: DIAL.r * 2 }, { ...DOCK }, { x: ROW.x - 150 * U, y: ROW.y, w: 300 * U, h: 30 * U }])
+      most = Math.min(most, enters(o, d, [b.x - b.w / 2 - g, b.y - b.h / 2 - g, b.x + b.w / 2 + g, b.y + b.h / 2 + g]));
+    return most - LAYOUT.peg;
   };
   const snapped = (socket: number, length: number) => snap(clamp(length, LEAST, longest(socket)), ROOT, ladder, LEAST);
   /** Sets a chord to the nearest note to this length, and tells the engine. */
@@ -211,7 +231,7 @@ export function wire(shell: Shell): Program {
       const at = clamp((st.s * c.length) / lengthOf(ends[p.wire]), 0.04, 0.5);
       if (!early()) send({ type: 'pluck', id: ++ids, string: string(p.wire), time: time + p.delay, force: p.force, at, mute: p.mute, source });
     }
-    kicks.push({ time: Math.max(time, synth.time), socket: st.socket, s: st.s * c.length, wires: all.map((p) => ({ wire: st.socket * 3 + p.wire, delay: p.delay })), force: all[0]?.force ?? 0, mute: all[0]?.mute ?? 0, down: st.down, live: !loop });
+    kicks.push({ time: Math.max(time, synth.time), socket: st.socket, s: st.s * c.length, wires: all.map((p) => ({ wire: st.socket * 3 + p.wire, delay: p.delay })), force: all[0]?.force ?? 0, mute: all[0]?.mute ?? 0, down: st.down, accent: st.accent, live: !loop });
     if (kicks.length > 96) kicks.shift();
   }
 
@@ -256,6 +276,7 @@ export function wire(shell: Shell): Program {
     learn(LEARN.hold);
     if (st.zone === 'chug' && !st.scratch) learn(LEARN.felt);
     if (st.scratch) learn(LEARN.scratch);
+    if (st.accent && k % per() !== 0) learn(LEARN.accent);
   }
   /** Sends your strokes up to `until`, a little ahead. */
   function live(until: number) {
@@ -318,16 +339,17 @@ export function wire(shell: Shell): Program {
   }
   /** The bars the pedal is keeping are over: they become a loop, which starts at once, or at the bar line just come. */
   function capture() {
-    const k = pending!;
+    // Let go before the bar it was keeping was over, it keeps only the bars that were played in.
+    const k = trim(history, pending!.from, pending!.to);
     pending = undefined;
+    if (!k) return tell('Play something first');
     const [from, to] = [k.from * BAR, k.to * BAR];
-    const strokes = history.filter((s) => s.beat >= from - 1e-9 && s.beat < to - 1e-9).map((s) => ({ ...s, accent: s.accent }));
-    if (!strokes.length) return tell('Play something first');
+    const strokes = history.filter((s) => s.beat >= from - 1e-9 && s.beat < to - 1e-9).map((s) => ({ ...s }));
     const begin = Math.max(to, beatNow());
     const loop: Looped = { kind: 'loop', slot: slot(), start: from, beats: to - from, strokes, begin, next: begin - 1e-6, ringing: new Set(), mute: false, solo: false };
     parts.push(loop);
     keptAt = clock();
-    tell(`Kept as loop ${loop.slot + 1} · its chip has an ×`);
+    tell(`Kept as loop ${loop.slot + 1} · click its chip to silence it`);
     show();
     if (synth.running) run(synth.time + 0.15);
   }
@@ -336,8 +358,11 @@ export function wire(shell: Shell): Program {
 
   /** Who gets through: those soloed if there are any, otherwise those not muted. You always do. */
   const gains = Array<number>(SOURCES).fill(1);
-  const chips = new Map<Part, HTMLButtonElement>();
+  const chips = new Map<Part, HTMLElement>();
   let pointed: Part | undefined;
+  /** A chip the pointer is on, and whether on its ×. */
+  let onChip: { part: Part; x: boolean } | undefined;
+  const called = (p: Part) => `${p.kind === 'loop' ? 'loop' : 'magnet'} ${p.slot + 1}`;
   function show() {
     const soloing = parts.some((p) => p.solo);
     for (const p of parts) {
@@ -350,22 +375,38 @@ export function wire(shell: Shell): Program {
         chip.remove();
         chips.delete(p);
         if (pointed === p) pointed = undefined;
+        if (onChip?.part === p) onChip = undefined;
       }
     for (const p of parts) {
       if (chips.has(p)) continue;
-      const what = p.kind === 'loop' ? 'loop' : 'magnet';
-      const chip = Object.assign(document.createElement('button'), { type: 'button', title: `Take ${what} ${p.slot + 1} away`, ariaLabel: `Take ${what} ${p.slot + 1} away` });
-      chip.append(String(p.slot + 1));
+      // A click on it silences it or brings it back; only its × takes it away.
+      const chip = document.createElement('span');
+      const main = Object.assign(document.createElement('button'), { type: 'button', className: 'main', ariaLabel: `Silence ${called(p)}` });
+      main.append(String(p.slot + 1));
       if (p.kind === 'loop') {
         const bars = Object.assign(document.createElement('i'), { ariaHidden: 'true' });
         for (let b = 0; b < p.beats / BAR; b++) bars.append(document.createElement('b'));
-        chip.append(bars);
-      } else chip.classList.add('magnet');
-      chip.append(Object.assign(document.createElement('span'), { textContent: '×' }));
+        main.append(bars);
+      } else main.classList.add('magnet');
+      const x = Object.assign(document.createElement('button'), { type: 'button', className: 'x', textContent: '×', ariaLabel: `Take ${called(p)} away` });
+      chip.append(main, x);
       chip.style.setProperty('--trail', TRAIL_COLOURS[p.slot]);
-      chip.onclick = () => remove(p);
-      chip.onpointerenter = () => (pointed = p);
-      chip.onpointerleave = () => (pointed = undefined);
+      main.onclick = () => {
+        p.mute = !p.mute;
+        p.solo = false;
+        show();
+      };
+      x.onclick = () => remove(p);
+      main.onpointerenter = () => (onChip = { part: p, x: false });
+      x.onpointerenter = () => (onChip = { part: p, x: true });
+      chip.onpointerenter = () => {
+        pointed = p;
+        told.till = 0;
+      };
+      chip.onpointerleave = () => {
+        pointed = undefined;
+        onChip = undefined;
+      };
       chips.set(p, chip);
       // In order of their numbers, for the Tab key.
       const after = [...chips].filter(([q]) => q.slot > p.slot).sort(([a], [b]) => a.slot - b.slot)[0];
@@ -425,6 +466,8 @@ export function wire(shell: Shell): Program {
     chords[socket] = { socket, length: 0, pitch: 0 };
     settle(chords[socket]!, length);
   }
+  /** The chord last taken down, with its magnets, so that a click on its bare plate puts it back. */
+  let takenDown: { socket: number; length: number; magnets: { wire: number; at: number }[] } | undefined;
   function unstring(socket: number) {
     for (const m of magnets()) if (Math.floor(m.wire / 3) === socket) remove(m);
     chords[socket] = undefined;
@@ -477,13 +520,6 @@ export function wire(shell: Shell): Program {
       const root = wiresOf(c)[0];
       if (Math.hypot(root.bx - x, root.by - y) < LAYOUT.peg + (finger ? 10 * U : 0)) return { is: 'peg', chord: c };
     }
-    const at = over({ ...LAYOUT, near }, strung(), x, y);
-    if (at) {
-      const s = clamp(at.s, 0, at.chord.length);
-      const zone = zoneAt(LAYOUT, at.chord.length, s, FELT);
-      if (zone === 'peg') return { is: 'peg', chord: at.chord };
-      return { is: 'chord', chord: at.chord, s, zone: zone ?? 'one' };
-    }
     for (let i = 0; i < chords.length; i++) {
       if (chords[i]) continue;
       const { o, d } = frame(LAYOUT, i);
@@ -491,7 +527,12 @@ export function wire(shell: Shell): Program {
       const s = px * d.x + py * d.y;
       if (s > -50 * U && s < 160 * U && Math.abs(px * -d.y + py * d.x) < 46 * U) return { is: 'socket', socket: i };
     }
-    return undefined;
+    const at = over({ ...LAYOUT, near }, strung(), x, y);
+    if (!at) return undefined;
+    const s = clamp(at.s, 0, at.chord.length);
+    const zone = zoneAt(LAYOUT, at.chord.length, s, FELT);
+    if (zone === 'peg' && at.off < near) return { is: 'peg', chord: at.chord };
+    return { is: 'chord', chord: at.chord, s, zone: !zone || zone === 'peg' ? 'one' : zone };
   }
   let hover: Under | undefined;
   function showCursor() {
@@ -617,7 +658,13 @@ export function wire(shell: Shell): Program {
         if (up && h.length) {
           string(h.socket, h.length);
           tell(`${named(chords[h.socket]!)} strung`);
+        } else if (up && !h.moved && takenDown?.socket === h.socket) {
+          const { socket, length, magnets: were } = takenDown;
+          string(socket, length);
+          for (const m of were) if (magnets().length < MAGNETS) putMagnet(m.wire, m.at);
+          tell(`${named(chords[socket]!)} put back`);
         }
+        if (up && chords[h.socket]) takenDown = undefined;
         break;
       case 'magnet': {
         const to = up ? landing(h.x, h.y) : undefined;
@@ -641,8 +688,10 @@ export function wire(shell: Shell): Program {
   off.onclick = () => {
     if (!chosen) return;
     const name = named(chosen);
-    unstring(chosen.socket);
-    tell(`${name} taken down`);
+    const { socket, length } = chosen;
+    takenDown = { socket, length, magnets: magnets().filter((m) => Math.floor(m.wire / 3) === socket).map(({ wire, at }) => ({ wire, at })) };
+    unstring(socket);
+    tell(`${name} taken down · click its plate to put it back`);
   };
 
   // ---- Pace ----
@@ -721,7 +770,7 @@ export function wire(shell: Shell): Program {
   // ---- Picture ----
 
   /** What each wire shows of its last kick, and each socket's felt of its last chug. */
-  const struck = Array.from({ length: WIRES }, () => ({ time: -9, at: 0.5, kick: 0, force: 0 }));
+  const struck = Array.from({ length: WIRES }, () => ({ time: -9, at: 0.5, kick: 0, force: 0, mute: 0, accent: false }));
   const shake = [0, 0, 0, 0];
   let pickFlash = 0;
   /** The pick as drawn: how far down it is, and where it was last, for its blur. */
@@ -742,10 +791,42 @@ export function wire(shell: Shell): Program {
     const cy = o.y + d.y * s + n.y * y;
     // Its tip leans the way it is going, as a wrist turns.
     const going = -Math.cos(Math.PI * phi);
-    return { x: cx, y: cy, n, d, going };
+    const m = (lo + hi) / 2;
+    return { x: cx, y: cy, n, d, going, mid: { x: o.x + d.x * s + n.x * m, y: o.y + d.y * s + n.y * m }, reach: amp };
   }
+  /** Where a loop's ghost pick is at a beat, and how far down: it blends from the stroke it last played to the next. */
+  function ghostAt(loop: Looped, beat: number) {
+    const sorted = loop.strokes;
+    if (!sorted.length) return undefined;
+    const wb = within(loop, beat);
+    let prev = sorted[sorted.length - 1];
+    let prevBeat = prev.beat - loop.beats;
+    let nxt = sorted[0];
+    let nextBeat = nxt.beat + loop.beats;
+    for (const s of sorted) {
+      if (s.beat <= wb + 1e-9) [prev, prevBeat] = [s, s.beat];
+      else {
+        [nxt, nextBeat] = [s, s.beat];
+        break;
+      }
+    }
+    const p = prev.per;
+    const near = Math.min(wb - prevBeat, nextBeat - wb);
+    const cp = chords[prev.socket];
+    const cn = chords[nxt.socket];
+    if (!cp && !cn) return undefined;
+    const f = cp && cn ? smooth(((wb - prevBeat) / Math.max(1e-3, nextBeat - prevBeat) - 0.3) / 0.5) : cp ? 0 : 1;
+    const A = cp ? swing(cp, prev.s * cp.length, prev.zone, beat, p) : undefined;
+    const B = cn ? swing(cn, nxt.s * cn.length, nxt.zone, beat, nxt.per) : undefined;
+    const mix = (u: number, v: number) => u + (v - u) * f;
+    const P = A && B ? { x: mix(A.x, B.x), y: mix(A.y, B.y), n: { x: mix(A.n.x, B.n.x), y: mix(A.n.y, B.n.y) }, going: mix(A.going, B.going) } : (A ?? B)!;
+    return { ...P, per: p, down: smooth((0.55 / p - near) / (0.25 / p)) };
+  }
+  /** A fainter copy of a pick, where it was a moment ago: only while it is down. */
+  const echo = (look: ThingLook, j: number, down: number): ThingLook => ({ ...look, there: look.there * down * [0, 0.32, 0.18, 0.09][j], lift: look.lift + 2 });
   function pickLook(x: number, y: number, vx: number, vy: number, n: Point, going: number, down: number, tint: [number, number, number, number], there: number): ThingLook {
-    const lean = 0.32 * going;
+    // Its tip leans the way it is going, about twenty degrees, so a downstroke and an upstroke look different.
+    const lean = 0.36 * going;
     const turn = Math.atan2(-n.x, n.y) + lean;
     // Its blur, in its own units, as far as it moves in about a hundredth of a second.
     const [c, s] = [Math.cos(-turn), Math.sin(-turn)];
@@ -754,7 +835,8 @@ export function wire(shell: Shell): Program {
     let by = (vx * s + vy * c) * k;
     const long = Math.hypot(bx, by);
     if (long > 1.3) [bx, by] = [(bx * 1.3) / long, (by * 1.3) / long];
-    return { x, y, turn, size: PICK, kind: KIND.pick, hand: 0, lift: 3 + 34 * (1 - down), there: there * (0.6 + 0.4 * down), tint, more: [bx, by, 0, 0] };
+    // Lifted it is smaller, paler and high over its shadow; down on the wires it is whole, and its shadow tucks in.
+    return { x, y, turn, size: PICK * (0.84 + 0.22 * down), kind: KIND.pick, hand: down, lift: 3 + 44 * (1 - down), there: there * (0.42 + 0.58 * down), tint, more: [bx, by, 0, 0] };
   }
 
   let marks: HTMLElement[] = [];
@@ -784,7 +866,11 @@ export function wire(shell: Shell): Program {
     const hold = finger ? 'Hold a finger' : 'Hold the button';
     if (!(learned.bits & LEARN.hold)) return `${hold} on the wires to play in time`;
     if (!(learned.bits & LEARN.felt)) return `${hold} on the felt to chug`;
-    if (!(learned.bits & LEARN.pedal)) return finger ? 'Tap the pedal to keep what you played' : 'Tap the pedal, or Space, to keep what you played';
+    if (!(learned.bits & LEARN.pedal)) {
+      if (!keeping(history, beatHeard())) return `${hold} on the wires, then tap the pedal to keep it`;
+      return finger ? 'Tap the pedal to keep what you played' : 'Tap the pedal, or Space, to keep what you played';
+    }
+    if (!(learned.bits & LEARN.accent)) return finger ? 'Touch down between beats for an accent' : 'Press between beats for an accent';
     if (!(learned.bits & LEARN.scratch)) return finger ? 'Hold two fingers to scratch, for funk' : 'Hold the right button to scratch, for funk';
     if (!(learned.bits & LEARN.pace)) return finger ? 'Swipe the dial to play faster' : 'Scroll to play faster';
     if (!(learned.bits & LEARN.retune)) return "Drag a chord's brass peg to change it";
@@ -809,6 +895,11 @@ export function wire(shell: Shell): Program {
       if (!a) return 'Rest';
       return prefix(a.chord, hold.scratch ? 'Scratch' : ZONE_PLAYING[a.zone]);
     }
+    if (onChip) {
+      const { part, x } = onChip;
+      if (x) return `Take ${called(part)} away`;
+      return part.mute ? `${called(part)} is silent · click to bring it back`.replace(/^./, (c) => c.toUpperCase()) : `Click to silence ${called(part)}`;
+    }
     if (onPedal) return pending ? `Keeping until the end of bar ${pending.to - pending.from}` : !keeping(history, beatHeard()) ? 'Play something first' : parts.length >= MOST ? `Keep it in place of loop ${(loops()[0]?.slot ?? 0) + 1}` : `Keep the last ${bars()} as a loop`;
     if (onPace) return `${PACE_NAMES[settings.pace]} · scroll to change`;
     if (!hover) {
@@ -821,7 +912,7 @@ export function wire(shell: Shell): Program {
       case 'peg':
         return prefix(hover.chord, 'Drag to change this chord · shorter is higher');
       case 'socket':
-        return 'Drag out to string a chord here';
+        return takenDown?.socket === hover.socket ? 'Click to put the chord back · drag out for a new one' : 'Drag out to string a chord here';
       case 'magnet':
         return 'Slide to change its note · pull off to put it back';
       case 'dock':
@@ -922,10 +1013,10 @@ export function wire(shell: Shell): Program {
         const ends = wiresOf(c);
         for (const { wire, delay } of k.wires) {
           const at = clamp(k.s / lengthOf(ends[wire % 3]), 0.03, 0.97);
-          Object.assign(struck[wire], { time: k.time + delay, at, kick: (k.down ? -1 : 1) * (k.mute > 0.9 ? 1.6 : k.mute > 0.5 ? 2.6 : 6) * U * (0.5 + k.force), force: k.force });
+          Object.assign(struck[wire], { time: k.time + delay, at, kick: (k.down ? -1 : 1) * (k.mute > 0.9 ? 1.6 : k.mute > 0.5 ? 2.6 : 6) * U * (0.5 + k.force), force: k.force, mute: k.mute, accent: k.accent });
         }
         if (k.mute > 0.5 && k.mute < 0.9) shake[k.socket] = Math.max(shake[k.socket], 0.5 + 0.5 * k.force);
-        if (k.live) pickFlash = 1;
+        if (k.live) pickFlash = k.accent ? 1.6 : k.mute > 0.9 ? 0.3 : 0.8;
         return false;
       });
       for (let i = 0; i < shake.length; i++) shake[i] *= Math.exp(-dt * 14);
@@ -947,6 +1038,8 @@ export function wire(shell: Shell): Program {
       const under_: ThingLook[] = [];
       const over_: ThingLook[] = [];
       const sungOn = new Map(magnets().map((m) => [m.wire, m]));
+      /** How much each socket's felt is lit, as the pick over it would chug. */
+      const feltLit = [0, 0, 0, 0];
       let liveRing = 0;
       for (let socket = 0; socket < chords.length; socket++) {
         const c = chords[socket];
@@ -974,10 +1067,15 @@ export function wire(shell: Shell): Program {
           const heat = 0.7 * clamp((hot - 0.6) / 0.4) ** 1.4 * clamp(level * 10) ** 0.6;
           const st = struck[wire];
           const age = Math.max(0, heard - st.time);
-          const lit = hint && hint.chord === c && REACH[hint.zone].includes(k) ? (hold ? 0.5 : 1) : 0;
+          // The wires a press would hit shine; the other chords fall back a little.
+          const lit = !hint ? 0 : hint.chord !== c ? -1 : REACH[hint.zone].includes(k) ? (hold ? 0.6 : 1) : 0;
+          if (hint && hint.chord === c && hint.zone === 'chug') feltLit[socket] = hold ? 1 : 0.7;
+          // An accent flashes brightest; a scratch only flicks.
+          const glint = st.accent ? 1.7 : st.mute > 0.9 ? 0.6 : st.force;
           looks.push({
             ...w, thick: [5.6, 4.6, 3.6][k] * U, hint: lit, wound: k < 2 ? 1 : 0, there: c ? 1 : 0.45,
-            swing, n: sungOn.get(wire)?.n ?? 1, sing, heat, at: st.at, kick: calm || age > 1 ? 0 : st.kick, age, flash: age < 0.4 ? st.force * Math.exp(-age * 16) : 0,
+            swing, n: sungOn.get(wire)?.n ?? 1, sing, heat, at: st.at, kick: calm || age > 1 ? 0 : st.kick, age, flash: age < 0.4 ? glint * Math.exp(-age * 16) : 0,
+            mute: age < 0.6 ? st.mute : 0,
           });
           const end = { x: w.bx, y: w.by };
           if (k === 0) over_.push({ ...end, turn, size: 15 * U, kind: KIND.peg, hand: pegHand, lift: 4, there: c ? 1 : 0.6, tint: NONE, more: NONE });
@@ -986,9 +1084,13 @@ export function wire(shell: Shell): Program {
       }
       if (liveRing > 0.02 && !hold && hot > 0.55 && settings.feedback > 0.3) bloomed = now;
 
-      // The pedal, the dial and the dock.
-      const lit = pending ? (Math.floor(now * 4) % 2 ? 1 : 0.25) : Math.max(0.15, Math.exp(-(now - keptAt) * 3));
-      under_.push({ x: PEDAL.x, y: PEDAL.y, turn: 0, size: PEDAL.w / 2, kind: KIND.pedal, hand: onPedal ? 1 : 0, lift: 6, there: 1, tint: NONE, more: [lit, now - keptAt < 0.15 ? 1 : 0, 0, 0] });
+      // The pedal: its light blinks on every beat while loops play, brightest on the first of a bar, and fast while it is
+      // keeping. Its row of small lights shows how many bars a press would keep.
+      const counting = loops().some((l) => gains[l.slot + 2]) || !!hold;
+      const tick = counting ? Math.exp(-(beat - Math.floor(beat)) * 9) * (Math.floor(beat + 1e-6) % BAR === 0 ? 1 : 0.45) : 0;
+      const lit = pending ? (Math.floor(now * 4) % 2 ? 1 : 0.25) : Math.max(0.12, Math.exp(-(now - keptAt) * 3), tick);
+      const ready = pending ?? (synth.running ? keeping(history, beat) : undefined);
+      under_.push({ x: PEDAL.x, y: PEDAL.y, turn: 0, size: PEDAL.w / 2, kind: KIND.pedal, hand: onPedal ? 1 : 0, lift: 6, there: 1, tint: NONE, more: [lit, now - keptAt < 0.15 ? 1 : 0, ready ? ready.to - ready.from : 0, 0] });
       paceShown += (settings.pace - paceShown) * (1 - Math.exp(-dt * 14));
       const pointing = DIAL_AT[0] + (DIAL_AT[2] - DIAL_AT[0]) * (paceShown / 2);
       under_.push({ x: DIAL.x, y: DIAL.y, turn: 0, size: DIAL.r / 0.66, kind: KIND.dial, hand: onPace ? 1 : 0, lift: 5, there: 1, tint: NONE, more: [pointing, settings.pace, 0, 0] });
@@ -1025,42 +1127,24 @@ export function wire(shell: Shell): Program {
       for (const loop of loops()) {
         const g = ghosts.get(loop) ?? { down: 0, x: 0, y: 0 };
         ghosts.set(loop, g);
-        const sorted = loop.strokes;
-        if (!sorted.length) continue;
-        const wb = within(loop, beat);
-        let prev = sorted[sorted.length - 1];
-        let prevBeat = prev.beat - loop.beats;
-        let nxt = sorted[0];
-        let nextBeat = nxt.beat + loop.beats;
-        for (const s of sorted) {
-          if (s.beat <= wb + 1e-9) [prev, prevBeat] = [s, s.beat];
-          else {
-            [nxt, nextBeat] = [s, s.beat];
-            break;
-          }
-        }
-        const p = prev.per;
-        const near = Math.min(wb - prevBeat, nextBeat - wb);
+        const P = ghostAt(loop, beat);
+        if (!P) continue;
         const playing = !!gains[loop.slot + 2] && beat >= loop.begin - 1;
-        const want = playing ? smooth((0.55 / p - near) / (0.25 / p)) : 0;
-        g.down += (want - g.down) * (1 - Math.exp(-dt * 30));
-        const cp = chords[prev.socket];
-        const cn = chords[nxt.socket];
-        if (!cp && !cn) continue;
-        const f = cp && cn ? smooth(((wb - prevBeat) / Math.max(1e-3, nextBeat - prevBeat) - 0.3) / 0.5) : cp ? 0 : 1;
-        const A = cp ? swing(cp, prev.s * cp.length, prev.zone, beat, p) : undefined;
-        const B = cn ? swing(cn, nxt.s * cn.length, nxt.zone, beat, nxt.per) : undefined;
-        const mix = (u: number, v: number) => u + (v - u) * f;
-        const P = A && B ? { x: mix(A.x, B.x), y: mix(A.y, B.y), n: { x: mix(A.n.x, B.n.x), y: mix(A.n.y, B.n.y) }, going: mix(A.going, B.going) } : (A ?? B)!;
+        g.down += ((playing ? P.down : 0) - g.down) * (1 - Math.exp(-dt * 30));
         const [vx, vy] = dt > 0 ? [(P.x - g.x) / dt, (P.y - g.y) / dt] : [0, 0];
         Object.assign(g, { x: P.x, y: P.y });
-        const tint: [number, number, number, number] = gains[loop.slot + 2] ? [...TINTS[loop.slot], 0.85] : [0.5, 0.5, 0.52, 0.9];
-        const there = (pointed && pointed !== loop ? 0.25 : pointed === loop ? 0.9 : 0.55) * (gains[loop.slot + 2] ? 1 : 0.6);
+        const tint: [number, number, number, number] = gains[loop.slot + 2] ? [...TINTS[loop.slot], 0.6] : [0.5, 0.5, 0.52, 0.9];
+        const there = (pointed && pointed !== loop ? 0.25 : pointed === loop ? 0.9 : 0.6) * (gains[loop.slot + 2] ? 1 : 0.6);
+        for (let j = ECHOES; j >= 1 && !calm; j--) {
+          const E = ghostAt(loop, beat - (j * 0.022) / P.per);
+          if (E) over_.push(echo(pickLook(E.x, E.y, 0, 0, E.n, E.going, g.down, tint, there), j, g.down));
+        }
         over_.push(pickLook(P.x, P.y, vx, vy, P.n, P.going, g.down, tint, there));
       }
       for (const g of ghosts.keys()) if (!parts.includes(g)) ghosts.delete(g);
 
-      // Your pick: over a chord, swinging in time, lifted until you hold it down.
+      // Your pick: over a chord, swinging in time, lifted until you hold it down. Its path across the chord is a faint
+      // groove, and its last moments trail behind it while it is down.
       const mine = a && (hold || hover?.is === 'chord' || keyed.size) ? swing(a.chord, a.s, a.zone, beat, per()) : undefined;
       const wantDown = hold && a ? 1 : 0;
       shown.down += (wantDown - shown.down) * (1 - Math.exp(-dt * 40));
@@ -1069,22 +1153,42 @@ export function wire(shell: Shell): Program {
         const jump = shown.chord !== a!.chord.socket;
         const [vx, vy] = dt > 0 && !jump ? [(mine.x - shown.x) / dt, (mine.y - shown.y) / dt] : [0, 0];
         Object.assign(shown, { x: mine.x, y: mine.y, chord: a!.chord.socket });
+        under_.push({ ...mine.mid, turn: Math.atan2(mine.n.y, mine.n.x), size: mine.reach, kind: KIND.track, hand: shown.down, lift: 0, there: shown.there, tint: NONE, more: [(1.4 * U) / mine.reach, 0, 0, 0] });
+        if (hold?.scratch) {
+          // The other hand lies across the wires further out, so they cannot ring.
+          const { d } = frame(LAYOUT, a!.chord.socket);
+          const out = Math.min(a!.s + 170 * U, a!.chord.length - 20 * U);
+          const { o } = frame(LAYOUT, a!.chord.socket);
+          over_.push({ x: o.x + d.x * out, y: o.y + d.y * out, turn: (LAYOUT.sockets[a!.chord.socket] * Math.PI) / 180, size: 80 * U, kind: KIND.palm, hand: 0, lift: 0, there: shown.down, tint: NONE, more: NONE });
+        }
+        for (let j = ECHOES; j >= 1 && !calm; j--) {
+          const E = swing(a!.chord, a!.s, a!.zone, beat - (j * 0.022) / per(), per());
+          over_.push(echo(pickLook(E.x, E.y, 0, 0, E.n, E.going, shown.down, NONE, shown.there), j, shown.down));
+        }
         const look = pickLook(mine.x, mine.y, vx, vy, mine.n, mine.going, shown.down, NONE, shown.there);
         look.more[2] = pickFlash * shown.down;
         over_.push(look);
-      } else shown.chord = -1;
+      } else {
+        shown.chord = -1;
+        // Held over bare slate it rests: the pick still shows, lifted, where the hand is.
+        if (hold && hoverAt && !keyed.size) over_.push(pickLook(hoverAt.x, hoverAt.y, 0, 0, { x: 0, y: 1 }, 0, 0, NONE, 0.7));
+      }
       canvas.classList.toggle('picking', !!mine && !finger);
 
-      scene.draw(dt, now, hot, lights, shake, looks, under_, over_);
+      scene.draw(dt, now, hot, lights, shake, feltLit, (((beat % BAR) + BAR) % BAR) / BAR, looks, under_, over_);
 
       // The × beside a chord's peg, the chips of what is kept, and the buttons over the pedal and the dial.
       const { scale } = even.frame();
       off.hidden = !chosen || hands.size > 0;
       if (chosen) {
+        // Out past the peg, well clear of it, or to its side if that is off the stage.
         const root = wiresOf(chosen)[0];
-        const { n } = frame(LAYOUT, chosen.socket);
-        const { x, y } = even.shown(root.bx - n.x * 40 * U, root.by - n.y * 40 * U);
-        off.style.translate = `${x.toFixed(1)}px ${(y - 14).toFixed(1)}px`;
+        const { d, n } = frame(LAYOUT, chosen.socket);
+        let [px, py] = [root.bx + d.x * 82 * U, root.by + d.y * 82 * U];
+        if (px < 30 * U || px > STAGE.width - 30 * U || py < 30 * U) [px, py] = [root.bx - n.x * 74 * U, root.by - n.y * 74 * U];
+        const { x, y } = even.shown(px, py);
+        // It is drawn half its size left and down of where it is put.
+        off.style.translate = `${x.toFixed(1)}px ${(y - off.offsetHeight).toFixed(1)}px`;
       }
       const place = (el: HTMLElement, x: number, y: number, w: number, h: number) => {
         const p = even.shown(x - w / 2, y - h / 2);
@@ -1092,15 +1196,17 @@ export function wire(shell: Shell): Program {
       };
       place(pedalEl, PEDAL.x, PEDAL.y, PEDAL.w, PEDAL.h);
       place(paceEl, DIAL.x, DIAL.y, DIAL.r * 2.4, DIAL.r * 2.4);
+      [...paceEl.children].forEach((m, i) => m.classList.toggle('on', i === settings.pace));
       const row = even.shown(ROW.x, ROW.y);
       rowEl.style.translate = `${row.x.toFixed(1)}px ${row.y.toFixed(1)}px`;
       for (const [p, chip] of chips) {
         chip.classList.toggle('off', !gains[p.slot + 2]);
+        (chip.firstChild as HTMLElement).ariaLabel = `${p.mute ? 'Bring back' : 'Silence'} ${called(p)}`;
         if (p.kind !== 'loop') continue;
         const bar = Math.floor((within(p, beat) - p.start) / BAR);
         [...chip.querySelectorAll('b')].forEach((b, i) => b.classList.toggle('on', i === bar && beat >= p.begin - 1e-6));
       }
-      // Over the pedal: the strokes it would keep, eighth by eighth, a bar to a group.
+      // Under the pedal: the strokes it would keep, eighth by eighth, a bar to a group.
       const k = onPedal && !pending ? keeping(history, beat) : undefined;
       previewEl.hidden = !k;
       if (k) {
@@ -1116,7 +1222,7 @@ export function wire(shell: Shell): Program {
         }
         const html = cells.join('');
         if (previewEl.innerHTML !== html) previewEl.innerHTML = html;
-        const p = even.shown(PEDAL.x, PEDAL.y - PEDAL.h / 2 - 12 * U);
+        const p = even.shown(PEDAL.x, PEDAL.y + PEDAL.h / 2 + 14 * U);
         previewEl.style.translate = `${p.x.toFixed(1)}px ${p.y.toFixed(1)}px`;
       }
       name();

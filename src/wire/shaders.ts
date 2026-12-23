@@ -66,13 +66,16 @@ void main() {
   float vein = smoothstep(.62, .7, fbm(vec2(p.x * .003 - p.y * .001, p.y * .02))) * .5;
   float fine = noise(p * .9) * .6 + noise(p * .31) * .4;
   float speck = step(.988, hash(floor(p * .7)));
-  vec3 stone = vec3(.064, .07, .08) * (.72 + .56 * layer) * (.88 + .2 * fine) + speck * vec3(.02, .021, .024) + vein * vec3(.016, .017, .02);
+  vec3 stone = vec3(.07, .078, .09) * (.72 + .56 * layer) * (.88 + .2 * fine) + speck * vec3(.02, .021, .024) + vein * vec3(.016, .017, .02);
   // The lamp makes a broad pool of light on it, over the fan of chords, and the far corners fall away into the dark.
-  float lit = exp(-sq(length((p - vec2(${(STAGE.width * 0.36).toFixed(1)}, ${(STAGE.height * 0.42).toFixed(1)})) * vec2(.7, 1.)) / ${(STAGE.width * 0.55).toFixed(1)}));
-  float sheen = exp(-sq(length(p - vec2(${(STAGE.width * 0.3).toFixed(1)}, ${(STAGE.height * 0.32).toFixed(1)})) / ${(STAGE.width * 0.2).toFixed(1)}));
+  vec2 S = vec2(${STAGE.width.toFixed(1)}, ${STAGE.height.toFixed(1)});
+  float lit = exp(-sq(length((p - S * vec2(.36, .5)) * vec2(.72, 1.)) / (S.x * .4)));
+  float sheen = exp(-sq(length((p - S * vec2(.3, .34)) * vec2(.8, 1.)) / (S.x * .17)));
+  vec2 e = abs(p / S - .5) * 2.;
+  float corners = 1. - .55 * smoothstep(.5, 1.5, length(e * vec2(1., .85)));
   // Warmer where the lamp falls, cooler and darker away from it.
-  vec3 warmth = mix(vec3(.82, .88, 1.), vec3(1.08, 1., .9), lit);
-  colour = vec4(stone * warmth * (.34 + 1.6 * lit) + vec3(.035, .034, .032) * sheen * (.6 + .4 * fine), 1.);
+  vec3 warmth = mix(vec3(.8, .87, 1.), vec3(1.08, 1., .9), lit);
+  colour = vec4((stone * warmth * (.44 + 1.75 * lit) + vec3(.03, .029, .027) * sheen * (.6 + .6 * fine)) * corners, 1.);
 }
 `;
 
@@ -92,6 +95,9 @@ uniform vec2 uFelt;
 uniform vec2 uArc;
 uniform vec4 uSockets;
 uniform vec4 uShake;
+// How much each socket's felt is lit by the pick over it, and how far through its bar the beat is.
+uniform vec4 uLit;
+uniform float uBar;
 out vec4 colour;
 float far(vec2 p, vec4 w) {
   vec2 d = w.zw - w.xy;
@@ -105,7 +111,8 @@ float felt(vec2 p) {
   float mid = (uArc.x + uArc.y) * .5, half_ = abs(uArc.x - uArc.y) * .5;
   float along = (abs(a - mid) - half_) * r;
   float across = abs(r - (uFelt.x + uFelt.y) * .5) - (uFelt.y - uFelt.x) * .5;
-  float k = 14. * uUnit;
+  // Its ends are round.
+  float k = (uFelt.y - uFelt.x) * .5;
   return length(max(vec2(along, across) + k, 0.)) + min(max(along, across) + k, 0.) - k;
 }
 void main() {
@@ -127,7 +134,11 @@ void main() {
   vec2 q = p - uCentre;
   float a = atan(q.y, q.x), r = length(q);
   float shake = 0.;
-  for (int i = 0; i < 4; i++) shake += uShake[i] * exp(-sq((a - uSockets[i]) * r / (46. * uUnit)));
+  float lamp = 0.;
+  for (int i = 0; i < 4; i++) {
+    shake += uShake[i] * exp(-sq((a - uSockets[i]) * r / (46. * uUnit)));
+    lamp += uLit[i] * exp(-sq((a - uSockets[i]) * r / (58. * uUnit)));
+  }
   vec2 fp = p + shake * 2.2 * uUnit * vec2(sin(uTime * 97.), cos(uTime * 83.));
   float u = 1. / uUnit;
   // A ragged edge of loose fibres.
@@ -147,14 +158,33 @@ void main() {
     float fibres = noise(r1 * vec2(.5, 4.)) * .5 + noise(r2 * vec2(.6, 4.5)) * .5;
     float hair = smoothstep(.82, .98, noise(r1 * vec2(.25, 2.6) + 9.)) + smoothstep(.84, .98, noise(r2 * vec2(.3, 3.) + 3.));
     float nap = .5 + .5 * sin(a * 300. + noise(w * .2) * 6.);
-    vec3 wool = vec3(.22, .21, .205) * (.62 + .6 * mat) * (.78 + .44 * fibres) + vec3(.07, .068, .066) * hair + vec3(.015) * nap;
+    vec3 wool = vec3(.27, .245, .22) * (.62 + .6 * mat) * (.78 + .44 * fibres) + vec3(.085, .078, .07) * hair + vec3(.018, .016, .014) * nap;
     // Lit from the lamp, darker where it rounds over at its edges, and pressed darker where a chug lands.
     float rim = smoothstep(-18. * uUnit, 0., d);
     vec3 toLamp = normalize(uLamp - vec3(p, 0.));
     vec2 out_ = normalize(q) * sign(r - (uFelt.x + uFelt.y) * .5);
     float lit = .55 + .7 * dot(normalize(vec3(-out_ * rim * .8, 1.)), toLamp);
-    wool *= lit * (1. - .45 * rim) * (1. - .3 * min(shake, 1.));
+    wool *= lit * (1. - .45 * rim) * (1. - .3 * min(shake, 1.)) * (1. + .55 * min(lamp, 1.));
     c = mix(c, wool, inside);
+  }
+  // Eight brass studs along the felt's outer edge count the bar: each lights as the beat passes it, the beats most.
+  float rs = uFelt.y - 17. * uUnit;
+  for (int i = 0; i < 8; i++) {
+    float ang = mix(uArc.y + .07, uArc.x - .07, (float(i) + .5) / 8.);
+    vec2 sp = uCentre + rs * vec2(cos(ang), sin(ang));
+    float beat = 1. - mod(float(i), 2.);
+    float rad = (3.6 + 1.8 * beat) * uUnit;
+    vec2 b = p - sp;
+    float sd = length(b) - rad;
+    float since = fract(uBar - float(i) / 8. + 1.);
+    float glow = exp(-since * 22.) * (.55 + .45 * beat);
+    if (sd < 3. * uUnit) {
+      vec3 sn = normalize(vec3(b / rad * .9, 1.));
+      vec3 brass = vec3(.55, .42, .22) * (.35 + .8 * max(dot(sn, normalize(uLamp - vec3(sp, 0.))), 0.)) + vec3(1., .86, .6) * .5 * pow(max(sn.z - .2, 0.), 8.);
+      c *= 1. - .5 * (1. - smoothstep(0., 3. * uUnit, sd)) * step(0., sd);
+      c = mix(c, brass + vec3(1., .66, .3) * glow * 1.2, 1. - smoothstep(-fine, fine, sd));
+    }
+    c += vec3(1., .6, .25) * glow * .3 * exp(-max(sd, 0.) / (7. * uUnit));
   }
   // The amp lights the ground from below the stage when it is pushed.
   c += GLOW * .06 * uHot * exp(-length((p - uAmp.xy) * vec2(.5, 1.)) / 600.);
@@ -170,6 +200,7 @@ ${SHARED}
 ${way} vec2 vOn;
 flat ${way} float vLong;
 flat ${way} vec4 vEnds, vShape, vWave, vKick;
+flat ${way} float vMute;
 `;
 
 export const WIRE_VERT = /* glsl */ `
@@ -182,6 +213,8 @@ in vec4 aShape;
 in vec4 aWave;
 // The last kick of the pick: where along it, how far and which way, how long ago, and how bright its glint.
 in vec4 aKick;
+// How muted the last stroke on it was.
+in float aMute;
 uniform float uShadow;
 void main() {
   vec2 d = aEnds.zw - aEnds.xy;
@@ -193,7 +226,8 @@ void main() {
   vShape = aShape;
   vWave = aWave;
   vKick = aKick;
-  gl_Position = place(aEnds.xy + t * vOn.x + n * vOn.y + CAST * uShadow * 9. * uUnit);
+  vMute = aMute;
+  gl_Position = place(aEnds.xy + t * vOn.x + n * vOn.y + CAST * uShadow * 14. * uUnit);
 }
 `;
 
@@ -236,14 +270,17 @@ void main() {
   float wide = .035 + age * .25;
   float k = vKick.y * exp(-age * 9.) * (exp(-sq((s - at - run) / wide)) + exp(-sq((s - at + run) / wide))) * .5 * sin(PI * s) * 1.6;
   // How far it swings here: the note itself bows the whole length, a harmonic in loops with still points between.
-  float e = vWave.x * sin(PI * s) + vWave.z * abs(sin(vWave.y * PI * s));
+  // A chug only shakes the wire near the felt, where the palm lets it move at all.
+  float x0 = 120. * uUnit;
+  float choked = (x / x0) * exp(1. - x / x0) * 1.5;
+  float e = vWave.x * mix(sin(PI * s), choked, smoothstep(.5, .7, vMute)) + vWave.z * abs(sin(vWave.y * PI * s));
   float y = vOn.y - k;
   float ends = smoothstep(-1.5, .5, x) * (1. - smoothstep(L - .5, L + 1.5, x));
   float e2 = sqrt(e * e + fine * fine);
   float covered = cover(y, e2, r + fine * .5) * ends * vShape.w;
   if (uShadow > .5) {
-    float soft = cover(y, sqrt(e2 * e2 + 16. * uUnit), r + 3. * uUnit) * ends;
-    colour = vec4(0., 0., 0., 1.) * soft * .62 * vShape.w;
+    float soft = cover(y, sqrt(e2 * e2 + 40. * uUnit), r + 4. * uUnit) * ends;
+    colour = vec4(0., 0., 0., 1.) * soft * .6 * vShape.w;
     return;
   }
   vec2 d = (vEnds.zw - vEnds.xy) / L;
@@ -261,8 +298,12 @@ void main() {
   col *= mix(.9 + .2 * noise(vec2(x * .35, 3.)), .62 + .5 * coil * (.4 + .6 * sqrt(max(0., 1. - ay * ay))), vShape.z * (1. - blur));
   // The pick's glint, where it met the wire, and the sheen of the wires it would meet.
   float spot = exp(-sq((s - at) * L / (9. * uUnit)));
-  col += vec3(1., .86, .62) * vKick.w * spot * (1.2 + 2. * exp(-ay * ay * 3.));
-  col += vec3(.75, .8, .88) * .16 * vShape.y * (.4 + .6 * exp(-sq((s - at) * L / (60. * uUnit))));
+  // A scratch only flicks it, dull and grey.
+  vec3 spark = mix(vec3(1., .86, .62), vec3(.5, .52, .56), step(.9, vMute));
+  col += spark * vKick.w * spot * (1.2 + 2. * exp(-ay * ay * 3.));
+  float hint = vShape.y;
+  col += vec3(.75, .8, .88) * .3 * max(hint, 0.) * (.45 + .55 * exp(-ay * ay * 4.));
+  col *= 1. - .4 * max(-hint, 0.);
   float h = vWave.w;
   col += glowing(h) * 1.4;
   // Hot, it lights the air around it.
@@ -279,7 +320,7 @@ flat ${way} vec4 vPlace, vKind, vTint, vMore;
 `;
 
 /** The kinds of thing there are, as the shader knows them. */
-export const KIND = { plate: 0, socket: 1, post: 2, peg: 3, pedal: 4, dial: 5, dock: 6, magnet: 7, pick: 8 } as const;
+export const KIND = { plate: 0, socket: 1, post: 2, peg: 3, pedal: 4, dial: 5, dock: 6, magnet: 7, pick: 8, track: 9, palm: 10 } as const;
 
 export const THING_VERT = /* glsl */ `
 ${THING('out')}
@@ -349,7 +390,9 @@ float shape(vec2 p) {
   }
   if (k < 6.5) return box(p, vec2(1., .76), .2);
   if (k < 7.5) return shoe(p);
-  return pickShape(p);
+  if (k < 8.5) return pickShape(p);
+  if (k < 9.5) return length(vec2(max(abs(p.x) - 1., 0.), p.y)) - vMore.x;
+  return length(p * vec2(2.4, 1.)) - .8;
 }
 // How a lamp falls on a face tipped by n, from above.
 vec3 lightOn(vec3 n, vec2 at, float shine, vec3 base, float spec) {
@@ -373,6 +416,16 @@ void main() {
   // The pick, moving fast, is smeared along its path.
   float d = shape(p);
   float cov = 1. - smoothstep(-px, px, d);
+  if (k > 8.5) {
+    // The path the pick swings along, faint, brighter at its turns; and the shadow of a hand lying across the wires.
+    if (uShadow > .5) discard;
+    if (k < 9.5) {
+      float ends = 1. - smoothstep(-px, px, length(vec2(abs(p.x) - 1., p.y)) - vMore.x * 2.2);
+      float a = (.1 + .14 * vKind.y) * cov + (.25 + .2 * vKind.y) * ends;
+      colour = vec4(1., .92, .8, 1.) * a * vKind.w;
+    } else colour = vec4(0., 0., 0., 1.) * (1. - smoothstep(-.4, .3, d)) * .45 * vKind.w;
+    return;
+  }
   if (k > 7.5) {
     cov = 0.;
     for (int i = 0; i < 6; i++) cov += 1. - smoothstep(-px, px, shape(p - vMore.xy * (float(i) / 5. - .5)));
@@ -398,6 +451,10 @@ void main() {
     vec3 brass = vec3(.62, .46, .22) * (.82 + .3 * brush);
     vec2 tn = vec2(n.x * cz - n.y * sz, n.x * sz + n.y * cz);
     c = lightOn(vec3(tn, n.z), at, 24., brass, .45) * (k > .5 ? .72 : 1.);
+    // Brushed, it shines in a band across the brushing, and its rounded edge falls dark.
+    vec3 l1 = normalize(uLamp - vec3(at, 0.));
+    c += vec3(1., .84, .55) * .2 * exp(-sq((p.x + dot(l1.xy, vec2(cz, sz)) * .8) * 2.4)) * (.5 + .7 * brush) * (k > .5 ? .5 : 1.);
+    c *= .62 + .38 * smoothstep(0., -.16, d);
     for (int i = 0; i < 3; i++) {
       vec2 b = p - vec2(.42, (float(i) - 1.) * .48);
       float hd = hex(b.yx, .16);
@@ -462,6 +519,15 @@ void main() {
     c = mix(c, vec3(.04), 1. - smoothstep(-px, px, ld - .03));
     c = mix(c, lc, 1. - smoothstep(-px, px, ld));
     c += vec3(1., .15, .08) * on * .5 * exp(-length(led) * 9.);
+    // Four small lights to its right: as many bars as a press would keep.
+    for (int i = 0; i < 4; i++) {
+      vec2 b = p - vec2(.3 + float(i) * .15, -.42);
+      float bd = length(b) - .035;
+      float lit = step(float(i) + .5, vMore.z);
+      c = mix(c, vec3(.05), 1. - smoothstep(-px, px, bd - .02));
+      c = mix(c, mix(vec3(.12, .11, .1), vec3(1., .9, .72), lit), 1. - smoothstep(-px, px, bd));
+      c += vec3(1., .8, .5) * lit * .25 * exp(-length(b) * 30.);
+    }
     c += vec3(.7, .75, .82) * .06 * hand;
   } else if (k < 5.5) {
     // The pace dial: a knurled black knob with a pointer, and three marks round it, the one it points at lit.
@@ -482,7 +548,7 @@ void main() {
       vec2 mp = p - vec2(sin(m), -cos(m)) * .9;
       float on = step(abs(float(i) - vMore.y), .5);
       float md = length(mp) - .055 - .02 * on;
-      vec3 mc = mix(vec3(.3, .31, .33), vec3(1., .7, .4), on) + vec3(1., .6, .3) * on * .4;
+      vec3 mc = mix(vec3(.3, .31, .33), vec3(1., .93, .82), on);
       c = mix(c, mc, 1. - smoothstep(-px, px, md));
     }
   } else if (k < 6.5) {
@@ -500,7 +566,7 @@ void main() {
     vec3 n = bevel(p, d, .16, px);
     vec2 tn = vec2(n.x * cz - n.y * sz, n.x * sz + n.y * cz);
     float pole = smoothstep(.5, .54, p.y);
-    vec3 paint = mix(vec3(.55, .06, .05), vec3(.36, .37, .4), pole);
+    vec3 paint = mix(vec3(.44, .07, .06), vec3(.4, .41, .44), pole);
     c = lightOn(vec3(tn, n.z), at, mix(28., 60., pole), paint, mix(.7, 1.2, pole));
     float band = (1. - smoothstep(.05, .07, abs(p.y + .62))) * step(p.y, -.1) * vTint.a;
     c = mix(c, vTint.rgb * (.7 + .5 * max(0., n.z)), band);
@@ -508,11 +574,11 @@ void main() {
     c += vTint.rgb * .7 * vMore.x * pole;
     c += vec3(1., .9, .8) * .14 * hand;
   } else {
-    // The pick: amber celluloid, a little clear, mottled, with a gloss that follows its edge. A ghost is its loop's colour.
+    // The pick: ivory celluloid, a little clear, mottled, with a gloss that follows its edge. A ghost is its loop's colour.
     vec3 n = bevel(p, d, .28, px);
     vec2 tn = vec2(n.x * cz - n.y * sz, n.x * sz + n.y * cz);
     float mottle = fbm(p * 3.2 + 11.);
-    vec3 amber = mix(vec3(.95, .52, .1), vec3(.55, .2, .04), smoothstep(.45, .75, mottle));
+    vec3 amber = mix(vec3(.93, .87, .76), vec3(.6, .46, .3), smoothstep(.5, .8, mottle));
     amber = mix(amber, vTint.rgb, vTint.a);
     c = lightOn(vec3(tn, n.z), at, 70., amber, 1.1);
     c += amber * .35 * smoothstep(.0, -.3, d);

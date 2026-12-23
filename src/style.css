@@ -202,22 +202,26 @@ body.drawn { background: var(--panel); }
 /* The pedal and the dial are drawn on the slate; these are what is pressed, and what the keyboard reaches. */
 #wire-pedal, #wire-pace { position: absolute; left: 0; top: 0; padding: 0; border-radius: 12px; background: none; }
 #wire-pace { border-radius: 50%; }
+/* The dial's three marks: eighths, sixteenths and thirty-seconds. */
+#wire-pace span { position: absolute; transform: translate(-50%, -50%); font-size: 12px; font-weight: 600; color: var(--ink-soft); opacity: 0.55; pointer-events: none; transition: opacity 0.2s, color 0.2s; }
+#wire-pace span.on { color: var(--ink); opacity: 1; }
 #wire-pedal:focus-visible, #wire-pace:focus-visible { outline: 2px solid #ffb46a; outline-offset: 2px; box-shadow: none; }
-#wire-preview { position: absolute; left: 0; top: 0; display: flex; gap: 9px; transform: translate(-50%, -100%); pointer-events: none; }
-#wire-preview span { display: flex; gap: 3px; padding: 5px 6px; border-radius: 8px; background: #0b0d10cc; }
-#wire-preview b, #wire-preview i { width: 6px; height: 6px; border-radius: 50%; background: #ffb46a; }
+#wire-preview { position: absolute; left: 0; top: 0; display: flex; gap: 6px; transform: translate(-50%, 0); pointer-events: none; }
+#wire-preview span { display: flex; gap: 2px; padding: 4px 5px; border-radius: 7px; background: #0b0d10cc; }
+#wire-preview b, #wire-preview i { width: 5px; height: 5px; border-radius: 50%; background: #ffb46a; }
 #wire-preview i { background: #ffffff26; }
 /* Loops and magnets kept, in a row from the right, above the pedal. */
 #wire-parts { position: absolute; left: 0; top: 0; display: flex; gap: 6px; transform: translate(-100%, -50%); pointer-events: none; }
-#wire-parts button {
-  display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px 0 8px; pointer-events: auto;
-  border-radius: 14px; background: var(--haze); font-size: 15px; font-weight: 600; line-height: 1; box-shadow: 0 1px 6px #0006;
+#wire-parts > span {
+  display: flex; align-items: center; height: 28px; pointer-events: auto;
+  border-radius: 14px; background: var(--haze); box-shadow: 0 1px 6px #0006; transition: opacity 0.15s;
 }
-#wire-parts button::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--trail); }
+#wire-parts button { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 4px 0 9px; border-radius: 14px; font-size: 15px; font-weight: 600; line-height: 1; }
+#wire-parts button.main::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--trail); }
 #wire-parts button.magnet::before { border-radius: 2px; }
-#wire-parts button span { font-size: 17px; font-weight: 500; color: var(--ink-soft); }
-#wire-parts button:hover span { color: var(--ink); }
-#wire-parts button.off { opacity: 0.4; }
+#wire-parts button.x { padding: 0 10px 0 5px; font-size: 17px; font-weight: 500; color: var(--ink-soft); }
+#wire-parts button.x:hover { color: var(--ink); }
+#wire-parts > span.off { opacity: 0.45; }
 #wire-parts i { display: flex; gap: 3px; }
 #wire-parts b { width: 5px; height: 5px; border-radius: 50%; background: #ffffff30; }
 #wire-parts b.on { background: var(--trail); }
@@ -389,7 +393,7 @@ body[data-program='gears'] #hint { top: calc(var(--top, 0px) + 70px); }
 /* Messages come up in the same place. */
 body[data-program='beads']:has(#notices > *) #hint { visibility: hidden; }
 /* These are too busy to read against. */
-body:is([data-program='ice'], [data-program='silk'], [data-program='beads'], [data-program='gears'], [data-program='tape']) #hint { width: fit-content; max-width: calc(100% - 2 * var(--left, 0px) - 48px); margin: 0 auto; padding: 12px 22px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
+body:is([data-program='ice'], [data-program='silk'], [data-program='beads'], [data-program='gears'], [data-program='tape'], [data-program='wire']) #hint { width: fit-content; max-width: calc(100% - 2 * var(--left, 0px) - 48px); margin: 0 auto; padding: 12px 22px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
 
 #panel {
   position: fixed; inset: 72px max(12px, env(safe-area-inset-right)) calc(var(--drawer, 0px) + max(12px, env(safe-area-inset-bottom))) auto; width: 304px; overflow-y: auto; overscroll-behavior: contain;

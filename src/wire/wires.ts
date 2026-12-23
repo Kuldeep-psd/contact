@@ -115,7 +115,10 @@ export function zoneAt(l: Layout, length: number, s: number, felt: number): Zone
   return undefined;
 }
 
-/** The chord a point is over, if any, how far along it, and how far from its wires. */
+/**
+ * The chord a point is over, if any, how far along it, and how far from its wires. Inside the fan there is no gap: a point
+ * between two chords is over the nearer, so the pick never falls off while it moves from one to the next.
+ */
 export function over(l: Layout, chords: Chord[], x: number, y: number) {
   let best: { chord: Chord; s: number; off: number; side: number } | undefined;
   for (const c of chords) {
@@ -128,9 +131,14 @@ export function over(l: Layout, chords: Chord[], x: number, y: number) {
     const w = aside(l, c.length, Math.max(0, s));
     const top = s < c.length * PARTS[2] ? -w : s < c.length * PARTS[1] ? 0 : w;
     const off = Math.max(0, side - w, top - side, -s, s - c.length);
-    if (off < l.near && (!best || off < best.off)) best = { chord: c, s, off, side };
+    if (!best || off < best.off) best = { chord: c, s, off, side };
   }
-  return best;
+  if (!best || best.off < l.near) return best;
+  const angles = chords.map((c) => l.sockets[c.socket]);
+  const a = (Math.atan2(y - l.centre.y, x - l.centre.x) * 180) / Math.PI;
+  const inside = a >= Math.min(...angles) && a <= Math.max(...angles);
+  // As far as the next chord, which is about this far apart there.
+  return inside && best.off < 0.45 * Math.hypot(x - l.centre.x, y - l.centre.y) ? best : undefined;
 }
 
 // ---- Strokes ----
@@ -139,6 +147,8 @@ export function over(l: Layout, chords: Chord[], x: number, y: number) {
 export const PACES = [2, 4, 8];
 export const PACE_NAMES = ['Eighths', 'Sixteenths', 'Tremolo'];
 export const BAR = 4;
+/** How much a palm rests on the wires when they are picked fast. */
+export const LIGHT = 0.3;
 /** Seconds between one wire of a stroke and the next. */
 export const SPREAD = 0.006;
 
@@ -158,37 +168,42 @@ export interface Stroke {
 /** Down on the beat and the "and", up between: every second stroke of the grid. */
 export const downAt = (k: number) => k % 2 === 0;
 
-/** Plucks a stroke makes: which wires, in order, how hard, and how muted. Downstrokes go root first. */
-export function plucks(st: Pick<Stroke, 'zone' | 'scratch' | 'accent' | 'down'>, force = 0.62) {
+/**
+ * Plucks a stroke makes: which wires, in order, how hard, and how muted. Downstrokes go root first. Picked fast, the palm
+ * rests lightly on the wires so that each stroke is heard as its own rather than one long swell.
+ */
+export function plucks(st: Pick<Stroke, 'zone' | 'scratch' | 'accent' | 'down'> & { per?: number }, force = 0.62) {
   const wires = REACH[st.zone];
   const order = st.down ? wires : [...wires].reverse();
   const hard = (st.accent ? 1 : force) * (st.down ? 1 : 0.85);
-  const mute = st.scratch ? 1 : st.zone === 'chug' ? 0.8 : 0;
+  const mute = st.scratch ? 1 : st.zone === 'chug' ? 0.8 : (st.per ?? 2) >= 4 ? LIGHT : 0;
   return order.map((wire, i) => ({ wire, delay: i * SPREAD, force: hard, mute }));
 }
 
 /**
  * What the pedal keeps, pressed at `beat` after these strokes: whole bars, from the first stroke after the last full bar of
- * silence, and up to now. Pressed in the first beat of a bar that has nothing in it yet, it keeps up to the bar line just
- * passed; otherwise the bar it is in, which is played through first. One, two or four bars: three become four, and more
- * than four the last four. `to` is the bar line it ends on, which may be still to come.
+ * silence, up to the last bar played in. If that is the bar it is pressed in, it is played through first; otherwise the
+ * loop starts at once. One, two or four bars: of three the last two are kept, and of more than four the last four, so a
+ * loop never has a bar in it that nothing was played in at its ends. `to` is the bar line it ends on, which may be to come.
  */
 export function keeping(strokes: { beat: number }[], beat: number) {
   const before = strokes.filter((s) => s.beat <= beat + 1e-9);
   if (!before.length) return undefined;
   const bars = new Set(before.map((s) => Math.floor(s.beat / BAR + 1e-9)));
-  const bar = Math.floor(beat / BAR + 1e-9);
-  // A riff played and then left is kept as well: whole bars of silence at its end are not.
-  let last = bar;
+  let last = Math.floor(beat / BAR + 1e-9);
   while (!bars.has(last)) last--;
   let from = last;
   while (bars.has(from - 1)) from--;
-  let to = last + 1;
-  // Played up to the bar line just passed, and pressed after the first beat of this one: this bar is part of it too.
-  if (last === bar - 1 && beat - bar * BAR >= 1) to = bar + 1;
-  if (to - from > 4) from = to - 4;
-  if (to - from === 3) to++;
-  return { from, to };
+  return fit(from, last + 1);
+}
+/** Bars from..to as one, two or four of them: the last ones. */
+const fit = (from: number, to: number) => ({ from: Math.max(from, to - (to - from >= 4 ? 4 : to - from === 3 ? 2 : to - from)), to });
+
+/** The bars from..to cut down to those the strokes are in, as one, two or four whole bars, for when a hand let go early. */
+export function trim(strokes: { beat: number }[], from: number, to: number) {
+  const bars = strokes.map((s) => Math.floor(s.beat / BAR + 1e-9)).filter((b) => b >= from && b < to);
+  if (!bars.length) return undefined;
+  return fit(Math.min(...bars), Math.max(...bars) + 1);
 }
 
 /** A loop the pedal kept: its strokes, from `start`, come round every `beats`, played from `begin` on. */

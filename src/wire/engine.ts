@@ -188,6 +188,8 @@ class Str implements Sounder {
   private exFrom = -1;
   /** How much of the pick is a dead scrape of noise rather than a push. */
   private exGrit = 0;
+  /** How much of its swing a string keeps as the pick meets it: the pick stops it first, so each stroke is heard as one. */
+  private caught = 1;
 
   private readonly band = new Biquad();
   private readonly first = new Biquad();
@@ -226,6 +228,7 @@ class Str implements Sounder {
     this.exAmp = 0.5 * force ** 1.25 * (1 + 1.5 * dead);
     this.exAt = 0;
     this.exFrom = from;
+    this.caught = this.active && !this.harmonic && mute < 0.5 ? 0.3 : 1;
     this.id = e.id;
     if (!this.harmonic) this.source = e.source ?? 0;
     this.age = 0;
@@ -313,6 +316,19 @@ class Str implements Sounder {
     for (let i = 0; i < CHUNK; i++) {
       let e = 0;
       if (this.exFrom >= 0 && i >= this.exFrom) {
+        if (this.exAt === 0 && this.caught < 1) {
+          const c = this.caught;
+          for (let j = 0; j < SIZE; j++) buf[j] *= c;
+          this.fx *= c;
+          this.fy *= c;
+          this.s1x *= c;
+          this.s1y *= c;
+          this.s2x *= c;
+          this.s2y *= c;
+          this.lp *= c;
+          this.last *= c;
+          this.caught = 1;
+        }
         const k = this.exAt++;
         const { exLen, exGap, exAmp, exGrit } = this;
         // A pick: one push, the same pulled back from where its reflection comes, and a scrape of noise.
