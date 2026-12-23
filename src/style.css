@@ -179,7 +179,6 @@ body.drawn { background: var(--panel); }
 #beads .names span { position: absolute; left: 0; top: 0; font-size: 15px; font-weight: 600; line-height: 1; color: #dfe6f2; text-shadow: 0 0 4px #1c2740; }
 #beads .names .tonic { font-weight: 700; color: #ffd48a; }
 /* What new beads are made of. */
-#material { min-width: 5.2em; }
 #material::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #8fb9e8 45%, #4f7fb8); }
 #material[data-material='wood']::before { background: radial-gradient(circle at 35% 30%, #c08a58, #6d4325 70%); }
 #material[data-material='metal']::before { background: radial-gradient(circle at 35% 30%, #fff, #b9c0cc 40%, #4b5468 85%); }
@@ -205,8 +204,6 @@ body.drawn { background: var(--panel); }
 body[data-program='wire'] #readout.coach { font-size: 18px; color: var(--ink-soft); }
 @media (max-width: 700px) { body[data-program='wire'] #readout.coach { font-size: 14px; } }
 /* How a hand strikes the wires: a ring of light, a ball of wool, dry grey scratches, a bead of glass. */
-#strum-kind { min-width: 10.2em; }
-#wire-instrument { min-width: 6.6em; }
 #wire-instrument::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; vertical-align: -1px; }
 #wire-instrument[data-instrument='electric']::before { background: radial-gradient(circle at 35% 30%, #fff, #b9c0cc 40%, #4b5468 85%); }
 #wire-instrument[data-instrument='acoustic']::before { background: radial-gradient(circle at 35% 30%, #f6d6a4, #b8803f 55%, #6b4320); }
