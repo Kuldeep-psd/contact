@@ -331,31 +331,49 @@ describe('the wire engine', () => {
     for (const k of [1, 2]) expect(Math.abs(chord(k) - electric)).toBeLessThan(4);
   }, 60000);
 
-  it('the acoustic and the sitar each sound unlike the electric', () => {
-    const one = (instrument: number, params: Partial<WireParams> = {}) =>
-      render(2, [[0, tune(0, 62)], [0.05, pluck(0, 0.05, 0.7)], [1, { type: 'damp', string: 0, on: true }]], { instrument, space: 0, ...params }).L;
-    const f0 = hz(62);
-    const at = (x: Float32Array, t: number, f: number) => mag(x, Math.round(t * SR), Math.round(0.03 * SR), f);
-    // How high its sound sits, in harmonics of its note.
-    const centre = (x: Float32Array, t: number) => {
-      const h = Array.from({ length: 16 }, (_, k) => at(x, t, f0 * (k + 1)));
+  it('the acoustic sounds as a plucked string in a box does, and the raga buzzes and rings, both steady in pitch', () => {
+    const one = (instrument: number, pitch: number, seconds = 3) =>
+      render(seconds, [[0, tune(0, pitch)], [0.05, { ...pluck(0, 0.05, 0.7), at: 0.2 } as WireEvent]], { instrument, space: 0 }).L;
+    const at = (x: Float32Array, t: number, f: number) => mag(x, Math.round(t * SR), Math.round(0.06 * SR), f);
+    // Where its note is, in cents, now and then over two seconds.
+    const drift = (x: Float32Array, f0: number) => {
+      const found: number[] = [];
+      for (let t = 0.15; t < 2.4; t += 0.3) {
+        let best = -1;
+        let c0 = 0;
+        for (let c = -40; c <= 40; c += 2) {
+          const m = mag(x, Math.round(t * SR), Math.round(0.12 * SR), f0 * 2 ** (c / 1200));
+          if (m > best) [best, c0] = [m, c];
+        }
+        found.push(c0);
+      }
+      return Math.max(...found) - Math.min(...found);
+    };
+    const centre = (x: Float32Array, t: number, f0: number) => {
+      const h = Array.from({ length: 24 }, (_, k) => at(x, t, f0 * (k + 1)));
       return h.reduce((a, b, k) => a + b * (k + 1), 0) / h.reduce((a, b) => a + b, 0);
     };
-    const knock = (x: Float32Array) => db(at(x, 0.05, 100) + at(x, 0.05, 200)) - db(at(x, 0.05, f0));
-    const after = (x: Float32Array) => db(rms(x, Math.round(1.3 * SR), Math.round(1.6 * SR))) - db(rms(x, Math.round(0.8 * SR), SR));
-    const clean = one(0, { drive: 0 });
-    const electric = one(0);
-    const acoustic = one(1);
-    const sitar = one(2);
-    // An acoustic is brighter than an electric played clean, and its box booms under every pluck.
-    expect(centre(acoustic, 0.06)).toBeGreaterThan(centre(clean, 0.06) + 1);
-    expect(knock(acoustic)).toBeGreaterThan(knock(electric) + 5);
-    // A sitar is brighter still, and its sympathetic strings go on ringing after its own is stilled.
-    expect(centre(sitar, 0.06)).toBeGreaterThan(centre(electric, 0.06) + 1);
-    expect(after(sitar)).toBeGreaterThan(after(electric) + 3);
-    for (const x of [acoustic, sitar]) expect(finite(x)).toBe(true);
-  }, 60000);
-
+    const t60 = (x: Float32Array, f: number) => 36 / (db(at(x, 0.15, f)) - db(at(x, 0.75, f)));
+    // An acoustic: partials falling away above the note, as a real pluck's do; its highs gone long before it; and steady.
+    const low = one(1, 40);
+    expect(db(at(low, 0.1, hz(40) * 8))).toBeLessThan(db(at(low, 0.1, hz(40))) - 8);
+    const mid = one(1, 52);
+    expect(t60(mid, hz(52) * 8)).toBeLessThan(0.6 * t60(mid, hz(52)));
+    expect(drift(mid, hz(52))).toBeLessThanOrEqual(6);
+    // A raga string: steady in pitch, long, and buzzing brightest as it is struck, darker as it dies.
+    for (const pitch of [40, 52, 64]) expect(drift(one(2, pitch), hz(pitch))).toBeLessThanOrEqual(6);
+    const raga = one(2, 40, 4);
+    expect(t60(raga, hz(40))).toBeGreaterThan(4);
+    expect(centre(raga, 0.08, hz(40))).toBeGreaterThan(centre(raga, 1.5, hz(40)) + 1.2);
+    expect(centre(raga, 0.08, hz(40))).toBeGreaterThan(centre(one(0, 40), 0.08, hz(40)) - 2);
+    // Its hidden strings ring on after its own is stilled.
+    const stilled = (instrument: number) => {
+      const x = render(2, [[0, tune(0, 62)], [0.05, pluck(0, 0.05, 0.7)], [1, { type: 'damp', string: 0, on: true }]], { instrument, space: 0 }).L;
+      return db(rms(x, Math.round(1.3 * SR), Math.round(1.6 * SR))) - db(rms(x, Math.round(0.8 * SR), SR));
+    };
+    expect(stilled(2)).toBeGreaterThan(stilled(0) + 8);
+    for (const x of [low, mid, raga]) expect(finite(x)).toBe(true);
+  }, 90000);
   it('stays bounded with drive and feedback all the way up', () => {
     const { L, R } = render(10, OPENING, { drive: 1, feedback: 1, space: 1, volume: 1 });
     expect(finite(L) && finite(R)).toBe(true);
