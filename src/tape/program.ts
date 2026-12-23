@@ -213,7 +213,8 @@ export function tape(shell: Shell): Program {
   /** The tape chosen, and its piece: what a sample goes on. */
   let chosen: { tape: Tape; index: number; at: number } | undefined;
   const choose = (t: Tape, index: number) => (chosen = { tape: t, index, at: clock() });
-  const lately = () => (chosen && clock() - chosen.at < CHOSEN && tapes.includes(chosen.tape) ? chosen : undefined);
+  // A piece pulled off may leave the tape with fewer pieces than the one chosen.
+  const lately = () => (chosen && clock() - chosen.at < CHOSEN && tapes.includes(chosen.tape) ? { ...chosen, index: Math.min(chosen.index, chosen.tape.pieces.length - 1) } : undefined);
   let told = { text: '', till: 0 };
   const say = (text: string, seconds = 1.6) => (told = { text, till: clock() + seconds });
   let hover: { tape: Tape; u: number } | 'ground' | undefined;
