@@ -57,9 +57,9 @@
     </main>
 
     <main id="gears" data-for="gears" hidden>
-      <canvas role="application" aria-label="Gears that turn once a bar, each a drum or an instrument. Every tooth that passes the striker above a gear plays. Press a tooth to snap it off, drag a gear's edge to make it bigger or smaller, which changes its rhythm, and hold a gear to stop it. Drag a gear from the tray below to add one. The letter and number keys on your keyboard play the drums, or the 808 and the keys." tabindex="0"></canvas>
+      <canvas role="application" aria-label="A gearbox of gears that turn once a bar, each a drum or an instrument. Every tooth that passes the striker above a gear plays. Click a gear to stop it, then click its teeth to snap them off or put them back, and click it again to start it. Drag a gear's edge to make it bigger or smaller, which changes its rhythm. The empty arbor at the end adds a gear. The letter and number keys on your keyboard play the drums, or the 808 and the keys." tabindex="0"></canvas>
       <div id="wheels" class="kept"></div>
-      <div id="gear-tray" role="group" aria-label="Gears to put on"></div>
+      <div id="gear-chooser" role="menu" aria-label="Gears to put on" hidden></div>
     </main>
 
     <main id="tape" data-for="tape" hidden>
@@ -184,8 +184,9 @@
           <p>Every gear is an instrument, and turns once a bar. Each tooth that passes the striker at its top plays. A bigger gear has more teeth, so it plays more often.</p>
           <p>Click a tooth to snap it off, and its stub to put it back. That is how a groove is written. Drag across several to do them in one stroke.</p>
           <p>Drag a gear's edge out or in to change its size, and with it the beat: 2, 3, 4, 6, 8, 12 or 16 teeth, from halves to sixteenths, always in time. Each size keeps the teeth you left on it.</p>
-          <p>Hold a gear still and it lets go of the drive and stops; let go and it comes back in on the beat. Drag it to move it, and off the plate, or its ×, to take it off. Kick, snare, hat and perc are tuned lower to the left; the 808 and the keys take their note, and their chord, from where they stand.</p>
-          <p>Drag a gear from the tray onto the plate to add one, or click it and then the plate. Up to eight. Swing, under Beat, makes every second sixteenth late, and the teeth are cut that way. Turn stops and starts them all.</p>
+          <p>Click a gear to stop it: its striker lifts off and it turns to its first tooth, so its teeth stand still to be changed, and each one you put back plays. Click it again, or press <kbd>Enter</kbd>, and it comes back in on the next bar.</p>
+          <p>Click the empty arbor at the end of the box to add a gear, up to sixteen. Two of a kind play together, as one part in the Sound panel. Click a gear's name to make it another kind, and its × to take it off. The 808 and the keys show ‹ › under them to change their note or their chord; Perc's change it from a clap to a rim or a shaker.</p>
+          <p>Swing, under Beat, makes every second sixteenth late, and the teeth are cut that way. Turn stops and starts them all.</p>
           <p class="mouse">While a drum was last touched, the four rows of letter and number keys are, from the bottom up, kick, snare, hat and perc. After the 808 or the keys, they play its notes, or a chord on each step of the scale, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops them.</p>
         </div>
         <div data-for="tape" hidden>

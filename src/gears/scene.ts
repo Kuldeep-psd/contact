@@ -2,29 +2,32 @@ import * as THREE from 'three';
 import { narrow } from '../device';
 import { Pace } from '../pace';
 import { even, STAGE, view } from '../stage';
-import { CHIP_FRAG, CHIP_VERT, FULL_VERT, GEAR_FRAG, GEAR_VERT, PLATE_FRAG, SHOW_FRAG } from './shaders';
+import { CASE_FRAG, CHIP_FRAG, CHIP_VERT, FULL_VERT, GEAR_FRAG, GEAR_VERT, PLATE_FRAG, SHOW_FRAG } from './shaders';
 
 /**
  * A gear as it is drawn. `r` is its radius to the tips of its teeth and `teeth` how many it has; `turn` how far it has
  * turned, in turns; `bend` how far its striker's tip is pushed aside; `cut` its teeth gone, as bits; `over` the tooth a hand
  * is over, or -1; `ring` the radius a hand is sizing it to, or 0; `hand` 2 if held, 1 if a hand is near; `flash` how
  * brightly tooth `struck` shines; `grow` a tooth growing back, `age` for how long; `unit` the size of its teeth;
- * `style` 0 on the plate, 1 in the pocket, 2 carried, 3 shown where a click would put it; `lift` how far it is lifted.
+ * `style` 0 in the box, 1 alone, without a striker, 4 the empty arbor; `lift` how far its striker is lifted off.
  */
 export interface GearLook {
   x: number; y: number; r: number; kind: number; turn: number; teeth: number; bend: number; there: number;
   cut: number; over: number; ring: number; hand: number; colour: [number, number, number]; flash: number;
   struck: number; grow: number; age: number; unit: number; style: number; lift: number;
-  /** A tooth just snapped off or put back, or -1, and how long ago; whether a hand holds it still; the radii of the sizes either side, or 0; whether it stands over another. */
-  changed: number; since: number; held: number; bigger: number; smaller: number; crowded: number;
+  /** A tooth just snapped off or put back, or -1, and how long ago; how far it has stopped; the radii of the sizes either side, or 0. */
+  changed: number; since: number; held: number; bigger: number; smaller: number;
 }
+/** The case as drawn: where it is, each row's shaft line, the bars between rows, how far the shafts have turned and how big parts are. */
+export interface CaseLook { box: { x: number; y: number; w: number; h: number }; rows: number[]; bridges: number[]; turn: number; k: number }
 /** A tooth that has snapped off, as it falls: where it is, which way it points, how big, what it was and how much is left. */
 export interface ChipLook { x: number; y: number; angle: number; unit: number; kind: number; there: number }
 
-const GEARS = 16;
+/** The most drawn at once: every gear the box holds, and its empty arbor. */
+const GEARS = 17;
 const CHIPS = 16;
 
-/** Draws the plate, the gears and the teeth that fall from them. Holds no musical state. */
+/** Draws the plate, the gearbox, its gears and the teeth that fall from them. Holds no musical state. */
 export class Scene {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -34,16 +37,18 @@ export class Scene {
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
   private readonly uniforms = {
     uRes: { value: new THREE.Vector2(1, 1) }, uStage: { value: new THREE.Vector2(STAGE.width, STAGE.height) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uSwing: { value: 0.5 },
-    uPlate: { value: this.target.texture }, uUnit: { value: 1 }, uTray: { value: new THREE.Vector4() },
+    uPlate: { value: this.target.texture }, uUnit: { value: 1 },
+    uBox: { value: new THREE.Vector4() }, uRows: { value: 1 }, uRow: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uBridge: { value: [0, 0, 0] }, uTurn: { value: 0 }, uK: { value: 1 },
   };
+  /** The gears alone, to draw one by itself as a picture. */
+  private readonly alone = new THREE.Scene();
   private readonly gears = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4, aG: 4 }, GEARS);
   private readonly chips = this.instances({ aWhere: 4, aLook: 4 }, CHIPS);
 
-  constructor(canvas: HTMLCanvasElement, unit: number, tray: [number, number, number, number]) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
+  constructor(canvas: HTMLCanvasElement, unit: number) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // Colours in the shaders are already display values.
     this.uniforms.uUnit.value = unit;
-    this.uniforms.uTray.value.set(...tray);
     const look = (vertexShader: string, fragmentShader: string, shadow = 0) =>
       new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: { ...this.uniforms, uShadow: { value: shadow } }, glslVersion: THREE.GLSL3, transparent: true, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
     const full = new THREE.PlaneGeometry(2, 2);
@@ -55,9 +60,13 @@ export class Scene {
     };
     add(this.plate, full, look(FULL_VERT, PLATE_FRAG));
     add(this.scene, full, look(FULL_VERT, SHOW_FRAG));
-    add(this.scene, this.gears.quads, look(GEAR_VERT, GEAR_FRAG, 1));
-    add(this.scene, this.gears.quads, look(GEAR_VERT, GEAR_FRAG));
+    add(this.scene, full, look(FULL_VERT, CASE_FRAG));
+    const [shadow, body] = [look(GEAR_VERT, GEAR_FRAG, 1), look(GEAR_VERT, GEAR_FRAG)];
+    add(this.scene, this.gears.quads, shadow);
+    add(this.scene, this.gears.quads, body);
     add(this.scene, this.chips.quads, look(CHIP_VERT, CHIP_FRAG));
+    add(this.alone, this.gears.quads, shadow);
+    add(this.alone, this.gears.quads, body);
   }
 
   private instances(names: Record<string, number>, most: number) {
@@ -86,17 +95,64 @@ export class Scene {
     this.renderer.setRenderTarget(null);
   }
 
-  draw(dt: number, swing: number, gears: GearLook[], chips: ChipLook[]) {
-    this.uniforms.uSwing.value = swing;
-    const fill = ({ quads, rows }: typeof this.gears, count: number, put: (i: number) => number[][]) => {
-      for (let i = 0; i < count; i++) put(i).forEach((v, k) => rows[k].array.set(v, i * rows[k].itemSize));
-      for (const row of rows) row.needsUpdate = true;
-      quads.instanceCount = count;
-    };
-    fill(this.gears, Math.min(GEARS, gears.length), (i) => {
+  private fill({ quads, rows }: typeof this.gears, count: number, put: (i: number) => number[][]) {
+    for (let i = 0; i < count; i++) put(i).forEach((v, k) => rows[k].array.set(v, i * rows[k].itemSize));
+    for (const row of rows) row.needsUpdate = true;
+    quads.instanceCount = count;
+  }
+  private put(gears: GearLook[]) {
+    this.fill(this.gears, Math.min(GEARS, gears.length), (i) => {
       const g = gears[i];
-      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, g.bend, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, g.flash], [g.struck, g.grow, g.age, g.unit], [g.style, g.lift, g.changed, g.since], [g.held, g.bigger, g.smaller, g.crowded]];
+      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, g.bend, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, g.flash], [g.struck, g.grow, g.age, g.unit], [g.style, g.lift, g.changed, g.since], [g.held, g.bigger, g.smaller, 0]];
     });
+  }
+
+  /** A picture of one gear by itself, `px` pixels square, as a data URL: for the chooser. Drawn under the lamp, where it is warmest. */
+  picture(g: GearLook, px: number) {
+    const u = this.uniforms;
+    const was = { res: u.uRes.value.clone(), from: u.uFrom.value.clone(), ratio: u.uRatio.value };
+    const span = (g.r + 12 * g.unit) * 2;
+    u.uRes.value.set(span, span);
+    u.uFrom.value.set(g.x - span / 2, g.y - span / 2);
+    u.uRatio.value = px / span;
+    const target = new THREE.WebGLRenderTarget(px, px, { depthBuffer: false });
+    this.put([g]);
+    this.renderer.setRenderTarget(target);
+    this.renderer.setClearColor(0, 0);
+    this.renderer.clear();
+    this.renderer.render(this.alone, this.camera);
+    this.renderer.setRenderTarget(null);
+    const bytes = new Uint8Array(px * px * 4);
+    this.renderer.readRenderTargetPixels(target, 0, 0, px, px, bytes);
+    target.dispose();
+    Object.assign(u.uRatio, { value: was.ratio });
+    u.uRes.value.copy(was.res);
+    u.uFrom.value.copy(was.from);
+    // The shaders give colours already multiplied by how much is there, and upside down.
+    const image = new ImageData(px, px);
+    for (let y = 0; y < px; y++)
+      for (let x = 0; x < px; x++) {
+        const [from, to] = [((px - 1 - y) * px + x) * 4, (y * px + x) * 4];
+        const a = bytes[from + 3] / 255;
+        for (let c = 0; c < 3; c++) image.data[to + c] = a ? Math.min(255, bytes[from + c] / a) : 0;
+        image.data[to + 3] = bytes[from + 3];
+      }
+    const canvas = Object.assign(document.createElement('canvas'), { width: px, height: px });
+    canvas.getContext('2d')!.putImageData(image, 0, 0);
+    return canvas.toDataURL();
+  }
+
+  draw(dt: number, swing: number, gears: GearLook[], chips: ChipLook[], box: CaseLook) {
+    const u = this.uniforms;
+    u.uSwing.value = swing;
+    u.uBox.value.set(box.box.x, box.box.y, box.box.w, box.box.h);
+    u.uRows.value = box.rows.length;
+    box.rows.forEach((y, i) => u.uRow.value[i]?.set(y, 0, 0, 0));
+    box.bridges.forEach((y, i) => i < 3 && (u.uBridge.value[i] = y));
+    u.uTurn.value = box.turn % 1;
+    u.uK.value = box.k;
+    const fill = this.fill.bind(this);
+    this.put(gears);
     fill(this.chips, Math.min(CHIPS, chips.length), (i) => {
       const c = chips[i];
       return [[c.x, c.y, c.angle, c.unit], [c.kind, c.there, 0, 0]];

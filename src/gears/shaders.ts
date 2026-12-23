@@ -41,19 +41,12 @@ void main() { gl_Position = vec4(position.xy, 0., 1.); }
 `;
 
 /**
- * The plate everything stands on: blued steel grained with perlage, the overlapping circles a watchmaker brushes into a
- * movement's plate, under a warm lamp. Along the bottom a pocket is milled into it, which holds the gears still to be put on.
- * It stands still, so it is drawn once.
+ * The plate the gearbox stands on: blued steel grained with perlage, the overlapping circles a watchmaker brushes into a
+ * movement's plate, under a warm lamp. It stands still, so it is drawn once.
  */
 export const PLATE_FRAG = /* glsl */ `
 ${SHARED}
-// The pocket, as its corners.
-uniform vec4 uTray;
 out vec4 colour;
-float pocket(vec2 p) {
-  vec2 c = (uTray.xy + uTray.zw) * .5, h = (uTray.zw - uTray.xy) * .5;
-  return box(p - c, h, min(h.y, 40. * uUnit));
-}
 // Circles laid row by row, each over those before it, and each brushed round its middle: the brushing catches the lamp in a bow.
 float perlage(vec2 p, float size) {
   vec2 g = vec2(.62, .54) * size;
@@ -81,20 +74,6 @@ void main() {
   vec3 base = mix(vec3(.060, .074, .094), vec3(.080, .094, .118), cloud);
   float pearl = perlage(p, 34. * uUnit);
   vec3 c = base * (.48 + 1.5 * light) * (.97 + .07 * pearl) + LAMP * .025 * light * pearl + LAMP * .045 * sq(light) + grain * .012;
-  if (uTray.z > uTray.x) {
-    float d = pocket(p);
-    vec2 e = vec2(1., 0.);
-    vec2 grad = normalize(vec2(pocket(p + e.xy) - d, pocket(p + e.yx) - d) + 1e-6);
-    float inside = 1. - smoothstep(-.6, .6, d);
-    // Its floor is lower and darker, in the shadow of the wall the lamp is behind.
-    float wall = smoothstep(-16. * uUnit, 0., d) * max(0., -dot(grad, LIGHT) * .8 + .3);
-    vec3 floor_ = base * (.36 + .6 * light) * (.97 + .06 * perlage(p + 9., 22. * uUnit)) * (1. - .6 * wall);
-    c = mix(c, floor_, inside);
-    // The wall it was cut down with: the edge facing the lamp is lit, the one turned away dark.
-    float lip = exp(-sq(d / (1.8 * uUnit)));
-    c += LAMP * .16 * lip * max(0., dot(grad, -LIGHT)) * light * smoothstep(2., -1., d);
-    c *= 1. - .45 * lip * max(0., dot(grad, LIGHT));
-  }
   // Four blued screws hold the plate down at its corners, each in a polished countersink.
   for (int i = 0; i < 4; i++) {
     vec2 o = p - vec2(i % 2 == 0 ? 56. * uUnit : uStage.x - 56. * uUnit, i < 2 ? 96. * uUnit : uStage.y - 56. * uUnit);
@@ -107,6 +86,151 @@ void main() {
     vec3 screw = vec3(.09, .14, .34) * (.3 + .8 * max(0., dot(sn, KEY))) * (.6 + .6 * light) + LAMP * pow(max(0., dot(reflect(vec3(0., 0., -1.), sn), KEY)), 30.) * .7 * light;
     screw *= 1. - .85 * smoothstep(1.5, .8, abs(dot(o / uUnit, normalize(vec2(1., float(i) - 1.5)))));
     c = mix(c, screw, smoothstep(12., 11., r));
+  }
+  colour = vec4(c + (hash(gl_FragCoord.xy) - .5) / 255., 1.);
+}
+`;
+
+/**
+ * The gearbox: an open brass case with a dark bed sunk into it, a row of arbors in each bay, and under every row a steel
+ * shaft that turns them all, run in bearings in the walls. With more than one row, a lay shaft down the left side drives the others.
+ */
+export const CASE_FRAG = /* glsl */ `
+${SHARED}
+// The case, as its corner and size; how many rows; each row's shaft line, and where its first and last arbor are; the bars between rows.
+uniform vec4 uBox;
+uniform float uRows;
+uniform vec4 uRow[4];
+uniform float uBridge[3];
+// How far the shaft has turned, in turns, and how big parts are drawn.
+uniform float uTurn;
+uniform float uK;
+out vec4 colour;
+float S;
+// Inside the case's walls, below 0: the bed, cut away round the bars between rows.
+float bed(vec2 p) {
+  vec2 c = uBox.xy + uBox.zw * .5, h = uBox.zw * .5;
+  float d = box(p - c, h - 28. * S, 14. * S);
+  for (int i = 0; i < 3; i++) if (float(i) < uRows - 1.) d = max(d, -(abs(p.y - uBridge[i]) - 9. * S));
+  return d;
+}
+float outer(vec2 p) { return box(p - uBox.xy - uBox.zw * .5, uBox.zw * .5, 26. * S); }
+// A steel shaft seen from above: round, so lit along one line, with a spiral cut in it that shows it turning.
+vec4 shaft(vec2 o, float len, float turn) {
+  float rad = 6.5 * S;
+  float y = o.y / rad;
+  if (abs(y) > 1. || o.x < 0. || o.x > len) return vec4(0.);
+  vec3 n = vec3(0., y, sqrt(max(0., 1. - y * y)));
+  vec3 c = vec3(.62, .64, .68) * (.18 + .55 * max(0., dot(n, KEY))) + LAMP * .9 * pow(max(0., dot(reflect(vec3(0., 0., -1.), n), KEY)), 22.);
+  float groove = fract((o.x / (9. * S)) + asin(clamp(y, -1., 1.)) / 3.1416 * .5 - turn * 9.);
+  c *= .86 + .14 * smoothstep(.0, .12, groove) * smoothstep(.5, .38, groove);
+  return vec4(c, 1. - smoothstep(.9, 1., abs(y)));
+}
+// A small bevel wheel where two shafts meet, its teeth round its edge.
+vec4 bevel(vec2 o, float turn) {
+  float r = length(o), R = 13. * S;
+  float a = atan(o.y, o.x) / TAU + turn;
+  float teeth = R - 2.2 * S * smoothstep(.2, .5, abs(fract(a * 14.) - .5) * 2.);
+  float d = r - teeth;
+  if (d > 1.5 * S) return vec4(0.);
+  vec3 n = normalize(vec3(o / R * .9, 1.));
+  vec3 c = vec3(.84, .68, .42) * (.25 + .6 * max(0., dot(n, KEY))) + LAMP * .5 * pow(max(0., dot(reflect(vec3(0., 0., -1.), n), KEY)), 12.);
+  c *= .7 + .3 * smoothstep(3. * S, 4. * S, r);
+  return vec4(c, 1. - smoothstep(-.6, .6, d / S));
+}
+// Where a shaft runs into a wall, a brass bearing block held by a blued screw.
+vec4 bearing(vec2 o) {
+  float d = box(o, vec2(10., 12.) * S, 3. * S);
+  if (d > 1.5 * S) return vec4(0.);
+  vec2 e = vec2(.5 * S, 0.);
+  vec2 g = normalize(vec2(box(o + e.xy, vec2(10., 12.) * S, 3. * S) - d, box(o + e.yx, vec2(10., 12.) * S, 3. * S) - d) + 1e-6);
+  float b = 1. - smoothstep(0., 2.5 * S, -d);
+  vec3 n = normalize(vec3(g * b * 1.4, 1.));
+  vec3 c = vec3(.84, .68, .42) * (.22 + .62 * max(0., dot(n, KEY))) + LAMP * .6 * pow(max(0., dot(reflect(vec3(0., 0., -1.), n), KEY)), 14.);
+  float sr = length(o - vec2(0., -6.5 * S));
+  vec3 sn = normalize(vec3((o - vec2(0., -6.5 * S)) / (3.2 * S), .7));
+  vec3 screw = vec3(.10, .16, .38) * (.4 + .8 * max(0., dot(sn, KEY))) + LAMP * pow(max(0., dot(reflect(vec3(0., 0., -1.), sn), KEY)), 30.) * .8;
+  c = mix(c, screw, 1. - smoothstep(3., 3.6, sr / S));
+  return vec4(c, 1. - smoothstep(-.6, .6, d / S));
+}
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, uRes.y * uRatio - gl_FragCoord.y) / uRatio + uFrom;
+  S = uUnit * uK;
+  float px = 1. / uRatio;
+  float o = outer(p);
+  float light = lamp(p);
+  // Its shadow on the plate, soft and to the lower right, and dark where it stands on it.
+  if (o > 0.) {
+    float sh = (1. - smoothstep(-14. * S, 40. * S, outer(p - vec2(.45, .75) * 18. * S))) * .72;
+    sh = max(sh, (1. - smoothstep(0., 5. * S, o)) * .5);
+    colour = vec4(0., 0., 0., sh);
+    return;
+  }
+  float b = bed(p);
+  vec3 c;
+  if (b > 0.) {
+    // The walls: brass brushed in stripes, a chamfer round every edge that catches the lamp on the side that faces it.
+    vec2 e = vec2(.7 * S, 0.);
+    // Côtes de Genève: broad bands, each brushed in arcs, so that a soft bright bow runs down every one.
+    vec2 w = (p - uBox.xy) / S;
+    float band = (w.x + w.y * .35) / 70.;
+    float across_ = fract(band) - .5;
+    float bow = exp(-sq((across_ + .18 * sin(w.y / 70. * 1.7 + floor(band))) / .2));
+    vec3 brass = vec3(.74, .57, .33);
+    c = brass * (.27 + .08 * bow + .035 * (noise(w * vec2(.05, 1.6)) - .5));
+    float edgeIn = 1. - smoothstep(0., 3.5 * S, b), edgeOut = 1. - smoothstep(0., 3.5 * S, -o);
+    vec2 gi = normalize(vec2(bed(p + e.xy) - b, bed(p + e.yx) - b) + 1e-6);
+    vec2 go = normalize(vec2(outer(p + e.xy) - o, outer(p + e.yx) - o) + 1e-6);
+    // Down into the bed the chamfer faces away from the bed; at the outside, out of the case.
+    vec3 n = normalize(vec3(gi * edgeIn * 1.3 + go * edgeOut * 1.3, 1.));
+    c += brass * LAMP * (.6 * max(0., dot(n, KEY)) - .2) * max(edgeIn, edgeOut);
+    c += LAMP * .9 * pow(max(0., dot(reflect(vec3(0., 0., -1.), n), KEY)), 16.) * max(edgeIn, edgeOut);
+    c *= .5 + .9 * light;
+    // Blued screws at its corners, holding it to the plate.
+    vec2 h = uBox.zw * .5 - 14. * S;
+    vec2 q = abs(p - uBox.xy - uBox.zw * .5) - h;
+    float sr = length(q) / S;
+    if (sr < 6.) {
+      vec3 sn = normalize(vec3(q / (5. * S), .7));
+      vec3 screw = vec3(.10, .16, .38) * (.35 + .8 * max(0., dot(sn, KEY))) + LAMP * pow(max(0., dot(reflect(vec3(0., 0., -1.), sn), KEY)), 30.) * .8;
+      screw *= 1. - .8 * (1. - smoothstep(.6, 1.2, abs(dot(q / S, normalize(vec2(1., .6))))));
+      c = mix(c * .4, screw, smoothstep(5.6, 4.9, sr));
+    }
+  } else {
+    // The bed: dark frosted steel, sunk below the walls, in their shadow on the side the lamp is behind.
+    float grain = noise(p / S * .9) * .5 + noise(p / S * 2.7) * .5;
+    vec3 floor_ = vec3(.066, .066, .070) * (.85 + .3 * grain) + vec3(.022, .019, .015) * hash(floor(p / S * 1.3));
+    float shade = smoothstep(-10. * S, 4. * S, bed(p + LIGHT * 16. * S));
+    c = floor_ * (.55 + 1.1 * light) * (1. - .55 * shade);
+    c *= 1. - .35 * (1. - smoothstep(0., 2. * S, -b));
+    // The shafts, and the lay shaft that joins them.
+    float left = uBox.x + 46. * S, right = uBox.x + uBox.z - 30. * S;
+    float top = uRow[0].x, last = uRow[0].x;
+    for (int i = 0; i < 4; i++) {
+      if (float(i) >= uRows) break;
+      last = uRow[i].x;
+      vec2 at = vec2(left, uRow[i].x);
+      vec4 sh = shaft(p - at, right - left, uTurn);
+      // It throws a thin shadow on the bed below it.
+      float under = 1. - smoothstep(4. * S, 11. * S, abs(p.y - uRow[i].x - 5. * S));
+      c *= 1. - .5 * under * step(left, p.x) * step(p.x, right);
+      c = mix(c, sh.rgb * (.6 + .7 * light), sh.a);
+      vec4 br = bearing(p - vec2(right - 2. * S, uRow[i].x));
+      c = mix(c, br.rgb * (.6 + .7 * light), br.a);
+    }
+    if (uRows > 1.5) {
+      vec2 o2 = (p - vec2(left, 0.)).yx;
+      vec4 lay = shaft(vec2(o2.x - top, o2.y), last - top, -uTurn);
+      c = mix(c, lay.rgb * (.6 + .7 * light), lay.a);
+      for (int i = 0; i < 4; i++) {
+        if (float(i) >= uRows) break;
+        vec4 bv = bevel(p - vec2(left, uRow[i].x), uTurn);
+        c = mix(c, bv.rgb * (.6 + .7 * light), bv.a);
+      }
+    } else {
+      vec4 br = bearing(p - vec2(left - 18. * S, uRow[0].x));
+      c = mix(c, br.rgb * (.6 + .7 * light), br.a);
+    }
   }
   colour = vec4(c + (hash(gl_FragCoord.xy) - .5) / 255., 1.);
 }
@@ -130,9 +254,9 @@ in vec4 aC;
 in vec4 aD;
 // That tooth; a tooth growing back, and for how long it has; the size of its teeth.
 in vec4 aE;
-// 0 a gear on the plate, 1 one in the pocket, 2 one being carried, 3 where a click would put one; how far it is lifted; a tooth just changed, and how long ago.
+// 0 a gear in the box, 1 one alone, as in the chooser, 4 the empty arbor; how far its striker is lifted off; a tooth just changed, and how long ago.
 in vec4 aF;
-// Whether it is held still; the radii of the sizes either side, or 0; whether it stands over another.
+// How far it has stopped; the radii of the sizes either side, or 0; unused.
 in vec4 aG;
 out vec2 vOn;
 flat out vec4 vA, vB, vC, vD, vE, vF, vG;
@@ -165,7 +289,7 @@ const float DEPTH = 32., ROOT_W = 18., RIM = 14.;
 const vec2 BLOCK = vec2(-44., -46.);
 const float HEAD_W = 11., HEAD_H = 7.;
 
-float R, U, N;
+float R, U, N, LIFT;
 bool tray;
 
 // Where tooth k of n meets the striker, in the bar. Sixteenths swing.
@@ -209,7 +333,8 @@ float gear(vec2 q, out float k, bool whole) {
 }
 
 // The hammer rests on the rim between teeth, so that every tooth must push it aside.
-vec2 head(float bend) { return vec2(bend, -R + DEPTH * U - HEAD_H * U); }
+// Stopped, the striker is lifted clear of the teeth, back towards its post.
+vec2 head(float bend) { return vec2(bend - 20. * U * LIFT, -R + DEPTH * U - HEAD_H * U - 50. * U * LIFT); }
 float hammer(vec2 q, float bend) { return box(q - head(bend), vec2(HEAD_W, HEAD_H) * U, 2.5 * U); }
 // The spring steel arm the hammer is on, from its block down to the rim, bent along its length by the tooth that pushes it.
 vec2 blockAt() { return vec2(0., -R) + BLOCK * U; }
@@ -253,25 +378,49 @@ void main() {
   vec2 q = vOn;
   R = vA.z; U = vE.w; N = vB.y;
   tray = vF.x > .5 && vF.x < 1.5;
-  bool carried = vF.x > 1.5;
-  bool preview = vF.x > 2.5;
   float px = 1. / uRatio;
   float there = vB.w;
   float hand = vC.w;
   float bend = vB.z;
-  float lift = vF.y;
+  LIFT = vF.y;
   float held = vG.x;
   float kk;
 
+  if (vF.x > 3.5) {
+    // The empty arbor at the end of the row: a turned post with a + cut in it, and the faint outline of a gear that could go there.
+    float r = length(q);
+    if (uShadow > .5) {
+      colour = vec4(0., 0., 0., (1. - smoothstep(18. * U, 30. * U, length(q - vec2(.45, .75) * 7. * U))) * .6 * there);
+      return;
+    }
+    float glow = hand > 1.5 ? 1. : hand > .25 ? .7 : .3;
+    float k;
+    float g = mix(r - R + DEPTH * U * .5, gear(q, k, true), step(.65, glow));
+    float ring = 1. - smoothstep(.5 * px, 1.8 * px, abs(g));
+    float dash = step(.5, fract(atan(q.x, -q.y) / TAU * 40.));
+    vec4 c = vec4(LAMP * .9, 1.) * ring * mix(dash, 1., step(.65, glow)) * .5 * glow;
+    c += vec4(LAMP * .05, .05) * (1. - smoothstep(-px, px, g)) * step(.65, glow);
+    float pr = 22. * U;
+    if (r < pr + px) {
+      float rim = 1. - smoothstep(0., 3. * U, pr - r);
+      vec3 post = lit(vec3(.84, .68, .42), normalize(vec3(q / max(r, 1e-4) * rim * 1.4, 1.)), q, 1. - rim, 1.) * (.5 + .7 * lamp(vA.xy + q));
+      float plus = max(min(abs(q.x), abs(q.y)) - 1.8 * U, max(abs(q.x), abs(q.y)) - 11. * U);
+      float cut = 1. - smoothstep(-px, px, plus);
+      post = mix(post, mix(vec3(.05, .04, .03), LAMP * .95, glow - .3), cut);
+      c = mix(c, vec4(post, 1.), 1. - smoothstep(-px, px, r - pr));
+    }
+    colour = c * there;
+    return;
+  }
+
   if (uShadow > .5) {
-    // A soft shadow cast down and to the right, further for one that is lifted, and a dark line where it meets the plate.
-    vec2 off = vec2(.45, .75) * U * (8. + 26. * lift);
-    float blur = U * (8. + 20. * lift);
-    float a = (1. - smoothstep(-blur, blur, gear(q - off, kk, false))) * (.78 - .2 * lift);
+    // A soft shadow cast down and to the right, and a dark line where it meets the bed. A striker lifted off throws its further.
+    vec2 off = vec2(.45, .75) * U * 10.;
+    float a = (1. - smoothstep(-8. * U, 10. * U, gear(q - off, kk, false))) * .8;
     float contact = 1. - smoothstep(-.5 * U, 2. * U, gear(q - vec2(.6, 1.) * U * 2.5, kk, false));
-    a = max(a, contact * .7 * (1. - lift));
-    if (!tray) a = max(a, (1. - smoothstep(-2. * U, 5. * U, striker(q - off * .8, bend))) * .6);
-    colour = vec4(0., 0., 0., a * there * (preview ? .45 : 1.));
+    a = max(a, contact * .7);
+    if (!tray) a = max(a, (1. - smoothstep(-2. * U, (5. + 4. * LIFT) * U, striker(q - off * (.8 + 1.4 * LIFT), bend))) * (.6 - .2 * LIFT));
+    colour = vec4(0., 0., 0., a * there);
     return;
   }
 
@@ -320,6 +469,8 @@ void main() {
     float mark = k < .5 ? length(vec2(dk, r - rad)) - 2.4 * U : max(abs(dk) - mix(.55, .95, beat) * U, abs(r - rad) - mix(2.6, 4.4, beat) * U);
     float cut = 1. - smoothstep(-px * .7, px * .7, mark);
     top *= 1. - .62 * cut;
+    // Stopped, the beats are picked out in the lamp's colour, so the teeth read in order from the one under the striker.
+    top += LAMP * .55 * cut * held * max(beat, k < .5 ? 1. : 0.);
     top += LAMP * .05 * (1. - smoothstep(-px, px, mark + .8 * U)) * (1. - cut);
     c = mix(c, top, 1. - smoothstep(-px, px, s));
   }
@@ -413,10 +564,9 @@ void main() {
   // A hand near it warms it a little, and one on it more. Held still it is dimmed; over another, cooled.
   c += metal * (hand > 1.5 ? .06 : hand > .25 ? .035 : 0.);
   c *= 1. - .2 * held;
-  c = mix(c, c * vec3(.72, .82, .98), vG.w);
   // It stands in the lamp's light like the plate.
   c *= tray ? .75 + .3 * lamp(vA.xy + q) : .45 + .75 * lamp(vA.xy + q);
-  colour = vec4(c * there, 1.) * cover * (preview ? .55 : 1.);
+  colour = vec4(c * there, 1.) * cover;
   // Where a tooth has just struck the hammer, a glint.
   if (!tray) {
     vec2 at = q - head(bend) - vec2(0., HEAD_H * U);
