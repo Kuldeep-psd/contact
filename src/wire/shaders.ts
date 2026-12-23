@@ -66,6 +66,33 @@ vec3 wood(vec2 p, vec3 base, float figure) {
   float rings = .5 + .5 * sin(p.y * .045 + 9. * noise(p * vec2(.0012, .004)));
   return base * (.72 + .5 * fibre) * (1. - figure * .3 + figure * .45 * rings);
 }
+// A thin line of inlay, d pixels from where it runs.
+float inlaid(float d, float w) { return 1. - smoothstep(w - .8, w + .8, abs(d)); }
+// A sitar's ivory inlay, as on its neck and gourd: a lotus opening from each corner of the window, and a fine border joining them.
+float inlay(vec2 q) {
+  vec2 size = uRes;
+  float R = clamp(.2 * min(size.x, size.y), 120., 230.);
+  vec2 c = vec2(q.x < size.x * .5 ? 0. : size.x, q.y < size.y * .5 ? 0. : size.y);
+  vec2 d = abs(q - c);
+  float r = length(d), a = atan(d.y, d.x);
+  float k = 0.;
+  // The bud: small petals, filled.
+  float bud = R * (.16 + .1 * pow(abs(cos(a * 4.)), 1.5));
+  k += 1. - smoothstep(bud - 1., bud + 1., r);
+  k += inlaid(r - R * .3, 1.2) + inlaid(r - R * .335, .7);
+  // The open lotus: twelve petals round the whole flower, three of them in each corner, with a vein down each.
+  float petal = R * (.34 + .42 * pow(abs(cos(a * 6.)), .7));
+  k += inlaid(r - petal, 1.1) * step(R * .33, r);
+  k += inlaid(sin(a * 6.) * r, .6) * step(R * .36, r) * step(r, petal - 4.);
+  k += inlaid(r - R * .8, 1.) + inlaid(r - R * .84, .6);
+  // A ring of beads round it.
+  float beads = length(vec2(fract(a * 24. / 3.14159) - .5, (r - R * .93) / (R * 3.14159 / 48.)));
+  k += 1. - smoothstep(.16, .22, beads);
+  // The border, set in from the edges, with a bead between its two lines here and there.
+  float e = min(min(q.x, size.x - q.x), min(q.y, size.y - q.y));
+  k += (inlaid(e - 16., .7) + inlaid(e - 21., .5)) * step(R * .97, r);
+  return clamp(k, 0., 1.);
+}
 void main() {
   vec2 p = here();
   // Long faint layers, as slate splits, and the fine grain of the stone across them.
@@ -73,8 +100,10 @@ void main() {
   float fine = noise(p * .9) * .6 + noise(p * .31) * .4;
   float speck = step(.985, hash(floor(p * .7)));
   vec3 stone = vec3(.06, .064, .07) * (.78 + .44 * layer) * (.9 + .16 * fine) + speck * vec3(.014, .015, .017);
-  // An acoustic's spruce top, a sitar's lacquered teak.
-  stone = uLook.x * stone + uLook.y * wood(p, vec3(.16, .1, .052), .35) + uLook.z * wood(p, vec3(.15, .06, .034), .55);
+  // An acoustic's spruce top; a sitar's dark lacquered rosewood, a little red, with ivory set in it.
+  vec3 rose = wood(p, vec3(.085, .028, .022), .7);
+  rose = mix(rose, vec3(.5, .44, .34) * (.8 + .3 * noise(p * .3)), .8 * inlay(p - uFrom));
+  stone = uLook.x * stone + uLook.y * wood(p, vec3(.16, .1, .052), .35) + uLook.z * rose;
   // The lamp makes a broad pool of light on it, where it hangs on average, and the far corners fall away into the dark.
   float lit = exp(-sq(length((p - vec2(${(STAGE.width * 0.34).toFixed(1)}, ${(STAGE.height * 0.3).toFixed(1)})) * vec2(.75, 1.)) / ${(STAGE.width * 0.6).toFixed(1)}));
   colour = vec4(stone * (.42 + 1.25 * lit), 1.);
