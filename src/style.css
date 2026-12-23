@@ -209,18 +209,19 @@ body.drawn { background: var(--panel); }
 #gears canvas[data-cursor='ew'] { cursor: ew-resize; }
 #gears canvas[data-cursor='nesw'] { cursor: nesw-resize; }
 #gears canvas[data-cursor='nwse'] { cursor: nwse-resize; }
+/* A stopped gear's dial, to take hold of and turn. */
+#gears canvas[data-cursor='dial'] { cursor: grab; }
+#gears canvas[data-cursor='turning'] { cursor: grabbing; }
 /* The readout teaching what is next is quieter than one saying what the hand does. */
 body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-soft); }
 @media (max-width: 700px) { body[data-program='gears'] #readout.coach { font-size: 14px; } }
-/* A gear's name hangs under it, quiet: its colour, its name, its note with the steps either side, and its ×. Nothing in it moves on hover. */
+/* A gear's name hangs under it, quiet: its name and its ×. Its colour is on the gear itself. Nothing in it moves on hover. */
 #wheels .sign {
   position: absolute; left: 0; top: 0; display: flex; align-items: center; height: 24px; padding: 0 2px 0 9px; pointer-events: auto;
   border-radius: 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-soft); white-space: nowrap;
   background: color-mix(in srgb, #0d0c0a 62%, transparent); transition: background 0.15s, color 0.15s;
 }
-#wheels .sign::before { content: ''; flex: none; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--trail); }
 #wheels .sign:hover, #wheels .sign:focus-within { color: var(--ink); background: color-mix(in srgb, #0d0c0a 86%, transparent); z-index: 1; }
-#wheels .sign.held::before { box-shadow: 0 0 0 2px color-mix(in srgb, var(--trail) 35%, transparent); background: transparent; border: 1.5px solid var(--trail); width: 5px; height: 5px; }
 #wheels .sign button {
   position: static; height: 24px; padding: 0 3px; transform: none; border-radius: 6px; background: none; box-shadow: none !important;
   font: inherit; color: inherit; line-height: 1; transition: color 0.12s, background 0.12s;
@@ -229,16 +230,12 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
 #wheels .sign button:hover { color: #fff3dc; background: #ffffff14; }
 #wheels .sign button:active { scale: 0.92; }
 #wheels .sign button:focus-visible { outline: 2px solid #e3b86a; outline-offset: -2px; }
-#wheels .sign .note { display: none; min-width: 2.6em; padding: 0 1px; text-align: center; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
-/* Steps change what is written, so what follows stays put under the hand. */
-#wheels .sign[data-kind='keys']:not(.quiet) .note { min-width: 5.8em; }
-#wheels .sign[data-kind='perc'] .note { min-width: 3.4em; }
 #wheels .sign .take { width: 24px; font-size: 16px; font-weight: 500; opacity: 0.7; }
-#wheels .sign .step { display: none; width: 18px; font-size: 16px; opacity: 0.45; }
-#wheels .sign.stepped .step, #wheels .sign.stepped .note { display: block; }
-#wheels .sign.tight:not(:hover, :focus-within) .step { display: none; }
-#wheels .sign.tight:not(:hover, :focus-within) .note { min-width: 0; padding: 0 2px; }
-#wheels .sign:hover .step, #wheels .sign:focus-within .step, #wheels .sign:hover .take, #wheels .sign:focus-within .take { opacity: 1; }
+#wheels .sign:hover .take, #wheels .sign:focus-within .take { opacity: 1; }
+/* The dial in the hub of the 808, the keys and Perc, for the keyboard: drawn on the gear, ringed while it has the keys. */
+#wheels .sign .dial { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none; outline: none; }
+#wheels .sign .dial[hidden] { display: none; }
+#wheels .sign .dial:focus-visible { box-shadow: 0 0 0 3px #e3b86a; }
 /* A stopped gear's beats, numbered round it inside its rim. */
 #wheels .sign .beat {
   position: absolute; left: 0; top: 0; display: none; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none;

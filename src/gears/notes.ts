@@ -62,7 +62,13 @@ export function title(kind: Kind, step: number, bass: Tuning, keys: Tuning, note
   }
 }
 
-/** Where an 808 or keys stands in the scale, in words: "on the root", "2 steps up". */
-export function stepName(step: number) {
-  return step === 0 ? 'on the root' : `${Math.abs(step)} step${Math.abs(step) === 1 ? '' : 's'} ${step > 0 ? 'up' : 'down'}`;
+/** How far from the 808's root a note is, by its semitones above or below, in words: "root", "fifth", "low third", "up an octave". */
+const INTERVALS = ['root', 'second', 'second', 'third', 'third', 'fourth', 'tritone', 'fifth', 'sixth', 'sixth', 'seventh', 'seventh'];
+export function degree(semitones: number) {
+  const s = Math.round(semitones);
+  if (s === 12 || s === -12) return s > 0 ? 'up an octave' : 'down an octave';
+  const word = INTERVALS[((s % 12) + 12) % 12];
+  return s < 0 ? `low ${word}` : word;
 }
+/** A chord's step in the scale as players number it: I, II ... */
+export const numeral = (step: number) => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][step] ?? String(step + 1);

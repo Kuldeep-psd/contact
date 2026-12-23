@@ -4,7 +4,8 @@ import type { BeadsEvent } from '../src/beads/events';
 import { GearsEngine } from '../src/gears/engine';
 import { KINDS, SOUNDS, type GearsEvent, type GearsParams } from '../src/gears/events';
 import { LARGEST, layout, SEAT } from '../src/gears/box';
-import { chord, named, sounds, steps, title } from '../src/gears/notes';
+import { boss, detentAt, detentGap, lifted, partAt, turned } from '../src/gears/float';
+import { chord, degree, named, numeral, sounds, steps, title } from '../src/gears/notes';
 import { snapped, START } from '../src/gears/start';
 import { angleOf, BAR, count, grown, MOST, nearest, place, SIZES, slotAt, Train, weight, whole } from '../src/gears/train';
 import { Noise } from '../src/synth/effects';
@@ -261,6 +262,77 @@ test('the tooth drawn in a direction is the one a press there changes, for every
   // Stopped on a bar line, the first tooth is at the top, and the gear turns clockwise: the second beat is on the left.
   expect(angleOf(4, 0, 3, 0.5)).toBe(0);
   expect(angleOf(4, 1, 3, 0.5)).toBe(0.75);
+});
+
+test('a stopped gear lifts off its arbor bigger and higher, and is pressed where it is drawn', () => {
+  const area = { x: 0, y: 0, w: 1920, h: 1012 };
+  const home = { x: 600, y: 500, r: 120, u: 1 };
+  // Down, it is where it sat.
+  expect(lifted([home], [0], area)[0]).toEqual(home);
+  // Up, a quarter bigger, parts and all, and a little higher, over its arbor.
+  const [up] = lifted([home], [1], area);
+  expect(up.r).toBeCloseTo(150, 9);
+  expect(up.u).toBeCloseTo(1.25, 9);
+  expect(up.x).toBe(600);
+  expect(up.y).toBeLessThan(500);
+  // A press is taken where it is drawn: past where its teeth were, but inside where they are now, is a tooth.
+  const y = up.y - 140;
+  expect(partAt(home, 600, y, 16, true, false)).toBe('edge');
+  expect(partAt(up, 600, y, 16, true, false)).toBe('tooth');
+  // Just outside its teeth now is its edge; in its middle, its hub, or its dial if it has one.
+  expect(partAt(up, 600, up.y - up.r - 8, 16, true, false)).toBe('edge');
+  expect(partAt(up, 600, up.y + 5, 16, true, false)).toBe('body');
+  expect(partAt(up, 600, up.y + boss(up.r, up.u, true) - 2, 16, true, true)).toBe('dial');
+  expect(partAt(up, 600, up.y - up.r - 60, 16, true, false)).toBeUndefined();
+  // Turning, a gear is one target, but its dial is still its dial.
+  expect(partAt(home, 600, 500 - 100, 16, false, true)).toBe('body');
+  expect(partAt(home, 600, 500, 16, false, true)).toBe('dial');
+});
+
+test('gears lifted together keep apart and inside the frame, and many are lifted less', () => {
+  const area = { x: 0, y: 0, w: 1000, h: 600 };
+  // Neighbours on a shaft, 40 apart at their tips, and one against the edge of the frame.
+  const homes = [{ x: 140, y: 300, r: 120, u: 1 }, { x: 400, y: 300, r: 120, u: 1 }, { x: 860, y: 460, r: 136, u: 1 }];
+  const two = lifted(homes, [1, 1, 0], area);
+  expect(Math.hypot(two[1].x - two[0].x, two[1].y - two[0].y)).toBeGreaterThanOrEqual(two[0].r + two[1].r);
+  for (const s of two.slice(0, 2)) {
+    expect(s.x - s.r).toBeGreaterThanOrEqual(0);
+    expect(s.y - s.r).toBeGreaterThanOrEqual(0);
+  }
+  // One not lifted is left alone.
+  expect(two[2]).toEqual(homes[2]);
+  const all = lifted(homes, [1, 1, 1], area);
+  expect(all[2].x + all[2].r).toBeLessThanOrEqual(1000);
+  expect(all[2].y + all[2].r).toBeLessThanOrEqual(600);
+  expect(all[0].r).toBeLessThan(two[0].r);
+  // Part way up, part way bigger.
+  expect(lifted([homes[1]], [0.5], area)[0].r).toBeCloseTo(135, 9);
+});
+
+test('a dial clicks between its detents, the middle one at the top, and stops at its ends', () => {
+  // The 808 in a pentatonic scale: eleven detents, the root at the top.
+  expect(detentAt(5, 11)).toBe(0);
+  expect(detentAt(0, 11)).toBeCloseTo(-0.375, 9);
+  expect(detentAt(10, 11)).toBeCloseTo(0.375, 9);
+  // Few detents are never more than an eighth of a turn apart.
+  expect(detentGap(3)).toBe(0.125);
+  expect(detentAt(0, 3)).toBe(-0.125);
+  expect(detentGap(1)).toBe(0);
+  expect(turned(0, 1, -5, 5)).toBe(1);
+  expect(turned(4, 3, -5, 5)).toBe(5);
+  expect(turned(-4, -3, -5, 5)).toBe(-5);
+  expect(turned(2, 0.4, 0, 2)).toBe(2);
+  expect(turned(1, -0.6, 0, 2)).toBe(0);
+});
+
+test('with note names hidden, the 808 is told by how far from the root it is, and a chord by its number', () => {
+  expect(degree(0)).toBe('root');
+  expect(degree(7)).toBe('fifth');
+  expect(degree(3)).toBe('third');
+  expect(degree(-5)).toBe('low fifth');
+  expect(degree(12)).toBe('up an octave');
+  expect(degree(-12)).toBe('down an octave');
+  expect([0, 3, 4].map(numeral)).toEqual(['I', 'IV', 'V']);
 });
 
 // ---- Notes ----

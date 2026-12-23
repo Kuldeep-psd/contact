@@ -9,7 +9,8 @@ import { CASE_FRAG, CHIP_FRAG, CHIP_VERT, FULL_VERT, GEAR_FRAG, GEAR_VERT, PLATE
  * turned, in turns; `bend` how far its striker's tip is pushed aside; `cut` its teeth gone, as bits; `over` the tooth a hand
  * is over, or -1; `ring` the radius a hand is sizing it to, or 0; `hand` 2 if held, 1 if a hand is near; `flash` how
  * brightly tooth `struck` shines; `grow` a tooth growing back, `age` for how long; `unit` the size of its teeth;
- * `style` 0 in the box, 1 alone, without a striker, 4 the empty arbor; `lift` how far its striker is lifted off.
+ * `style` 0 in the box, 1 alone, without a striker, 2 the bare arbor and striker of a gear lifted off it, 3 that gear lifted,
+ * 4 the empty arbor; `lift` how far its striker is lifted off.
  */
 export interface GearLook {
   x: number; y: number; r: number; kind: number; turn: number; teeth: number; bend: number; there: number;
@@ -19,6 +20,8 @@ export interface GearLook {
   changed: number; since: number; held: number; bigger: number; smaller: number;
   /** How far below its axle the shaft it sits on runs; how many fine teeth its rim has; how strongly its collar shows, 0 to 1; how brightly it is lit, 1 as usual. */
   shaft: number; fine: number; collar: number; light: number;
+  /** How far it is lifted off its arbor, 0 to 1; how many detents the dial in its hub has, or 0 for none; where its pointer is, as a detent; 1 if a hand is on the dial, 2 if turning it. */
+  float: number; dial: number; pointer: number; knob: number;
 }
 /** The case as drawn: where it is, each row's shaft line, the bars between rows, how far the shafts have turned and how big parts are. */
 export interface CaseLook { box: { x: number; y: number; w: number; h: number }; rows: number[]; bridges: number[]; turn: number; k: number }
@@ -44,7 +47,9 @@ export class Scene {
   };
   /** The gears alone, to draw one by itself as a picture. */
   private readonly alone = new THREE.Scene();
-  private readonly gears = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4, aG: 4, aH: 4 }, GEARS);
+  private readonly gears = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4, aG: 4, aH: 4, aI: 4 }, GEARS);
+  /** Gears lifted off the box, drawn over everything in it. */
+  private readonly floats = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4, aG: 4, aH: 4, aI: 4 }, GEARS);
   private readonly chips = this.instances({ aWhere: 4, aLook: 4 }, CHIPS);
 
   constructor(canvas: HTMLCanvasElement, unit: number) {
@@ -66,6 +71,8 @@ export class Scene {
     const [shadow, body] = [look(GEAR_VERT, GEAR_FRAG, 1), look(GEAR_VERT, GEAR_FRAG)];
     add(this.scene, this.gears.quads, shadow);
     add(this.scene, this.gears.quads, body);
+    add(this.scene, this.floats.quads, shadow);
+    add(this.scene, this.floats.quads, body);
     add(this.scene, this.chips.quads, look(CHIP_VERT, CHIP_FRAG));
     add(this.alone, this.gears.quads, shadow);
     add(this.alone, this.gears.quads, body);
@@ -102,10 +109,10 @@ export class Scene {
     for (const row of rows) row.needsUpdate = true;
     quads.instanceCount = count;
   }
-  private put(gears: GearLook[]) {
-    this.fill(this.gears, Math.min(GEARS, gears.length), (i) => {
+  private put(gears: GearLook[], into = this.gears) {
+    this.fill(into, Math.min(GEARS, gears.length), (i) => {
       const g = gears[i];
-      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, g.bend, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, g.flash], [g.struck, g.grow, g.age, g.unit], [g.style, g.lift, g.changed, g.since], [g.held, g.bigger, g.smaller, 0], [g.shaft, g.fine, g.collar, g.light]];
+      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, g.bend, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, g.flash], [g.struck, g.grow, g.age, g.unit], [g.style, g.lift, g.changed, g.since], [g.held, g.bigger, g.smaller, g.float], [g.shaft, g.fine, g.collar, g.light], [g.dial, g.pointer, g.knob, 0]];
     });
   }
 
@@ -144,7 +151,7 @@ export class Scene {
     return canvas.toDataURL();
   }
 
-  draw(dt: number, swing: number, gears: GearLook[], chips: ChipLook[], box: CaseLook) {
+  draw(dt: number, swing: number, gears: GearLook[], floats: GearLook[], chips: ChipLook[], box: CaseLook) {
     const u = this.uniforms;
     u.uSwing.value = swing;
     u.uBox.value.set(box.box.x, box.box.y, box.box.w, box.box.h);
@@ -155,6 +162,7 @@ export class Scene {
     u.uK.value = box.k;
     const fill = this.fill.bind(this);
     this.put(gears);
+    this.put(floats, this.floats);
     fill(this.chips, Math.min(CHIPS, chips.length), (i) => {
       const c = chips[i];
       return [[c.x, c.y, c.angle, c.unit], [c.kind, c.there, 0, 0]];
