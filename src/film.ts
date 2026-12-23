@@ -26,7 +26,7 @@ const make: Make = ({ program: id, from, acts }, width, height) => {
   let now = from.clock;
   /** What the page's clock is ahead of the sound's. */
   let ahead = from.clock - from.at;
-  const synth: Omit<Sound, 'send'> & { time: number; send(): void } = { voices: [], inside: {}, detail: undefined, probes: [], running: true, time: from.at, latency: 0, send() {} };
+  const synth: Omit<Sound, 'send' | 'listen'> & { time: number; send(): void; listen(): () => void } = { voices: [], inside: {}, detail: undefined, probes: [], running: true, time: from.at, latency: 0, send() {}, listen: () => () => {} };
   const tempo = new Tempo().like(from.tempo);
   const { program }: { program: Program } = { program: PROGRAMS[id].make({ synth, tempo, clock: () => now, woken: () => -10, watching: () => false, touched() {}, renamed() {} }) };
   for (const e of document.querySelectorAll<HTMLElement>('[data-for]')) e.hidden = e.dataset.for !== id;

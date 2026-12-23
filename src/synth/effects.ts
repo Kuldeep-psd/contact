@@ -229,7 +229,7 @@ export class Cloud {
 }
 
 /** Anti-aliased soft saturation (first-order antiderivative method). */
-class Saturator {
+export class Saturator {
   private x1 = 0;
   private f1 = 0;
   // Antiderivative of x / sqrt(1 + x²).

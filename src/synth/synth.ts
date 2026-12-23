@@ -14,7 +14,7 @@ export interface Sounding {
 }
 
 /** What a program needs of the sound. A film has one that only repeats what was heard. */
-export type Sound = Pick<Synth, 'voices' | 'inside' | 'detail' | 'probes' | 'running' | 'time' | 'latency' | 'send'>;
+export type Sound = Pick<Synth, 'voices' | 'inside' | 'detail' | 'probes' | 'running' | 'time' | 'latency' | 'send' | 'listen'>;
 /** What the engine said it was doing at one moment. */
 export type Heard = Pick<FromWorklet, 'voices' | 'inside' | 'detail'>;
 
@@ -124,7 +124,8 @@ export class Synth {
   }
 
   private post(m: ToWorklet) {
-    this.node?.port.postMessage(m);
+    // What is on a tape is handed over, not copied.
+    this.node?.port.postMessage(m, m.events.flatMap((e) => (e.type === 'tape' ? [e.data.buffer] : [])));
   }
 
   get running() {
@@ -197,6 +198,20 @@ export class Synth {
   }
   endTake(seconds: number) {
     this.tape?.port.postMessage(seconds);
+  }
+  /** Hears a microphone as `startTake` hears the instrument, and is never heard itself. Returns what ends it. Only once running. */
+  listen(stream: MediaStream, hear: (said: Taped) => void) {
+    const mic = new MediaStreamAudioSourceNode(this.ctx, { mediaStream: stream });
+    const tape = new AudioWorkletNode(this.ctx, 'tape', { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2] });
+    const quiet = new GainNode(this.ctx, { gain: 0 });
+    // Browsers only run what leads to the speakers.
+    mic.connect(tape).connect(quiet).connect(this.ctx.destination);
+    tape.port.onmessage = ({ data }: MessageEvent<Taped>) => {
+      hear(data);
+      if (data === null) for (const node of [mic, tape, quiet]) node.disconnect();
+    };
+    tape.port.postMessage(null);
+    return () => tape.port.postMessage(0.01);
   }
   /** Keeps the instrument quiet, as while a take is played back. */
   hush(on: boolean) {

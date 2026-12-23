@@ -50,6 +50,13 @@
       <div id="inks" class="kept"></div>
     </main>
 
+    <main id="tape" data-for="tape" hidden>
+      <canvas role="application" aria-label="Loops of tape going round past their heads, each as many beats long as it is wide. Press on the ground for a new loop. Hold a tape to stop it, drag along it to slow or hurry it, and swipe across it to cut it. The letter and number keys on your keyboard play an electric piano over it, and the space bar sustains." tabindex="0"></canvas>
+      <div id="tapes" class="kept"></div>
+      <div id="tray" role="group" aria-label="Sounds to put on tape"></div>
+      <input id="sound-file" type="file" accept="audio/*,video/*" hidden aria-label="Sound to put on tape" />
+    </main>
+
     <header id="head">
       <div class="program">
         <h1><button id="program" type="button" aria-controls="programs" aria-haspopup="menu" aria-expanded="false" title="Change program"></button></h1>
@@ -70,6 +77,9 @@
         <button id="inking" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: a press leaves ink that goes on sounding. Off: it sounds only while you hold it. Hold Shift for the other.">Ink</button>
         <button id="drip" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: clear drops fall in time, each with a soft note, and push the ink aside.">Drip</button>
         <button id="wash" data-for="ink" hidden type="button" title="Wash all the ink out">Wash</button>
+        <button id="mic" data-for="tape" hidden class="switch" type="button" aria-pressed="false" title="Record from your microphone onto the tape you last touched, or onto a new one. It starts on the next bar. Nothing you record leaves this device.">Mic</button>
+        <button id="add-sound" data-for="tape" hidden type="button" title="Put a sound file on tape. It stays on this device.">File</button>
+        <button id="erase" data-for="tape" hidden type="button" title="Take every tape off">Clear</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
     </header>
@@ -151,6 +161,13 @@
           <p>With Ink off, a press sounds only while you hold it.<span class="mouse"> Hold <kbd>Shift</kbd> for the other one.</span> An ink's × washes it out, and Wash takes them all.</p>
           <p>With Drip on, clear drops fall in time and push the ink aside.</p>
           <p class="mouse">The four rows of letter and number keys play notes over it, an octave apart, lowest at the bottom, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything, washes the ink out and turns Drip off.</p>
+        </div>
+        <div data-for="tape" hidden>
+          <p>Each loop of tape goes round past its head, as many beats long as it is wide, so loops of different lengths drift against each other and meet again. Up to eight.</p>
+          <p>Tap the ground for a new loop of the sound that is chosen below, or drag sideways to make it longer. Drag a sound onto a tape to put it there, or touch a tape and then a sound.</p>
+          <p>Hold a tape and it stops, like a hand on the reel; let go and it spins back up and catches the beat. Drag along it to hurry or slow it. Swipe across a tape to cut it, and pull a piece away to take it off, or onto another loop to splice it in.</p>
+          <p>Mic records onto the tape you last touched, or onto a new one, from the next bar. File puts a sound file on tape. Neither leaves this device, and neither is kept in an arrangement.</p>
+          <p class="mouse">The four rows of letter and number keys play an electric piano, an octave apart, lowest at the bottom, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything and takes the tapes off.</p>
         </div>
         <button id="midi" type="button">Connect MIDI keyboard</button>
         <p id="midi-status" role="status"></p>
