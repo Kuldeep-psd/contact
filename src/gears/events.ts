@@ -24,8 +24,8 @@ export type GearsEvent =
    * `length` is the seconds until the next tooth of that ring: an 808 or a chord holds that long, and a hat stays open.
    */
   | { type: 'hit'; id: number; time: number; sound: number; pitch: number; vel: number; length: number; x: number; source?: number }
-  /** Forgets what a source has been told to play and has not yet. What rings goes on ringing. */
-  | { type: 'cancel'; source: number }
+  /** Forgets what a source has been told to play and has not yet, or only what comes after `after` on the audio clock. What rings goes on ringing. */
+  | { type: 'cancel'; source: number; after?: number }
   /** How loud a source is let through. */
   | { type: 'level'; source: number; level: number }
   /** Lets go of a note that a key holds: the 808 and the keys fade, a hat closes. Others ignore it. */

@@ -44,6 +44,8 @@ const tipOf = (ring: number) => 1 - STEP * ring;
 const NEAR = { mouse: 12, touch: 24 };
 /** Pixels a press may wander and still be a tap. */
 const TAP = 9;
+/** Seconds ahead in which what was sent is left alone when a gear changes. */
+const SOON = 0.05;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const colour = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
 const TINTS = TRAIL_COLOURS.map(colour);
@@ -113,10 +115,14 @@ export function gears(shell: Shell): Program {
   }
   /** The click of a tooth breaking off or going back, or of a pick moving to another ring. */
   const tick = (x: number, up = 0) => send(SOUNDS.indexOf('tick'), up, 0.8, 0.1, across(x));
-  /** A gear has changed: what it was to play next is taken back, and sent again as it now is. */
+  /**
+   * A gear has changed: what it was to play next is taken back, and sent again as it now is. What is due within SOON may
+   * already be on its way to the speakers, where it cannot be taken back, so it is left as it was rather than heard twice.
+   */
   const redo = (g: Gear) => {
-    synth.send({ type: 'cancel', source: g.slot + 2 });
-    train.again(beatNow(), g);
+    const after = synth.running ? synth.time + SOON : undefined;
+    synth.send({ type: 'cancel', source: g.slot + 2, after });
+    train.again(after === undefined ? beatNow() : tempo.beatAt(after), g);
   };
 
   const timeline = new Timeline(tempo, (pitch, id) => {

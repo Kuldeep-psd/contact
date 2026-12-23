@@ -154,7 +154,7 @@ class Voice implements Sounder {
     // No two strikes are quite alike.
     const vel = clamp(e.vel * (1 + 0.05 * noise.next()), 0.05, 1);
     const tune = 2 ** (clamp(e.pitch, -24, 24) / 12);
-    Object.assign(this, { active: true, ending: false, id: e.id, sound, vel, source: e.source ?? 0, pitch: e.pitch, x: clamp(e.x, 0, 1), from, t: 0, fade: 1, gain: level, tone: p.tone });
+    Object.assign(this, { active: true, ending: false, id: e.id, sound, vel, source: e.source ?? 0, pitch: e.pitch, x: clamp(e.x, 0, 1), from, t: 0, fade: 1, gain: level * vel * GAIN[sound], tone: p.tone });
     this.stop = held ? 0 : Math.max(0.02, e.length) * sr;
     this.ph = this.ph2 = 0;
     this.pe = 1;
@@ -275,9 +275,9 @@ class Voice implements Sounder {
   }
 
   /** The same 808 plays its next note: it slides there from wherever it is, without starting again from nothing. */
-  again(e: Hit, held: boolean, level: number, p: GearsParams, from: number) {
+  again(e: Hit, held: boolean, p: GearsParams, from: number) {
     this.strike(clamp(e.vel, 0.05, 1), p);
-    Object.assign(this, { id: e.id, pitch: e.pitch, to: hz(e.pitch + p.bend), from, gain: level, ending: false, fade: 1 });
+    Object.assign(this, { id: e.id, pitch: e.pitch, to: hz(e.pitch + p.bend), from, ending: false, fade: 1 });
     this.stop = held ? 0 : this.t + Math.max(0.02, e.length) * this.sr;
   }
 
@@ -544,7 +544,7 @@ export class GearsEngine implements Instrument<GearsEvent> {
         this.queue[this.waiting++] = e;
         return;
       case 'cancel':
-        for (let i = this.waiting - 1; i >= 0; i--) if ((this.queue[i]!.source ?? 0) === e.source) this.drop(i);
+        for (let i = this.waiting - 1; i >= 0; i--) if ((this.queue[i]!.source ?? 0) === e.source && !(this.queue[i]!.time <= (e.after ?? -Infinity))) this.drop(i);
         return;
       case 'level':
         this.toLevels[e.source] = e.level;
@@ -582,7 +582,7 @@ export class GearsEngine implements Instrument<GearsEvent> {
     if (sound === BASS) {
       const on = this.voices.find((v) => v.active && !v.ending && v.sound === BASS && v.source === source);
       if (on) {
-        on.again(e, held, level, this.p, from);
+        on.again(e, held, this.p, from);
         return true;
       }
     }

@@ -205,6 +205,16 @@ test('every sound starts without a click and ends in silence', () => {
   }
 }, 30000);
 
+test('a hit starts at its own level wherever in a block it falls, and an 808 that slides does not jump', () => {
+  for (let sound = 0; sound < SOUNDS.length; sound++) {
+    const peak = (n: number) => top(own(render(0.5, [[0, hit(n / SR, sound, { pitch: sound === BASS ? 38 : sound === KEYS ? 62 : 0, length: 0.4, source: 2 })]], { space: 0 }).layers, 2));
+    // Noise differs a little from one start to another.
+    expect(Math.abs(db(peak(0) / peak(100))), SOUNDS[sound]).toBeLessThan(1.5);
+  }
+  const slid = own(render(1, [[0, hit(0, BASS, { pitch: 38, length: 1, source: 2 })], [0, hit(0.5, BASS, { pitch: 43, length: 1, source: 2 })]], { space: 0 }).layers, 2);
+  expect(top(slid.slice(0.5 * SR, 0.5 * SR + 128))).toBeLessThan(top(slid.slice(0.3 * SR, 0.5 * SR)) * 1.5);
+});
+
 test('a hat stays open as long as the gap after it, and the next one closes it', () => {
   const tail = (length: number) => rms(render(1, [[0, hit(0, HAT, { length })]], { space: 0 }).layers[2], 0.15 * SR, 0.3 * SR);
   expect(db(tail(2)) - db(tail(0.15))).toBeGreaterThan(20);
@@ -243,6 +253,13 @@ test('every source has a layer with nobody else in it, and a level and cancel ac
   expect(top(own(layers, 3).slice(0.95 * SR))).toBe(0);
   expect(top(own(layers, 4))).toBeGreaterThan(0.005);
   for (const s of [0, 1, 5, 6, 7, 8, 9]) expect(top(own(layers, s))).toBe(0);
+});
+
+test('a cancel from a time on keeps what comes before it, so a hit already on its way is not heard twice', () => {
+  const { layers } = render(1, [[0, hit(0.2, RIM, { source: 2 })], [0, hit(0.6, RIM, { source: 2 })], [0.1, { type: 'cancel', source: 2, after: 0.25 }]], { space: 0 });
+  const x = own(layers, 2);
+  expect(top(x.slice(0.2 * SR, 0.3 * SR))).toBeGreaterThan(0.01);
+  expect(top(x.slice(0.55 * SR))).toBe(0);
 });
 
 test('a key let go stops its 808 and its chord, and a panic silences everything within 0.1 s', () => {
