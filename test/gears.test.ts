@@ -5,7 +5,7 @@ import { GearsEngine } from '../src/gears/engine';
 import { KINDS, SOUNDS, type GearsEvent, type GearsParams } from '../src/gears/events';
 import { chord, named, sounds } from '../src/gears/notes';
 import { snapped, START } from '../src/gears/start';
-import { BAR, nearest, place, RINGS, Train, weight, whole } from '../src/gears/train';
+import { BAR, count, grown, nearest, place, SIZES, Train, weight, whole } from '../src/gears/train';
 import { Noise } from '../src/synth/effects';
 import { LAYERS, SOURCES } from '../src/synth/instrument';
 import { Tuning } from '../src/tuning';
@@ -40,30 +40,32 @@ function opening(seconds: number, bpm = 60, swing = 0.56) {
   train.swing = swing;
   const settings = { key: 'D', scale: 'minor pentatonic', temperament: 'equal' as const };
   const [bass, keys] = [new Tuning({ ...settings, octave: 1 }), new Tuning({ ...settings, octave: 3 })];
-  for (const s of START) train.add(0, 0, KINDS.indexOf(s.kind), s.ring, RINGS.map((teeth, i) => (i === s.ring ? snapped(s.teeth, teeth) : 0)), 0);
+  for (const s of START) train.add(0, 0, KINDS.indexOf(s.kind), s.size, snapped(s.teeth, s.size), 0);
   const events: Timed[] = [];
   const at = (beat: number) => (beat * 60) / bpm;
   train.due((seconds * bpm) / 60, (g, k, beat) => {
     const s = START[train.gears.indexOf(g)];
     for (const { sound, pitch } of sounds(s.kind, s.wide[0], bass, keys))
-      events.push([Math.max(0, at(beat) - 0.15), hit(at(beat), sound, { pitch, vel: weight(RINGS[g.ring], k), length: at(train.gap(g, k)), x: s.wide[0], source: g.slot + 2 })]);
+      events.push([Math.max(0, at(beat) - 0.15), hit(at(beat), sound, { pitch, vel: weight(s.size, k), length: at(train.gap(g, k)), x: s.wide[0], source: g.slot + 2 })]);
   });
   return events;
 }
 
 // ---- The mechanism ----
 
-test('each ring plays as many evenly spaced hits a bar as it has teeth, from the downbeat', () => {
+const at16 = SIZES.indexOf(16);
+
+test('a gear plays as many evenly spaced hits a bar as it has teeth, from the downbeat', () => {
   const train = new Train();
-  const { g } = train.add(0, 0, 0, 0, [], 0);
-  for (const [ring, teeth] of RINGS.entries()) {
-    g.ring = ring;
+  const { g } = train.add(0, 0, 0, 16, 0, 0);
+  for (const [size, teeth] of SIZES.entries()) {
+    train.resize(g, size);
     const beats = train.teeth(g, -0.001, BAR - 0.001).map((t) => t.beat);
     expect(beats).toHaveLength(teeth);
     beats.forEach((b, k) => expect(b).toBeCloseTo((k * BAR) / teeth, 9));
   }
   // Bar after bar, the same.
-  g.ring = 4;
+  train.resize(g, SIZES.indexOf(4));
   expect(train.teeth(g, 7.5, 16.5).map((t) => t.beat)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16]);
 });
 
@@ -71,10 +73,10 @@ test('swing makes every second sixteenth late, and nothing else', () => {
   const s = 0.6;
   // The second sixteenth of each eighth moves from half the eighth to 60% of it.
   for (let k = 0; k < 16; k++) expect(place(16, k, s) * BAR).toBeCloseTo(k % 2 ? (k - 1) * 0.25 + 0.5 * s : k * 0.25, 9);
-  for (const teeth of [12, 8, 6, 4, 3]) for (let k = 0; k < teeth; k++) expect(place(teeth, k, s)).toBe(k / teeth);
+  for (const teeth of [12, 8, 6, 4, 3, 2]) for (let k = 0; k < teeth; k++) expect(place(teeth, k, s)).toBe(k / teeth);
   const train = new Train();
   train.swing = s;
-  const { g } = train.add(0, 0, 0, 0, [], 0);
+  const { g } = train.add(0, 0, 0, 16, 0, 0);
   expect(train.teeth(g, -0.01, 0.99).map((t) => +t.beat.toFixed(6))).toEqual([0, 0.3, 0.5, 0.8]);
   // A tooth is found where it now is, however it swings.
   expect(nearest(16, 0.3 / BAR, s)).toBe(1);
@@ -82,43 +84,73 @@ test('swing makes every second sixteenth late, and nothing else', () => {
   expect(nearest(16, 3.99 / BAR, 0.5)).toBe(0);
 });
 
-test('a snapped tooth is a rest on its own ring only, and comes back when put back', () => {
+test('a snapped tooth is a rest, and comes back when put back', () => {
   const train = new Train();
-  const { g } = train.add(0, 0, 0, 2, [], 0);
-  train.snap(g, 2, 3);
-  expect(whole(g, 2, 3)).toBe(false);
-  expect(whole(g, 0, 3)).toBe(true);
+  const { g } = train.add(0, 0, 0, 8, 0, 0);
+  train.snap(g, 3);
+  expect(whole(g, 3)).toBe(false);
   expect(train.teeth(g, -0.01, 3.99).map((t) => t.k)).toEqual([0, 1, 2, 4, 5, 6, 7]);
   // The gap it leaves is how long the one before it may ring.
   expect(train.gap(g, 2)).toBe(1);
-  g.ring = 0;
-  expect(train.teeth(g, -0.01, 3.99)).toHaveLength(16);
-  g.ring = 2;
-  expect(train.snap(g, 2, 3)).toBe(true);
+  expect(train.snap(g, 3)).toBe(true);
   expect(train.teeth(g, -0.01, 3.99)).toHaveLength(8);
-  // A ring with one tooth rings for the whole bar.
-  g.snapped[4] = 0b1110;
-  g.ring = 4;
+  // A stroke sets each tooth as the first: one already so is left alone.
+  expect(train.set(g, 5, false)).toBe(true);
+  expect(train.set(g, 5, false)).toBe(false);
+  // A gear with one tooth rings for the whole bar.
+  train.resize(g, SIZES.indexOf(4));
+  g.snapped[g.size] = 0b1110;
   expect(train.gap(g, 0)).toBe(BAR);
 });
 
-test('moving the pick to another ring changes the beat from that moment, on the grid', () => {
+test('a gear made bigger or smaller keeps its groove, and is as it was when it comes back to a size', () => {
+  // Coarser: a tooth stays where one was. Finer: one between two is there only if both were.
+  expect(grown(4, snapped([1, 3], 4), 8)).toBe(snapped([2, 6], 8));
+  expect(grown(8, 0, 16)).toBe(0);
+  expect(grown(16, snapped([0, 7, 10], 16), 4)).toBe(snapped([0], 4));
+  expect(grown(4, snapped([0, 1], 4), 8)).toBe(snapped([0, 1, 2], 8));
   const train = new Train();
-  const { g } = train.add(0, 0, 0, 4, [], 0);
+  const { g } = train.add(0, 0, 0, 16, snapped([0, 7, 10], 16), 0);
+  train.resize(g, SIZES.indexOf(4));
+  expect(train.teeth(g, -0.01, 3.99).map((t) => t.beat)).toEqual([0]);
+  train.snap(g, 2);
+  train.resize(g, at16);
+  expect(train.teeth(g, -0.01, 3.99).map((t) => t.k)).toEqual([0, 7, 10]);
+  // And the four it had, it has again.
+  train.resize(g, SIZES.indexOf(4));
+  expect(train.teeth(g, -0.01, 3.99).map((t) => t.beat)).toEqual([0, 2]);
+});
+
+test('resizing a gear changes the beat from that moment, on the grid', () => {
+  const train = new Train();
+  const { g } = train.add(0, 0, 0, 4, 0, 0);
   const heard: number[] = [];
   const play = (to: number) => train.due(to, (_, __, beat) => heard.push(beat));
   play(2.15);
-  // Changed gear in the middle of beat two: what was sent ahead is taken back and sent again.
-  g.ring = 0;
+  // Changed in the middle of beat two: what was sent ahead is taken back and sent again.
+  train.resize(g, at16);
   train.again(1.6, g);
   play(4);
   expect(heard).toEqual([1, 2, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4].filter((b, i) => i < 2 || b > 1.6));
   expect(heard.slice(2)[0]).toBe(1.75);
 });
 
+test('a gear held still is silent, and let go it comes back in on the next beat', () => {
+  const train = new Train();
+  const { g } = train.add(0, 0, 0, 8, 0, 0);
+  const heard: number[] = [];
+  const play = (to: number) => train.due(to, (_, __, beat) => heard.push(beat));
+  play(1.2);
+  train.clutch(g, true, 1.2);
+  play(2.6);
+  expect(train.clutch(g, false, 2.6 + 0.35)).toBe(3);
+  play(4.1);
+  expect(heard).toEqual([0.5, 1, 3, 3.5, 4]);
+});
+
 test('stopping the drive and starting it again goes on from where it stood', () => {
   const train = new Train();
-  const { g } = train.add(0, 0, 0, 4, [], 0);
+  const { g } = train.add(0, 0, 0, 4, 0, 0);
   train.restart(1.5, 10);
   expect(train.origin).toBe(8.5);
   expect(g.start).toBe(8.5);
@@ -128,9 +160,9 @@ test('stopping the drive and starting it again goes on from where it stood', () 
 
 test('the ninth gear takes the place of the first', () => {
   const train = new Train();
-  const first = train.add(0, 0, 0, 0, [], 0).g;
-  for (let i = 1; i < 8; i++) train.add(0, 0, 0, 0, [], 0);
-  const { g, gone } = train.add(0, 0, 0, 0, [], 0);
+  const first = train.add(0, 0, 0, 16, 0, 0).g;
+  for (let i = 1; i < 8; i++) train.add(0, 0, 0, 16, 0, 0);
+  const { g, gone } = train.add(0, 0, 0, 16, 0, 0);
   expect(gone).toBe(first);
   expect(g.slot).toBe(first.slot);
   expect(train.gears).toHaveLength(8);
@@ -144,16 +176,23 @@ test('the beats are struck hardest and what comes between them softer', () => {
   expect(weight(12, 3)).toBe(weight(16, 4));
 });
 
-test('the opening is a boom bap beat: kick on one and around three, snare on two and four, swung hats, the 808 under the kick', () => {
+test('teeth are counted as a drummer counts them', () => {
+  expect([0, 1, 2, 3, 7, 10].map((k) => count(16, k))).toEqual(['1', '1 e', '1 and', '1 a', '2 a', '3 and']);
+  expect([1, 2, 5].map((k) => count(12, k))).toEqual(['1 trip', '1 let', '2 let']);
+  expect([0, 1].map((k) => count(2, k))).toEqual(['1', '3']);
+  expect([1, 2].map((k) => count(3, k))).toEqual(['2 trip', '3 let']);
+});
+
+test('the opening is a boom bap beat: kick on one and around three, snare on two and four, hats on the eighths, the 808 under the kick', () => {
   const train = new Train();
   train.swing = 0.56;
-  for (const s of START) train.add(0, 0, KINDS.indexOf(s.kind), s.ring, RINGS.map((teeth, i) => (i === s.ring ? snapped(s.teeth, teeth) : 0)), 0);
+  for (const s of START) train.add(0, 0, KINDS.indexOf(s.kind), s.size, snapped(s.teeth, s.size), 0);
   const of = (kind: string) => train.teeth(train.gears[START.findIndex((s) => s.kind === kind)], -0.01, 3.99).map((t) => +t.beat.toFixed(3));
   expect(of('kick')).toEqual([0, 1.78, 2.5]);
   expect(of('snare')).toEqual([1, 3]);
-  expect(of('hat')).toEqual([0, 0.5, 1, 1.5, 1.78, 2, 2.5, 3, 3.5, 3.78]);
+  expect(of('hat')).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]);
   expect(of('bass')).toEqual(of('kick'));
-  expect(of('keys')).toEqual([0, 1.5]);
+  expect(of('keys')).toEqual([0, 2]);
 });
 
 test('chords are voiced as lo-fi players voice them, in any scale', () => {

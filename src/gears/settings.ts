@@ -5,7 +5,7 @@ import { GEARS_SOUND, type Kind } from './events';
 export interface Settings extends Common {
   /** Whether the drive turns, and with it every gear. */
   turning: boolean;
-  /** What the next gear will be. */
+  /** What the keys play: the kind of gear last touched or chosen. */
   kind: Kind;
   names: 'all' | 'none';
   /** How late every second sixteenth comes, as a share of the eighth it is in. */

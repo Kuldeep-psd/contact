@@ -3,70 +3,107 @@ import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
 import { load, save } from '../settings';
-import { even, STAGE } from '../stage';
+import { even, STAGE, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
 import { KINDS, SOUNDS, type GearsEvent, type Kind } from './events';
 import { chord, columns, sounds, title } from './notes';
-import { Scene, type ChainLook, type GearLook } from './scene';
+import { Scene, type ChipLook, type GearLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { snapped, START } from './start';
-import { BAR, MOST, nearest, place, RING_NAMES, RINGS, Train, weight, whole, type Gear } from './train';
+import { BAR, count as counted, MOST, nearest, place, SIZE_NAMES, SIZES, teethOf, Train, weight, whole, type Gear } from './train';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#gears canvas')!;
 const signsEl = document.getElementById('wheels')!;
+const trayEl = document.getElementById('gear-tray')!;
 const motor = document.getElementById('motor')!;
-const kindButton = document.getElementById('kind')!;
 
 /** What a hand has hold of. `down` is where it came down in the window. */
 type Hand = { down: { x: number; y: number }; moved: boolean } & (
   | { has: 'nothing' }
-  | { has: 'gear'; gear: Gear; from: { x: number; y: number }; was: { x: number; y: number }; snapped?: { ring: number; k: number } }
-  | { has: 'pick'; gear: Gear }
-  | { has: 'drive' }
+  | { has: 'gear'; gear: Gear; from: { x: number; y: number }; was: { x: number; y: number }; still: boolean; off: boolean }
+  | { has: 'teeth'; there: boolean; last: string }
+  | { has: 'edge'; gear: Gear; grab: number }
 );
+type Under = { gear: Gear } & ({ part: 'tooth'; k: number } | { part: 'edge' } | { part: 'body' });
 
-/** How big a gear is, in units of the stage, and the drive that turns them, which stays where it is. */
-const R = narrow ? 54 : 126;
-const DRIVE = narrow ? { x: 195, y: 610, r: 40 } : { x: 960, y: 892, r: 86 };
-/** Where gears may stand: clear of the edges, of the name and buttons at the top with room for the pick, and of the buttons below. */
-const BOUNDS = { left: R + 8, right: STAGE.width - R - 8, top: 1.3 * R + (narrow ? 54 : 46), bottom: STAGE.height - R - (narrow ? 110 : 36) };
-/** The sprocket under every gear that the chain goes round. They are all the same size, so every gear turns as the drive does. */
-const SPROCKET = 0.42 * R;
-const LINK = narrow ? 7 : 14;
-/** Rings step in by this much, and their teeth stand this tall, as a share of the gear. As in the shaders. */
-const STEP = 0.135;
-const DEPTH = 0.085;
-const HUB = 0.24;
-const tipOf = (ring: number) => 1 - STEP * ring;
-/** How near counts as on the pick, in pixels. Fingers need more. */
-const NEAR = { mouse: 12, touch: 24 };
+/** The size things are drawn at: the wide stage's, or the phone's. */
+const U = narrow ? 0.36 : 1;
+/** A gear's radius to the tips of its teeth, by its place in SIZES. */
+const RADII = [104, 116, 128, 146, 164, 186, 208].map((r) => r * U);
+/** As in the shaders: how deep a tooth is, its half width at the root, the felt on the striker, and its block above the gear. */
+const DEPTH = 30 * U;
+const ROOT_W = 23 * U;
+const FELT = 9 * U;
+const BLOCK = 77 * U;
+/** Where notes are taken from, left to right: low on the left. */
+const SPAN = narrow ? { left: 30, right: 360 } : { left: 120, right: 1800 };
+/** The pocket along the bottom that holds the gears still to be put on, and where they lie in it. */
+const TRAY = narrow ? { y: 598, gap: 60, r: 16, top: 566, bottom: 642 } : { y: 920, gap: 128, r: 33, top: 874, bottom: 1000 };
+const POCKET: [number, number, number, number] = [STAGE.width / 2 - 3 * TRAY.gap - 4, TRAY.top, STAGE.width / 2 + 3 * TRAY.gap + 4, TRAY.bottom];
+/** Where gears may stand: clear of the edges, of the name and buttons at the top, and of the pocket below with their names. */
+const EDGE = narrow ? { side: 6, top: 58, bottom: TRAY.top - 22 } : { side: 20, top: 30, bottom: TRAY.top - 44 };
+/** How near counts as on an edge, in pixels. Fingers need more. */
+const NEAR = { mouse: 10, touch: 22 };
 /** Pixels a press may wander and still be a tap. */
-const TAP = 9;
+const TAP = 6;
 /** Seconds ahead in which what was sent is left alone when a gear changes. */
 const SOON = 0.05;
+/** Seconds by which what is seen lags what the hand did: a press is taken where the gear was then. */
+const SEEN = 0.03;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
+const smooth = (x: number) => clamp(x) * clamp(x) * (3 - 2 * clamp(x));
 const colour = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
 const TINTS = TRAIL_COLOURS.map(colour);
 /** What each of the engine's sounds is called, in the Sound panel. */
 const SOUND_NAMES = ['Kick', 'Snare', 'Hat', 'Clap', 'Rim', 'Shaker', '808', 'Keys', ''];
-/** Teeth a new gear has, by what it is: all of them, but a snare has its backbeat and keys one chord a bar. */
-const FRESH: Record<Kind, { ring: number; teeth?: number[] }> = {
-  kick: { ring: 4 }, snare: { ring: 4, teeth: [1, 3] }, hat: { ring: 2 }, perc: { ring: 0, teeth: [2, 6, 10, 14] }, bass: { ring: 4 }, keys: { ring: 4, teeth: [0] },
+/** What a kind is called. */
+const KIND_NAMES: Record<Kind, string> = { kick: 'Kick', snare: 'Snare', hat: 'Hat', perc: 'Perc', bass: '808', keys: 'Keys' };
+/** Teeth a new gear has, by what it is: four on the floor, a backbeat, eighths, the offbeats, a bass on the beat, a chord on one and three. */
+const FRESH: Record<Kind, { size: number; teeth?: number[] }> = {
+  kick: { size: 4 }, snare: { size: 4, teeth: [1, 3] }, hat: { size: 8 }, perc: { size: 8, teeth: [1, 3, 5, 7] }, bass: { size: 4 }, keys: { size: 2 },
 };
 /** The same drums the General MIDI map puts on these notes, for a pad or a keyboard while a drum is chosen. */
 const PADS: Record<number, [Kind, number]> = {
   35: ['kick', 0.3], 36: ['kick', 0.5], 37: ['perc', 0.5], 38: ['snare', 0.5], 39: ['perc', 0.16], 40: ['snare', 0.65], 42: ['hat', 0.5], 44: ['hat', 0.4], 46: ['hat', 0.5], 70: ['perc', 0.84], 82: ['perc', 0.9],
 };
+/** A resize cursor for each way out from the axle. */
+const RESIZE = ['ns', 'nesw', 'ew', 'nwse'];
 
-/** Gears that turn once a bar. Their teeth are the beat; break some off to write a groove, and move a pick to switch it. */
+/** How a gear moves on the screen, apart from what it plays. */
+interface Motion {
+  /** Turns it is behind the drive, while held or just let go; and how fast it still turns, as a share of the drive. */
+  lag: number;
+  speed: number;
+  /** Catching up once let go: from how far behind, between two beats. */
+  catching?: { from: number; to: number; begin: number; end: number };
+  /** Its radius as drawn, which springs to its size, and how fast it is moving. */
+  r: number;
+  rv: number;
+  /** A tooth growing back, and when it began to. */
+  grow: number;
+  grew: number;
+  /** How far round it was last drawn. */
+  turn: number;
+}
+/** A tooth that has snapped off and is falling. */
+interface Chip { x: number; y: number; vx: number; vy: number; angle: number; spin: number; kind: number; born: number }
+
+/** Gears that turn once a bar. Every tooth that passes the striker plays; snap teeth off to write a groove, and size a gear to change its beat. */
 export function gears(shell: Shell): Program {
   const { synth, tempo, clock } = shell;
   const settings = load(STORE, DEFAULTS);
-  const scene = new Scene(canvas);
+  const scene = new Scene(canvas, U, POCKET);
   const train = new Train();
   const hands = new Map<number, Hand>();
+  const motions = new Map<Gear, Motion>();
+  const motion = (g: Gear) => {
+    let m = motions.get(g);
+    if (!m) motions.set(g, (m = { lag: 0, speed: 1, r: RADII[g.size], rv: 0, grow: -1, grew: 0, turn: 0 }));
+    return m;
+  };
+  const chips: Chip[] = [];
 
   let bass: Tuning;
   let keys: Tuning;
@@ -80,10 +117,11 @@ export function gears(shell: Shell): Program {
     }
   };
   /** From the left of where gears can stand to the right, 0..1. Low notes on the left, as everywhere. */
-  const across = (x: number) => clamp((x - BOUNDS.left) / (BOUNDS.right - BOUNDS.left));
+  const across = (x: number) => clamp((x - SPAN.left) / (SPAN.right - SPAN.left));
   const kindOf = (g: Gear) => KINDS[g.kind];
   const voice = (g: Gear) => sounds(kindOf(g), across(g.x), bass, keys);
   const named = (kind: Kind, x: number, notes: boolean) => title(kind, across(x), bass, keys, notes);
+  const sized = (g: Gear) => `${teethOf(g)} teeth · ${SIZE_NAMES[teethOf(g)]}`;
 
   // ---- Sound ----
 
@@ -108,12 +146,12 @@ export function gears(shell: Shell): Program {
     if (!early()) synth.send(e);
     return ids;
   }
-  /** A tooth meets the pick. */
+  /** A tooth meets the striker. */
   function strike(g: Gear, k: number, beat: number) {
-    const vel = weight(RINGS[g.ring], k);
+    const vel = weight(teethOf(g), k);
     for (const { sound, pitch } of voice(g)) send(sound, pitch, vel, seconds(train.gap(g, k)), across(g.x), g.slot + 2, beat);
   }
-  /** The click of a tooth breaking off or going back, or of a pick moving to another ring. */
+  /** The click of a tooth breaking off or going back, or of a gear finding its next size. */
   const tick = (x: number, up = 0) => send(SOUNDS.indexOf('tick'), up, 0.8, 0.1, across(x));
   /**
    * A gear has changed: what it was to play next is taken back, and sent again as it now is. What is due within SOON may
@@ -168,6 +206,7 @@ export function gears(shell: Shell): Program {
       if (!gears.includes(g)) {
         sign.remove();
         signs.delete(g);
+        motions.delete(g);
         if (pointed === g) pointed = undefined;
       }
     for (const g of gears) {
@@ -183,14 +222,14 @@ export function gears(shell: Shell): Program {
         signsEl.append(sign);
       }
       const name = named(kindOf(g), g.x, settings.names === 'all');
-      sign.firstChild!.textContent = `${g.slot + 1} ${name}`;
+      sign.firstChild!.textContent = name;
       sign.title = sign.ariaLabel = `Take off gear ${g.slot + 1}, the ${name.toLowerCase()}`;
     }
     scope.show(gears, null, gains);
   }
   function takeOff(g: Gear) {
     synth.send({ type: 'cancel', source: g.slot + 2 });
-    for (const [id, h] of hands) if ((h.has === 'gear' || h.has === 'pick') && h.gear === g) hands.delete(id);
+    for (const [id, h] of hands) if ((h.has === 'gear' || h.has === 'edge') && h.gear === g) hands.delete(id);
     train.remove(g);
     show();
   }
@@ -203,24 +242,34 @@ export function gears(shell: Shell): Program {
   };
   scope.onPoint = (g) => (pointed = g);
 
-  /** Moves a gear to the nearest place it fits, clear of the others and of the drive, and inside where gears stand. */
+  /** What a gear takes up: its wheel, and the striker above it. */
+  const shape = (x: number, y: number, r: number) => [
+    { x, y, r: r + 26 * U },
+    { x, y: y - r - BLOCK * 0.62, r: 34 * U },
+  ];
+  /** Moves a gear to the nearest place it fits, clear of the others and of the edges. */
   function fit(g: Gear, x: number, y: number) {
+    const r = RADII[g.size];
     const inside = () => {
-      x = Math.max(BOUNDS.left, Math.min(BOUNDS.right, x));
-      y = Math.max(BOUNDS.top, Math.min(BOUNDS.bottom, y));
+      x = Math.max(EDGE.side + r, Math.min(STAGE.width - EDGE.side - r, x));
+      y = Math.max(EDGE.top + r + BLOCK + 12 * U, Math.min(EDGE.bottom - r, y));
     };
     inside();
-    for (let n = 0; n < 16; n++) {
+    for (let n = 0; n < 24; n++) {
       let pushed = false;
-      for (const o of [...train.gears.filter((o) => o !== g), { ...DRIVE, drive: true }]) {
-        const least = 'drive' in o ? R + DRIVE.r + 6 : 2 * R + 6;
-        const [dx, dy] = [x - o.x, y - o.y];
-        const far = Math.hypot(dx, dy);
-        if (far >= least) continue;
-        const [ux, uy] = far > 0.01 ? [dx / far, dy / far] : [1, 0];
-        x += ux * (least - far);
-        y += uy * (least - far);
-        pushed = true;
+      for (const o of train.gears) {
+        if (o === g) continue;
+        for (const a of shape(x, y, r))
+          for (const b of shape(o.x, o.y, RADII[o.size])) {
+            const least = a.r + b.r;
+            const [dx, dy] = [a.x - b.x, a.y - b.y];
+            const far = Math.hypot(dx, dy);
+            if (far >= least) continue;
+            const [ux, uy] = far > 0.01 ? [dx / far, dy / far] : [1, 0];
+            x += ux * (least - far);
+            y += uy * (least - far);
+            pushed = true;
+          }
       }
       inside();
       if (!pushed) break;
@@ -228,71 +277,117 @@ export function gears(shell: Shell): Program {
     Object.assign(g, { x, y });
   }
   function add(x: number, y: number, kind: Kind) {
-    const { ring, teeth } = FRESH[kind];
-    const { g, gone } = train.add(x, y, KINDS.indexOf(kind), ring, RINGS.map((n, i) => (i === ring && teeth ? snapped(teeth, n) : 0)), beatNow());
+    const { size, teeth } = FRESH[kind];
+    const { g, gone } = train.add(x, y, KINDS.indexOf(kind), size, teeth ? snapped(teeth, size) : 0, beatNow());
     if (gone) takeOff(gone);
     fit(g, x, y);
+    motion(g).r = RADII[g.size] * (calm ? 1 : 0.6);
     show();
     return g;
   }
 
+  // ---- Holding a gear still ----
+
+  /** A hand holds a gear: it lets go of the drive, slows to a stop and is silent. */
+  function hold(g: Gear) {
+    train.clutch(g, true, beatNow());
+    motion(g).catching = undefined;
+    redo(g);
+  }
+  /** Let go, it takes the drive again: at once, or on the next beat with a moment to catch up, turning to where it should be. */
+  function engage(g: Gear, now: boolean) {
+    const m = motion(g);
+    const heard = beatHeard();
+    const back = now ? beatNow() : train.clutch(g, false, beatNow() + 0.35);
+    if (now) Object.assign(g, { held: false, back });
+    train.again(beatNow(), g);
+    const from = m.lag;
+    const to = Math.round(from);
+    m.speed = 1;
+    m.catching = Math.abs(from - to) < 1e-4 ? undefined : { from, to, begin: heard, end: now ? heard + 0.4 : Math.max(back, heard + 0.1) };
+    if (!m.catching) m.lag = 0;
+  }
+
   // ---- Hands ----
 
-  let hover: ReturnType<typeof under>;
+  let hover: Under | undefined;
   let hoverAt: { x: number; y: number } | undefined;
+  /** Over the tray: which kind. */
+  let trayHover: Kind | undefined;
+  /** A kind chosen in the tray, to be put where the plate is next pressed. */
+  let chosen: Kind | undefined;
+  /** A kind being carried from the tray, and where it is. */
+  let carrying: { kind: Kind; x: number; y: number; on: boolean } | undefined;
+  /** The tooth last lit under the hand, and when: a press just after is taken to mean it, though it has moved on a little. */
+  let lit: { gear: Gear; k: number; at: number } | undefined;
   let told = { text: '', till: 0 };
-  const tell = (text: string) => (told = { text, till: clock() + 1.6 });
-  /** The ring under a point on a gear: by how far it is from the axle, and for a finger, the one that plays if it is near. */
-  function ringAt(g: Gear, r: number, touch: boolean) {
-    const c = (1 - r / R) / STEP;
-    if (touch && Math.abs(c - (g.ring + 0.5)) < 0.85) return g.ring;
-    return Math.max(0, Math.min(RINGS.length - 1, Math.floor(c)));
+  const tell = (text: string) => (told = { text, till: clock() + 1.4 });
+
+  /** How far round a gear is, as it was last seen. */
+  const turnOf = (g: Gear) => motion(g).turn - (settings.turning && !g.held ? SEEN / seconds(BAR) : 0);
+  /** Which tooth is at a point, by its angle as the gear stands, and how far along the rim from it the point is. */
+  function toothAt(g: Gear, x: number, y: number) {
+    const u = (((turnOf(g) - Math.atan2(x - g.x, -(y - g.y)) / (2 * Math.PI)) % 1) + 1) % 1;
+    const n = teethOf(g);
+    const k = nearest(n, u, train.swing);
+    const off = Math.abs(((place(n, k, train.swing) - u + 1.5) % 1) - 0.5);
+    return { k, off: off * 2 * Math.PI * Math.hypot(x - g.x, y - g.y) };
   }
-  /** The tooth of a ring nearest to a point, as the gear stands now. */
-  function toothAt(g: Gear, ring: number, x: number, y: number) {
-    const u = (((turnsNow() - Math.atan2(x - g.x, -(y - g.y)) / (2 * Math.PI)) % 1) + 1) % 1;
-    return nearest(RINGS[ring], u, train.swing);
-  }
-  /** What is under a point in the window. How near that is, is how near it looks. */
-  function under(e: { clientX: number; clientY: number; pointerType: string }) {
-    const { x, y } = even.at(e);
-    const { scale } = even.frame();
-    const near = NEAR[e.pointerType === 'touch' ? 'touch' : 'mouse'] / scale;
+  /** What is under a point on the stage. How near that is, is how near it looks. */
+  function under(x: number, y: number, touch: boolean): Under | undefined {
+    const near = NEAR[touch ? 'touch' : 'mouse'] / even.frame().scale;
     // The last drawn is on top.
     for (const g of [...train.gears].reverse()) {
-      const tip = g.y - (tipOf(g.ring) - DEPTH * 0.4) * R;
-      const post = g.y - 1.22 * R;
-      const along = Math.max(post, Math.min(tip, y));
-      if (Math.hypot(x - g.x, y - along) < near || Math.hypot(x - g.x, y - post) < 0.12 * R + near * 0.5) return { gear: g, part: 'pick' as const };
+      const R = motion(g).r;
       const r = Math.hypot(x - g.x, y - g.y);
-      if (r > R) continue;
-      if (r < HUB * R) return { gear: g, part: 'body' as const };
-      const ring = ringAt(g, r, e.pointerType === 'touch');
-      return { gear: g, part: 'tooth' as const, ring, k: toothAt(g, ring, x, y) };
+      if (r > R + near + 8 * U) continue;
+      if (r > R + 1.5 * U) return { gear: g, part: 'edge' };
+      if (r > R - DEPTH - 13 * U) {
+        const { k, off } = toothAt(g, x, y);
+        // A tooth is easy to hit, as it is moving: anywhere half way to the next, or well clear of it on a gear with few.
+        if (off < Math.max(ROOT_W * 2.4, near + ROOT_W)) return { gear: g, part: 'tooth', k };
+      }
+      return { gear: g, part: 'body' };
     }
-    if (Math.hypot(x - DRIVE.x, y - DRIVE.y) < DRIVE.r) return { drive: true as const };
     return undefined;
   }
-  const showCursor = () => {
-    const h = [...hands.values()].at(-1);
-    canvas.dataset.cursor = h ? (h.has === 'pick' ? 'shift' : h.has === 'gear' && h.moved ? 'hold' : h.has === 'nothing' ? 'hold' : 'press') : !hover ? 'place' : 'drive' in hover ? 'drive' : hover.part === 'pick' ? 'pick' : hover.part === 'body' ? 'gear' : 'tooth';
+  const onPocket = (x: number, y: number) => x > POCKET[0] - 20 && x < POCKET[2] + 20 && y > POCKET[1] - 10;
+  /** Whether a point in the window is off the plate, where a gear let go of is taken off. */
+  const offPlate = (e: { clientX: number; clientY: number }) => {
+    const [x, y] = [e.clientX - view.left, e.clientY - view.top];
+    const { x: sx, y: sy } = even.at(e);
+    return x < 8 || y < 8 || x > view.width - 8 || y > view.height - 8 || onPocket(sx, sy);
   };
-  /** Moves the pick to the ring nearest a point. */
-  function shift(g: Gear, x: number, y: number) {
-    const r = Math.hypot(x - g.x, y - g.y) / R;
-    let ring = 0;
-    RINGS.forEach((_, i) => Math.abs(tipOf(i) - DEPTH * 0.4 - r) < Math.abs(tipOf(ring) - DEPTH * 0.4 - r) && (ring = i));
-    if (ring === g.ring) return;
-    g.ring = ring;
-    redo(g);
-    tick(g.x, 2);
-    tell(RING_NAMES[RINGS[ring]]);
+  function showCursor() {
+    const h = [...hands.values()].at(-1);
+    let cursor = 'plate';
+    if (h) cursor = h.has === 'edge' ? resizeAt(h.gear) : h.has === 'teeth' ? 'tooth' : h.has === 'gear' ? (h.off ? 'off' : 'hold') : 'plate';
+    else if (hover) cursor = hover.part === 'edge' ? resizeAt(hover.gear) : hover.part === 'tooth' ? 'tooth' : 'gear';
+    else if (chosen) cursor = 'place';
+    canvas.dataset.cursor = cursor;
   }
-  function snap(g: Gear, ring: number, k: number) {
-    const back = train.snap(g, ring, k);
-    if (ring === g.ring) redo(g);
-    tick(g.x, back ? 3 : -3);
-    tell(back ? 'Tooth back' : 'Tooth off');
+  /** The resize cursor that points out from a gear's axle to where the hand is. */
+  function resizeAt(g: Gear) {
+    if (!hoverAt) return 'ew';
+    const a = Math.atan2(hoverAt.y - g.y, hoverAt.x - g.x);
+    return RESIZE[(Math.round(((a / Math.PI) * 4 + 8) % 4) + 2) % 4];
+  }
+
+  /** A tooth snapped off or put back, heard and seen. */
+  function toothChanged(g: Gear, k: number) {
+    const there = whole(g, k);
+    if (!g.held) redo(g);
+    tick(g.x, there ? 3 : -3);
+    const m = motion(g);
+    if (there) [m.grow, m.grew] = [k, clock()];
+    else {
+      if (m.grow === k) m.grow = -1;
+      const a = (turnOf(g) - place(teethOf(g), k, train.swing)) * 2 * Math.PI;
+      const [ox, oy] = [Math.sin(a), -Math.cos(a)];
+      const r = m.r - DEPTH * 0.35;
+      chips.push({ x: g.x + ox * r, y: g.y + oy * r, vx: ox * 90 * U + (Math.random() - 0.5) * 40 * U, vy: oy * 90 * U - 60 * U, angle: -a, spin: (Math.random() - 0.5) * 12, kind: g.kind, born: clock() });
+      if (chips.length > 16) chips.shift();
+    }
   }
   function power(on: boolean) {
     if (on === settings.turning) return;
@@ -305,35 +400,44 @@ export function gears(shell: Shell): Program {
     save(STORE, settings);
     syncButtons();
   }
+  const prefer = (kind: Kind) => {
+    if (settings.kind === kind) return;
+    settings.kind = kind;
+    save(STORE, settings);
+  };
 
   canvas.onpointerdown = (e) => {
     if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
-    const at = under(e);
-    const base = { down: { x: e.clientX, y: e.clientY }, moved: false };
     const { x, y } = even.at(e);
+    hoverAt = { x, y };
+    const at = under(x, y, e.pointerType === 'touch');
+    const base = { down: { x: e.clientX, y: e.clientY }, moved: false };
     if (!at) {
-      // A new gear is there at once, under the hand, which can still take it somewhere else.
-      const g = add(x, y, settings.kind);
-      hands.set(e.pointerId, { ...base, has: 'gear', gear: g, from: { x, y }, was: { x: g.x, y: g.y } });
-      for (const { sound, pitch } of voice(g)) send(sound, pitch, 0.8, seconds(1), across(g.x));
-    } else if ('drive' in at) {
-      hands.set(e.pointerId, { ...base, has: 'drive' });
-      power(!settings.turning);
-      tick(DRIVE.x, settings.turning ? 4 : -4);
-      tell(settings.turning ? 'Turning' : 'Stopped');
-    } else if (at.part === 'pick') {
-      hands.set(e.pointerId, { ...base, has: 'pick', gear: at.gear });
-      tick(at.gear.x, 1);
-      tell(RING_NAMES[RINGS[at.gear.ring]]);
+      if (chosen) {
+        // A gear chosen in the tray goes where the plate is pressed, and can be taken on from there.
+        const g = add(x, y, chosen);
+        hands.set(e.pointerId, { ...base, has: 'gear', gear: g, from: { x, y }, was: { x: g.x, y: g.y }, still: false, off: false });
+        tell(`${named(chosen, g.x, true)} · ${sized(g)}`);
+        choose(undefined);
+      } else hands.set(e.pointerId, { ...base, has: 'nothing' });
     } else {
-      const h: Hand = { ...base, has: 'gear', gear: at.gear, from: { x, y }, was: { x: at.gear.x, y: at.gear.y } };
-      // A press on a ring breaks off the tooth there, or puts it back. If the hand goes on to move the gear, it is as it was.
+      prefer(kindOf(at.gear));
       if (at.part === 'tooth') {
-        snap(at.gear, at.ring, at.k);
-        h.snapped = { ring: at.ring, k: at.k };
-      } else for (const { sound, pitch } of voice(at.gear)) send(sound, pitch, 0.7, seconds(1), across(at.gear.x));
-      hands.set(e.pointerId, h);
+        if (lit?.gear === at.gear && clock() - lit.at < 0.15) at.k = lit.k;
+        const there = !whole(at.gear, at.k);
+        train.set(at.gear, at.k, there);
+        toothChanged(at.gear, at.k);
+        hands.set(e.pointerId, { ...base, has: 'teeth', there, last: `${at.gear.slot}:${at.k}` });
+      } else if (at.part === 'edge') {
+        const grab = Math.hypot(x - at.gear.x, y - at.gear.y) - RADII[at.gear.size];
+        hands.set(e.pointerId, { ...base, has: 'edge', gear: at.gear, grab });
+        tell(`${named(kindOf(at.gear), at.gear.x, true)} · ${sized(at.gear)}`);
+      } else {
+        // Held still, it lets go of the drive. Moved, it is carried, and plays on.
+        if (settings.turning) hold(at.gear);
+        hands.set(e.pointerId, { ...base, has: 'gear', gear: at.gear, from: { x, y }, was: { x: at.gear.x, y: at.gear.y }, still: settings.turning, off: false });
+      }
     }
     showCursor();
     shell.touched();
@@ -341,31 +445,49 @@ export function gears(shell: Shell): Program {
   canvas.onpointermove = (e) => {
     const h = hands.get(e.pointerId);
     const { x, y } = even.at(e);
+    hoverAt = { x, y };
     if (!h) {
       if (e.pointerType === 'touch') return;
-      hover = under(e);
-      hoverAt = { x, y };
+      hover = under(x, y, false);
       return showCursor();
     }
-    hoverAt = { x, y };
     h.moved ||= Math.hypot(e.clientX - h.down.x, e.clientY - h.down.y) > TAP;
-    if (!h.moved) return;
-    if (h.has === 'pick') shift(h.gear, x, y);
-    else if (h.has === 'gear') {
-      const g = h.gear;
-      if (h.snapped) {
-        train.snap(g, h.snapped.ring, h.snapped.k);
-        if (h.snapped.ring === g.ring) redo(g);
-        h.snapped = undefined;
-        told.till = 0;
+    if (h.has === 'teeth') {
+      // One stroke snaps off, or puts back, every tooth it crosses, as the first.
+      const at = under(x, y, e.pointerType === 'touch');
+      if (at?.part === 'tooth' && `${at.gear.slot}:${at.k}` !== h.last) {
+        h.last = `${at.gear.slot}:${at.k}`;
+        if (train.set(at.gear, at.k, h.there)) toothChanged(at.gear, at.k);
       }
-      const was = voice(g).map((v) => v.sound + v.pitch).join();
-      fit(g, h.was.x + x - h.from.x, h.was.y + y - h.from.y);
-      // Moved to another note, it plays it, and goes on with it.
-      if (voice(g).map((v) => v.sound + v.pitch).join() !== was) {
+    } else if (h.has === 'edge') {
+      const g = h.gear;
+      const want = Math.hypot(x - g.x, y - g.y) - h.grab;
+      let size = 0;
+      RADII.forEach((r, i) => Math.abs(r - want) < Math.abs(RADII[size] - want) && (size = i));
+      if (size !== g.size) {
+        train.resize(g, size);
         redo(g);
-        for (const { sound, pitch } of voice(g)) send(sound, pitch, 0.6, seconds(0.5), across(g.x));
-        show();
+        tick(g.x, size > g.size ? 2 : -2);
+        tell(`${named(kindOf(g), g.x, true)} · ${sized(g)}`);
+      }
+    } else if (h.has === 'gear' && h.moved) {
+      const g = h.gear;
+      if (h.still) {
+        h.still = false;
+        engage(g, true);
+      }
+      told.till = 0;
+      h.off = offPlate(e);
+      if (h.off) Object.assign(g, { x: h.was.x + x - h.from.x, y: h.was.y + y - h.from.y });
+      else {
+        const was = voice(g).map((v) => v.sound + v.pitch).join();
+        fit(g, h.was.x + x - h.from.x, h.was.y + y - h.from.y);
+        // Moved to another note, it plays it, and goes on with it.
+        if (voice(g).map((v) => v.sound + v.pitch).join() !== was) {
+          redo(g);
+          for (const { sound, pitch } of voice(g)) send(sound, pitch, 0.6, seconds(0.5), across(g.x));
+          show();
+        }
       }
     }
     showCursor();
@@ -374,21 +496,98 @@ export function gears(shell: Shell): Program {
     const h = hands.get(e.pointerId);
     if (!h) return;
     hands.delete(e.pointerId);
-    // The system took the touch away, so a gear goes back to where it was.
-    if (e.type !== 'pointerup' && h.has === 'gear' && h.moved) {
-      fit(h.gear, h.was.x, h.was.y);
-      redo(h.gear);
+    if (h.has === 'gear') {
+      const g = h.gear;
+      if (h.still) engage(g, false);
+      // The system took the touch away, so a gear goes back to where it was.
+      if (e.type !== 'pointerup' && h.moved) fit(g, h.was.x, h.was.y);
+      else if (h.off) {
+        takeOff(g);
+        tell(`${KIND_NAMES[kindOf(g)]} taken off`);
+      } else if (h.moved) fit(g, g.x, g.y);
+      if (h.moved) {
+        redo(g);
+        show();
+      }
+    } else if (h.has === 'edge') {
+      fit(h.gear, h.gear.x, h.gear.y);
       show();
     }
     if (e.pointerType === 'touch') hover = hoverAt = undefined;
+    else hover = hoverAt && under(hoverAt.x, hoverAt.y, false);
     showCursor();
   };
   canvas.onpointerup = lift;
   canvas.onpointercancel = lift;
   canvas.onpointerleave = () => {
-    hover = hoverAt = undefined;
+    if (!hands.size) hover = hoverAt = undefined;
   };
   canvas.oncontextmenu = (e) => e.preventDefault();
+
+  // ---- The tray ----
+
+  const trayButtons = new Map<Kind, HTMLButtonElement>();
+  const trayAt = (i: number) => ({ x: STAGE.width / 2 + (i - 2.5) * TRAY.gap, y: TRAY.y });
+  function choose(kind: Kind | undefined) {
+    chosen = kind;
+    for (const [k, b] of trayButtons) b.ariaPressed = String(k === kind);
+    if (kind) prefer(kind);
+    showCursor();
+  }
+  /** Somewhere free near the middle, for a gear put on from the keyboard. */
+  const free = () => ({ x: STAGE.width / 2, y: (EDGE.top + EDGE.bottom) / 2 + BLOCK / 2 });
+  for (const kind of KINDS) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', title: `Drag a ${KIND_NAMES[kind].toLowerCase()} gear onto the plate, or click it and then the plate` });
+    b.ariaPressed = 'false';
+    b.append(Object.assign(document.createElement('span'), { textContent: KIND_NAMES[kind] }));
+    let drag: { x: number; y: number; moved: boolean } | undefined;
+    let dragged = false;
+    b.onpointerenter = () => (trayHover = kind);
+    b.onpointerleave = () => trayHover === kind && (trayHover = undefined);
+    b.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      b.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, y: e.clientY, moved: false };
+      dragged = false;
+    };
+    b.onpointermove = (e) => {
+      if (!drag) return;
+      drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > TAP;
+      if (!drag.moved) return;
+      const { x, y } = even.at(e);
+      carrying = { kind, x, y, on: !offPlate(e) };
+      b.classList.add('carried');
+    };
+    const end = (e: PointerEvent) => {
+      const was = drag;
+      drag = undefined;
+      b.classList.remove('carried');
+      const c = carrying;
+      carrying = undefined;
+      dragged = !!was?.moved;
+      if (!was?.moved || e.type !== 'pointerup' || !c?.on) return;
+      const g = add(c.x, c.y, kind);
+      prefer(kind);
+      tell(`${named(kind, g.x, true)} · ${sized(g)}`);
+      shell.touched();
+    };
+    b.onpointerup = end;
+    b.onpointercancel = end;
+    b.onclick = (e) => {
+      if (dragged) return void (dragged = false);
+      // From the keyboard there is no plate to press, so it goes on at once.
+      if (!e.detail) {
+        const { x, y } = free();
+        add(x, y, kind);
+        prefer(kind);
+        return shell.touched();
+      }
+      choose(chosen === kind ? undefined : kind);
+      if (chosen) tell(`Click the plate to put the ${KIND_NAMES[kind].toLowerCase()} there`);
+    };
+    trayButtons.set(kind, b);
+    trayEl.append(b);
+  }
 
   // ---- Keys ----
 
@@ -408,20 +607,14 @@ export function gears(shell: Shell): Program {
 
   const syncButtons = () => {
     motor.setAttribute('aria-pressed', String(settings.turning));
-    kindButton.firstChild!.textContent = settings.kind === 'bass' ? '808' : settings.kind[0].toUpperCase() + settings.kind.slice(1);
-    kindButton.dataset.kind = settings.kind;
     shell.renamed();
   };
   motor.onclick = () => power(!settings.turning);
-  kindButton.onclick = () => {
-    settings.kind = KINDS[(KINDS.indexOf(settings.kind) + 1) % KINDS.length];
-    save(STORE, settings);
-    syncButtons();
-  };
   const empty = () => {
     for (const g of train.gears) synth.send({ type: 'cancel', source: g.slot + 2 });
     train.gears.length = 0;
     hands.clear();
+    chips.length = 0;
     show();
   };
   document.getElementById('strip')!.onclick = empty;
@@ -432,13 +625,39 @@ export function gears(shell: Shell): Program {
     stopped = beat;
     for (const s of START) {
       const [fx, fy] = narrow ? s.tall : s.wide;
-      const { g } = train.add(fx * STAGE.width, fy * STAGE.height, KINDS.indexOf(s.kind), s.ring, RINGS.map((n, i) => (i === s.ring ? snapped(s.teeth, n) : 0)), beat);
+      const { g } = train.add(fx * STAGE.width, fy * STAGE.height, KINDS.indexOf(s.kind), s.size, snapped(s.teeth, s.size), beat);
       fit(g, g.x, g.y);
     }
     show();
   };
   tune();
   begin(0);
+
+  // ---- Drawing ----
+
+  let lastTurns = turnsNow();
+  let lastClock = clock();
+  /** The striker, pushed aside by the tooth coming and ringing after the one gone, and how brightly that one shines. */
+  function struck(g: Gear, turn: number, r: number) {
+    const n = teethOf(g);
+    let [since, next, k] = [1, 1, -1];
+    for (let i = 0; i < n; i++) {
+      if (!whole(g, i)) continue;
+      const p = place(n, i, train.swing);
+      const s = (((turn - p) % 1) + 1) % 1;
+      if (s < since) [since, k] = [s, i];
+      next = Math.min(next, (((p - turn) % 1) + 1) % 1);
+    }
+    if (k < 0 || !settings.turning || g.held || motion(g).catching) return { bend: 0, flash: 0, k: -1 };
+    // The felt rests between teeth: one coming shoves it along until it slips off the top, which is the hit.
+    const contact = ROOT_W * 0.9 + FELT;
+    const ahead = next * 2 * Math.PI * (r - DEPTH);
+    const push = ahead < contact ? (contact - ahead) * 0.85 : 0;
+    const t = seconds(since * BAR);
+    const w = weight(n, k);
+    const ring = contact * 0.85 * w * Math.exp(-t * 14) * Math.cos(t * 58);
+    return { bend: calm ? 0 : push + ring, flash: Math.exp(-t * 6) * w, k };
+  }
 
   return {
     settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, settles: 1,
@@ -451,13 +670,14 @@ export function gears(shell: Shell): Program {
       syncButtons();
     },
     hint() {
-      const text = (press: string) => `${press} a tooth to snap it off. Drag a pick in or out to switch the beat. ${press} the plate for another gear.`;
+      const text = (press: string) => `Each tooth that passes the striker plays. ${press} a tooth to snap it off. Drag a gear's edge to change its rhythm.`;
       return { mouse: text('Click'), touch: text('Tap') };
     },
     reset() {
       Object.assign(settings, DEFAULTS);
       Object.assign(shiftBy, { col: 0, row: 0 });
       hands.clear();
+      choose(undefined);
       begin(beatNow());
     },
     wake() {
@@ -526,85 +746,150 @@ export function gears(shell: Shell): Program {
       },
     },
     draw(dt) {
+      const now = clock();
+      const step = Math.min(0.1, Math.max(0, now - lastClock));
+      lastClock = now;
       const turns = turnsNow();
-      const swing = train.swing;
-      const seen = (g: Gear) => (gains[g.slot + 2] ? 1 : 0.35) * (pointed && pointed !== g ? 0.5 : 1);
-      const looks: GearLook[] = [{ x: DRIVE.x, y: DRIVE.y, r: DRIVE.r, kind: 6, turn: turns, ring: 0, flick: 0, there: 1, cut: [0, 0, 0, 0, 0, 0], over: [-1, -1], colour: [0, 0, 0], hand: hover && 'drive' in hover ? 0.5 : 0 }];
+      const moved = Math.max(0, turns - lastTurns);
+      lastTurns = turns;
+      const heard = beatHeard();
+      const looks: GearLook[] = [];
+      const seen = (g: Gear) => (gains[g.slot + 2] ? 1 : 0.4) * (pointed && pointed !== g ? 0.55 : 1);
+      const touching = (g: Gear) => [...hands.values()].find((h) => (h.has === 'gear' || h.has === 'edge') && h.gear === g);
       for (const g of train.gears) {
-        // The pick springs back from the last tooth that flicked it.
-        let flick = 0;
-        if (settings.turning && !calm) {
-          const teeth = RINGS[g.ring];
-          let since = 1;
-          let k = 0;
-          for (let n = 0; n < teeth; n++) {
-            if (!whole(g, g.ring, n)) continue;
-            const s = (((turns - place(teeth, n, swing)) % 1) + 1) % 1;
-            if (s < since) [since, k] = [s, n];
-          }
-          const t = seconds(since * BAR);
-          flick = Math.exp(-t * 11) * Math.cos(t * 60) * weight(teeth, k);
+        const m = motion(g);
+        // Held, it slows to a stop and falls behind the drive. Let go, it catches up by the beat it comes back on.
+        if (g.held) {
+          m.speed *= Math.exp(-step * (calm ? 60 : 9));
+          m.lag += (1 - m.speed) * moved;
+        } else if (m.catching) {
+          const { from, to, begin, end } = m.catching;
+          const f = smooth((heard - begin) / Math.max(1e-3, end - begin));
+          m.lag = from + (to - from) * f;
+          if (f >= 1) [m.lag, m.catching] = [0, undefined];
         }
-        const hand = [...hands.values()].find((h) => (h.has === 'gear' || h.has === 'pick') && h.gear === g);
-        const on = hover && 'gear' in hover && hover.gear === g ? hover : undefined;
-        const over: [number, number] = !hands.size && on?.part === 'tooth' && hoverAt ? [on.ring, toothAt(g, on.ring, hoverAt.x, hoverAt.y)] : [-1, -1];
+        // Its size springs to the next one, just past it and back.
+        const R = RADII[g.size];
+        if (calm) m.r = R;
+        else {
+          m.rv += ((R - m.r) * 520 - m.rv * 26) * step;
+          m.r += m.rv * step;
+        }
+        m.turn = turns - m.lag;
+        const h = touching(g);
+        const on = !hands.size && hover?.gear === g ? hover : undefined;
+        const over = on?.part === 'tooth' && hoverAt ? under(hoverAt.x, hoverAt.y, false) : undefined;
+        if (over?.part === 'tooth' && over.gear === g) lit = { gear: g, k: over.k, at: now };
+        const hit = struck(g, m.turn, m.r);
+        const age = now - m.grew;
+        if (m.grow >= 0 && age > 0.4) m.grow = -1;
+        let ring = 0;
+        if (h?.has === 'edge' && hoverAt) ring = Math.max(RADII[0] * 0.6, Math.hypot(hoverAt.x - g.x, hoverAt.y - g.y) - h.grab);
+        else if (on?.part === 'edge') ring = m.r + 7 * U;
+        const off = h?.has === 'gear' && h.off;
         looks.push({
-          x: g.x, y: g.y, r: R, kind: g.kind, turn: turns, ring: g.ring, flick, there: seen(g), cut: g.snapped, over, colour: TINTS[g.slot],
-          hand: hand ? (hand.has === 'pick' ? 3 : 1) : on ? (on.part === 'pick' ? 2 : 0.5) : 0,
+          x: g.x, y: g.y, r: m.r, kind: g.kind, turn: m.turn, teeth: teethOf(g), bend: hit.bend, there: seen(g) * (off ? 0.45 : 1),
+          cut: g.snapped[g.size], over: over?.part === 'tooth' && over.gear === g ? over.k : -1, ring, hand: h ? 2 : on ? 1 : 0, colour: TINTS[g.slot],
+          flash: calm ? 0 : hit.flash, struck: hit.k, grow: m.grow, age, unit: U, style: 0, lift: h?.has === 'gear' && h.moved ? 1 : g.held ? 0.35 : 0,
         });
       }
-      // Each gear is chained to the nearest that is already turning, beginning with the drive.
-      const chains: ChainLook[] = [];
-      const joined: { x: number; y: number; g?: Gear }[] = [DRIVE];
-      const left = [...train.gears];
-      const run = turns * 2 * Math.PI * SPROCKET;
-      while (left.length) {
-        let best = { far: Infinity, i: 0, from: DRIVE as { x: number; y: number; g?: Gear } };
-        left.forEach((g, i) => joined.forEach((j) => {
-          const far = Math.hypot(g.x - j.x, g.y - j.y);
-          if (far < best.far) best = { far, i, from: j };
-        }));
-        const [g] = left.splice(best.i, 1);
-        joined.push({ x: g.x, y: g.y, g });
-        chains.push({ ax: best.from.x, ay: best.from.y, bx: g.x, by: g.y, r: SPROCKET, run, there: seen(g), link: LINK });
+      // The pocket, with a gear of each kind lying in it.
+      KINDS.forEach((kind, i) => {
+        const { x, y } = trayAt(i);
+        const { size, teeth } = FRESH[kind];
+        const lit = trayHover === kind || chosen === kind || carrying?.kind === kind;
+        looks.push({
+          x, y, r: TRAY.r * (lit ? 1.06 : 1), kind: i, turn: 0, teeth: size, bend: 0, there: carrying?.kind === kind ? 0.5 : 1,
+          cut: teeth ? snapped(teeth, size) : 0, over: -1, ring: 0, hand: lit ? 2 : 0, colour: [0, 0, 0], flash: 0, struck: -1, grow: -1, age: 0,
+          unit: (narrow ? 0.15 : 0.3) * (lit ? 1.06 : 1), style: 1, lift: 0,
+        });
+      });
+      // A gear being brought from the tray, or that the plate would take where the hand is.
+      const ghost = carrying ?? (chosen && !hands.size && hoverAt && !hover && !onPocket(hoverAt.x, hoverAt.y) ? { kind: chosen, ...hoverAt, on: true } : undefined);
+      if (ghost) {
+        const { size, teeth } = FRESH[ghost.kind];
+        looks.push({
+          x: ghost.x, y: ghost.y, r: RADII[SIZES.indexOf(size)], kind: KINDS.indexOf(ghost.kind), turn: turns, teeth: size, bend: 0, there: ghost.on ? 1 : 0.4,
+          cut: teeth ? snapped(teeth, size) : 0, over: -1, ring: 0, hand: 0, colour: TINTS[0], flash: 0, struck: -1, grow: -1, age: 0, unit: U, style: 2, lift: 1,
+        });
       }
-      scene.draw(dt, swing, looks, chains);
+      // Teeth that snapped off fly a little way and fade.
+      const fallen: ChipLook[] = [];
+      for (let i = chips.length - 1; i >= 0; i--) {
+        const c = chips[i];
+        const age = now - c.born;
+        if (age > 0.7) {
+          chips.splice(i, 1);
+          continue;
+        }
+        if (!calm) {
+          c.vy += 900 * U * step;
+          c.x += c.vx * step;
+          c.y += c.vy * step;
+          c.angle += c.spin * step;
+        }
+        fallen.push({ x: c.x, y: c.y, angle: c.angle, unit: U * (1 - 0.25 * age), kind: c.kind, there: 1 - smooth((age - 0.3) / 0.4) });
+      }
+      scene.draw(dt, train.swing, looks, fallen);
 
       for (const [g, sign] of signs) {
-        const { x, y } = even.shown(g.x, g.y + R + (narrow ? 20 : 26));
-        sign.style.translate = `${x.toFixed(1)}px ${(y - 14).toFixed(1)}px`;
+        const { x, y } = even.shown(g.x, g.y + motion(g).r + 14 * U);
+        sign.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
         sign.classList.toggle('off', !gains[g.slot + 2]);
       }
+      const { scale } = even.frame();
+      KINDS.forEach((kind, i) => {
+        const b = trayButtons.get(kind)!;
+        const { x, y } = even.shown(trayAt(i).x, trayAt(i).y);
+        b.style.translate = `${(x - (TRAY.gap / 2) * scale).toFixed(1)}px ${(y - (TRAY.r + 12) * scale).toFixed(1)}px`;
+        b.style.width = `${(TRAY.gap * scale).toFixed(1)}px`;
+        b.style.height = `${((TRAY.bottom - TRAY.y + TRAY.r + 12) * scale).toFixed(1)}px`;
+      });
     },
     readout(now) {
       if (now < told.till) return told.text;
       const key = [...held.values()].at(-1);
       if (key) return key.sound === SOUNDS.indexOf('bass') || key.sound === SOUNDS.indexOf('keys') ? keys.spell(key.pitch) : SOUND_NAMES[key.sound];
       const h = [...hands.values()].at(-1);
-      if (h?.has === 'pick') return RING_NAMES[RINGS[h.gear.ring]];
-      if (h?.has === 'gear') return named(kindOf(h.gear), h.gear.x, true);
-      if (!hover || !hoverAt) return '';
-      if ('drive' in hover) return settings.turning ? 'Stop' : 'Start';
+      if (carrying) return carrying.on ? `Let go to put the ${KIND_NAMES[carrying.kind].toLowerCase()} here` : 'Bring it onto the plate';
+      if (h?.has === 'edge') return `${named(kindOf(h.gear), h.gear.x, true)} · ${sized(h.gear)}`;
+      if (h?.has === 'gear') {
+        const g = h.gear;
+        if (h.off) return 'Let go to take it off';
+        if (h.still) return `${named(kindOf(g), g.x, true)} held · let go to bring it back in`;
+        return named(kindOf(g), g.x, true);
+      }
+      if (h?.has === 'teeth') return h.there ? 'Putting teeth back' : 'Snapping teeth off';
+      if (trayHover) return `${KIND_NAMES[trayHover]} · drag it onto the plate`;
+      if (!hover || !hoverAt) return chosen ? `Click the plate to put the ${KIND_NAMES[chosen].toLowerCase()} there` : '';
       const g = hover.gear;
-      if (hover.part === 'pick') return RING_NAMES[RINGS[g.ring]];
-      return `${named(kindOf(g), g.x, true)} · ${RING_NAMES[RINGS[g.ring]].toLowerCase()}`;
+      const name = named(kindOf(g), g.x, true);
+      if (hover.part === 'edge') return `${name} · ${sized(g)} · drag to resize`;
+      if (hover.part === 'tooth') {
+        const at = under(hoverAt.x, hoverAt.y, false);
+        const k = at?.part === 'tooth' ? at.k : hover.k;
+        return `${name} on ${counted(teethOf(g), k)} · click to ${whole(g, k) ? 'snap it off' : 'put it back'}`;
+      }
+      return `${name} · hold to stop it, drag to move it`;
     },
     letGo() {
+      for (const h of hands.values()) if (h.has === 'gear' && h.still) engage(h.gear, false);
       hands.clear();
       hover = hoverAt = undefined;
       showCursor();
     },
     stop() {
       this.keys.silence();
+      this.letGo();
       power(false);
       synth.send({ type: 'panic' });
-      hands.clear();
+      choose(undefined);
       showCursor();
     },
     keep: (film) => ({
       kind: settings.kind,
       turning: settings.turning,
-      gears: train.gears.map(({ slot, mute, solo, x, y, kind, ring, snapped }) => ({ slot, mute, solo, x: short(x, 2), y: short(y, 2), kind: KINDS[kind], ring, snapped: [...snapped] })),
+      gears: train.gears.map(({ slot, mute, solo, x, y, kind, size, snapped }) => ({ slot, mute, solo, x: short(x, 2), y: short(y, 2), kind: KINDS[kind], teeth: SIZES[size], snapped: [...snapped] })),
       // Where in the bar it was, which only matters for going on from this very moment.
       ...(film && { origin: train.origin, stopped }),
     }),
@@ -616,10 +901,18 @@ export function gears(shell: Shell): Program {
       settings.turning = turning !== false;
       if (typeof origin === 'number') train.origin = num(origin, -1e9, 1e9);
       stopped = num(was, -1e9, 1e9, beatNow());
+      /** Gears were once kept with six rings, of these teeth, and the one their pick was on. */
+      const RINGS = [16, 12, 8, 6, 4, 3];
       for (const { slot, mute, solo, ...s } of slotted(list(saved, MOST))) {
         const at = KINDS.indexOf(KINDS.find((k) => k === s.kind) ?? 'kick');
-        const cut = RINGS.map((n, i) => count(Array.isArray(s.snapped) ? s.snapped[i] : 0, 0, 2 ** n - 1));
-        const g: Gear = { slot, mute, solo, x: 0, y: 0, kind: at, ring: count(s.ring, 0, RINGS.length - 1), snapped: cut, until: beatNow(), start: train.origin, beats: BAR };
+        const teeth = typeof s.teeth === 'number' ? s.teeth : RINGS[count(s.ring, 0, RINGS.length - 1)];
+        const size = Math.max(0, SIZES.indexOf(teeth));
+        const cuts = Array.isArray(s.snapped) ? s.snapped : [];
+        const cut = SIZES.map((n, i) => {
+          const v = typeof s.teeth === 'number' ? cuts[i] : cuts[RINGS.indexOf(n)];
+          return typeof v === 'number' && v >= 0 ? count(v, 0, 2 ** n - 1) : i === size ? 0 : -1;
+        });
+        const g: Gear = { slot, mute, solo, x: 0, y: 0, kind: at, size, snapped: cut, until: beatNow(), held: false, back: -Infinity, start: train.origin, beats: BAR };
         train.gears.push(g);
         fit(g, num(s.x, 0, STAGE.width, STAGE.width / 2), num(s.y, 0, STAGE.height, STAGE.height / 2));
       }

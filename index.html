@@ -57,8 +57,9 @@
     </main>
 
     <main id="gears" data-for="gears" hidden>
-      <canvas role="application" aria-label="Gears that turn once a bar, each a drum or an instrument. Every tooth that passes its pick is a hit. Press a tooth to snap it off, drag a pick onto another ring to change the beat, and press the plate for another gear. The letter and number keys on your keyboard play the drums, or the 808 and the keys." tabindex="0"></canvas>
+      <canvas role="application" aria-label="Gears that turn once a bar, each a drum or an instrument. Every tooth that passes the striker above a gear plays. Press a tooth to snap it off, drag a gear's edge to make it bigger or smaller, which changes its rhythm, and hold a gear to stop it. Drag a gear from the tray below to add one. The letter and number keys on your keyboard play the drums, or the 808 and the keys." tabindex="0"></canvas>
       <div id="wheels" class="kept"></div>
+      <div id="gear-tray" role="group" aria-label="Gears to put on"></div>
     </main>
 
     <main id="tape" data-for="tape" hidden>
@@ -90,7 +91,6 @@
         <button id="drip" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: clear drops fall in time, each with a soft note, and push the ink aside.">Drip</button>
         <button id="wash" data-for="ink" hidden type="button" title="Wash all the ink out">Wash</button>
         <button id="motor" data-for="gears" hidden class="switch" type="button" aria-pressed="true" title="On: the drive turns, and every gear with it. Off: it all stands still.">Turn</button>
-        <button id="kind" data-for="gears" hidden type="button" title="What the next gear will be. Press to change it.">Kick<span> gear</span></button>
         <button id="strip" data-for="gears" hidden type="button" title="Take every gear off">Clear</button>
         <button id="mic" data-for="tape" hidden class="switch" type="button" aria-pressed="false" title="Record from your microphone onto the tape you last touched, or onto a new one. It starts on the next bar. Nothing you record leaves this device.">Mic</button>
         <button id="add-sound" data-for="tape" hidden type="button" title="Put a sound file on tape. It stays on this device.">File</button>
@@ -181,11 +181,12 @@
           <p class="mouse">The four rows of letter and number keys play notes over it, an octave apart, lowest at the bottom, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything, washes the ink out and turns Drip off.</p>
         </div>
         <div data-for="gears" hidden>
-          <p>Every gear turns once a bar, and every tooth that passes its steel pick is a hit. The rings have 16, 12, 8, 6, 4 and 3 teeth: sixteenths, triplets, eighths, slower triplets, quarters and slower still.</p>
-          <p>Press a tooth to snap it off, and the gap to put it back. That is how a groove is written. Drag a pick in or out onto another ring to switch the beat, straight, in triplets or twice as fast, always in time.</p>
-          <p>Press the plate for another gear, of the kind its button names. Kick, snare, hat and perc are tuned lower to the left; the 808 and the keys take their note, and their chord, from where they stand. Drag a gear to move it. Its × takes it off. Up to eight.</p>
-          <p>Swing, under Beat, makes every second sixteenth late, and the teeth are cut that way. A hat rings open until its next tooth closes it. Press the drive, or Turn, to stop and start.</p>
-          <p class="mouse">While a drum is chosen, the four rows of letter and number keys are, from the bottom up, kick, snare, hat and perc. Otherwise they play the 808, or a chord on each step of the scale, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops the drive.</p>
+          <p>Every gear is an instrument, and turns once a bar. Each tooth that passes the striker at its top plays. A bigger gear has more teeth, so it plays more often.</p>
+          <p>Click a tooth to snap it off, and its stub to put it back. That is how a groove is written. Drag across several to do them in one stroke.</p>
+          <p>Drag a gear's edge out or in to change its size, and with it the beat: 2, 3, 4, 6, 8, 12 or 16 teeth, from halves to sixteenths, always in time. Each size keeps the teeth you left on it.</p>
+          <p>Hold a gear still and it lets go of the drive and stops; let go and it comes back in on the beat. Drag it to move it, and off the plate, or its ×, to take it off. Kick, snare, hat and perc are tuned lower to the left; the 808 and the keys take their note, and their chord, from where they stand.</p>
+          <p>Drag a gear from the tray onto the plate to add one, or click it and then the plate. Up to eight. Swing, under Beat, makes every second sixteenth late, and the teeth are cut that way. Turn stops and starts them all.</p>
+          <p class="mouse">While a drum was last touched, the four rows of letter and number keys are, from the bottom up, kick, snare, hat and perc. After the 808 or the keys, they play its notes, or a chord on each step of the scale, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops them.</p>
         </div>
         <div data-for="tape" hidden>
           <p>Each loop of tape goes round past its head, as many beats long as it is wide, so loops of different lengths drift against each other and meet again. Up to eight.</p>

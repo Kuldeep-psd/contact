@@ -2,25 +2,27 @@ import * as THREE from 'three';
 import { narrow } from '../device';
 import { Pace } from '../pace';
 import { even, view } from '../stage';
-import { CHAIN_FRAG, CHAIN_VERT, FULL_VERT, GEAR_FRAG, GEAR_VERT, PLATE_FRAG, SHOW_FRAG } from './shaders';
+import { CHIP_FRAG, CHIP_VERT, FULL_VERT, GEAR_FRAG, GEAR_VERT, PLATE_FRAG, SHOW_FRAG } from './shaders';
 
 /**
- * A gear as it is drawn. `turn` is how far it has turned, in turns; `ring` where its pick rests; `flick` how hard a tooth has
- * just flicked the pick; `cut` the teeth gone from each ring, as bits; `over` the ring and tooth a hand is over, or -1;
- * `colour` its own among the eight; `hand` 1 if held, 2 its pick pointed at, 3 its pick held, and half that when only pointed at.
- * A `kind` of 6 is the drive.
+ * A gear as it is drawn. `r` is its radius to the tips of its teeth and `teeth` how many it has; `turn` how far it has
+ * turned, in turns; `bend` how far its striker's tip is pushed aside; `cut` its teeth gone, as bits; `over` the tooth a hand
+ * is over, or -1; `ring` the radius a hand is sizing it to, or 0; `hand` 2 if held, 1 if a hand is near; `flash` how
+ * brightly tooth `struck` shines; `grow` a tooth growing back, `age` for how long; `unit` the size of its teeth;
+ * `style` 0 on the plate, 1 in the pocket, 2 carried; `lift` how far it is lifted.
  */
 export interface GearLook {
-  x: number; y: number; r: number; kind: number; turn: number; ring: number; flick: number; there: number;
-  cut: number[]; over: [number, number]; colour: [number, number, number]; hand: number;
+  x: number; y: number; r: number; kind: number; turn: number; teeth: number; bend: number; there: number;
+  cut: number; over: number; ring: number; hand: number; colour: [number, number, number]; flash: number;
+  struck: number; grow: number; age: number; unit: number; style: number; lift: number;
 }
-/** A chain from one axle to another, round sprockets of radius `r`, which has run `run` units. */
-export interface ChainLook { ax: number; ay: number; bx: number; by: number; r: number; run: number; there: number; link: number }
+/** A tooth that has snapped off, as it falls: where it is, which way it points, how big, what it was and how much is left. */
+export interface ChipLook { x: number; y: number; angle: number; unit: number; kind: number; there: number }
 
-const GEARS = 9;
-const CHAINS = 8;
+const GEARS = 16;
+const CHIPS = 16;
 
-/** Draws the plate, the chains and the gears. Holds no musical state. */
+/** Draws the plate, the gears and the teeth that fall from them. Holds no musical state. */
 export class Scene {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -29,14 +31,17 @@ export class Scene {
   private readonly pace = new Pace(narrow);
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
   private readonly uniforms = {
-    uRes: { value: new THREE.Vector2(1, 1) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uSwing: { value: 0.5 }, uPlate: { value: this.target.texture },
+    uRes: { value: new THREE.Vector2(1, 1) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uSwing: { value: 0.5 },
+    uPlate: { value: this.target.texture }, uUnit: { value: 1 }, uTray: { value: new THREE.Vector4() },
   };
-  private readonly gears = this.instances({ aPlace: 4, aTurn: 4, aCutA: 4, aCutB: 4, aLook: 4 }, GEARS);
-  private readonly chains = this.instances({ aEnds: 4, aRun: 4 }, CHAINS);
+  private readonly gears = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4 }, GEARS);
+  private readonly chips = this.instances({ aWhere: 4, aLook: 4 }, CHIPS);
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, unit: number, tray: [number, number, number, number]) {
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // Colours in the shaders are already display values.
+    this.uniforms.uUnit.value = unit;
+    this.uniforms.uTray.value.set(...tray);
     const look = (vertexShader: string, fragmentShader: string, shadow = 0) =>
       new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: { ...this.uniforms, uShadow: { value: shadow } }, glslVersion: THREE.GLSL3, transparent: true, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
     const full = new THREE.PlaneGeometry(2, 2);
@@ -48,10 +53,9 @@ export class Scene {
     };
     add(this.plate, full, look(FULL_VERT, PLATE_FRAG));
     add(this.scene, full, look(FULL_VERT, SHOW_FRAG));
-    add(this.scene, this.chains.quads, look(CHAIN_VERT, CHAIN_FRAG, 1));
     add(this.scene, this.gears.quads, look(GEAR_VERT, GEAR_FRAG, 1));
-    add(this.scene, this.chains.quads, look(CHAIN_VERT, CHAIN_FRAG));
     add(this.scene, this.gears.quads, look(GEAR_VERT, GEAR_FRAG));
+    add(this.scene, this.chips.quads, look(CHIP_VERT, CHIP_FRAG));
   }
 
   private instances(names: Record<string, number>, most: number) {
@@ -80,7 +84,7 @@ export class Scene {
     this.renderer.setRenderTarget(null);
   }
 
-  draw(dt: number, swing: number, gears: GearLook[], chains: ChainLook[]) {
+  draw(dt: number, swing: number, gears: GearLook[], chips: ChipLook[]) {
     this.uniforms.uSwing.value = swing;
     const fill = ({ quads, rows }: typeof this.gears, count: number, put: (i: number) => number[][]) => {
       for (let i = 0; i < count; i++) put(i).forEach((v, k) => rows[k].array.set(v, i * rows[k].itemSize));
@@ -89,11 +93,11 @@ export class Scene {
     };
     fill(this.gears, Math.min(GEARS, gears.length), (i) => {
       const g = gears[i];
-      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.ring, g.flick, g.there], g.cut.slice(0, 4), [g.cut[4] ?? 0, g.cut[5] ?? 0, ...g.over], [...g.colour, g.hand]];
+      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, g.bend, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, g.flash], [g.struck, g.grow, g.age, g.unit], [g.style, g.lift, 0, 0]];
     });
-    fill(this.chains, Math.min(CHAINS, chains.length), (i) => {
-      const c = chains[i];
-      return [[c.ax, c.ay, c.bx, c.by], [c.r, c.run % (2 * c.link), c.there, c.link]];
+    fill(this.chips, Math.min(CHIPS, chips.length), (i) => {
+      const c = chips[i];
+      return [[c.x, c.y, c.angle, c.unit], [c.kind, c.there, 0, 0]];
     });
     // Before drawing, since it wipes the canvas.
     if (this.pace.step(dt)) this.resize();
