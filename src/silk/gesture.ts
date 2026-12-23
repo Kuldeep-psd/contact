@@ -46,8 +46,10 @@ export class Gesture {
   pinched = false;
   private x = new Steady();
   private y = new Steady();
-  read(marks: Mark[], time: number, stage: { width: number; height: number }) {
-    const gap = far(marks[THUMB], marks[FINGER]) / (far(marks[0], marks[9]) || 1e-6);
+  /** `wide` is the picture's width for its height: the marks are parts of each, so a hand turned would otherwise seem to pinch more or less. */
+  read(marks: Mark[], time: number, stage: { width: number; height: number }, wide = 1) {
+    const flat = (a: Mark, b: Mark) => Math.hypot((a.x - b.x) * wide, a.y - b.y);
+    const gap = flat(marks[THUMB], marks[FINGER]) / (flat(marks[0], marks[9]) || 1e-6);
     this.pinched = gap < (this.pinched ? OPEN : CLOSE);
     const { x, y } = palm(marks);
     const reach = (a: number) => clamp((a - EDGE) / (1 - 2 * EDGE));

@@ -366,7 +366,7 @@ export function silk(shell: Shell): Program {
     pair(before.map(([, s]) => s.palm), palms).forEach((was, i) => {
       const [id, s] = was >= 0 ? before[was] : [--unseen, { gesture: new Gesture(), palm: palms[i], x: 0, y: 0, at: 0, glow: Object.assign(document.createElement('div'), { className: 'glow' }) }] as const;
       const held = s.gesture.pinched;
-      const { x, y, pinched } = s.gesture.read(found[i], time, STAGE);
+      const { x, y, pinched } = s.gesture.read(found[i], time, STAGE, camera.wide);
       const moved = s.at ? Math.hypot(x - s.x, y - s.y) : 0;
       if (!seen.has(id)) canvas.after(s.glow);
       seen.set(id, Object.assign(s, { palm: palms[i], x, y, at: time }));
@@ -381,7 +381,6 @@ export function silk(shell: Shell): Program {
         cloth.poke(u, v, Math.min(0.25, moved / (0.04 * STAGE.width)));
       }
     });
-    for (const [id, s] of seen) if (time - s.at > LOST) gone(id);
   }
   function gone(id: number) {
     lift(id, false, true);
@@ -394,6 +393,7 @@ export function silk(shell: Shell): Program {
   async function setCamera(on: boolean) {
     handsButton.setAttribute('aria-pressed', String(on));
     if (!on) {
+      delete handsButton.dataset.waiting;
       camera.stop();
       for (const id of seen.keys()) gone(id);
       return;
@@ -405,10 +405,12 @@ export function silk(shell: Shell): Program {
       tell((e as Error).message);
       setCamera(false);
     } finally {
-      delete handsButton.dataset.waiting;
+      // Unless it was turned off and on again, and is still waiting.
+      if (camera.on || handsButton.ariaPressed !== 'true') delete handsButton.dataset.waiting;
     }
   }
-  handsButton.onclick = () => setCamera(!camera.on);
+  // By what it shows, so that a second press while the camera is being asked for turns it off.
+  handsButton.onclick = () => setCamera(handsButton.ariaPressed !== 'true');
   document.addEventListener('visibilitychange', () => document.hidden && setCamera(false));
   // So that a picture of hands can be made without one.
   if (import.meta.env.DEV) Object.assign(window, { silkHands: follow });
@@ -557,7 +559,12 @@ export function silk(shell: Shell): Program {
       lights.sort((a, b) => b.level - a.level);
       scene.draw(dt, now, cloth, lights.slice(0, LIGHTS), dyed.map((c) => c.tonic), front, settings.breezeOn ? 1 : 0, hands.size || !hover ? undefined : bandAt(hover.u));
 
-      for (const { x, y, gesture, glow } of seen.values()) {
+      for (const [id, { x, y, gesture, glow, at }] of seen) {
+        // Here, and not only as pictures come, so that a camera that stops lets go too.
+        if (now - at > LOST) {
+          gone(id);
+          continue;
+        }
         const on = shown(x, y);
         glow.style.translate = `${on.x.toFixed(1)}px ${on.y.toFixed(1)}px`;
         glow.classList.toggle('pinched', gesture.pinched);

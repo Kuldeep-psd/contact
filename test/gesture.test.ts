@@ -78,3 +78,16 @@ test('hands are followed by nearness, and a new one is new', () => {
   expect(pair([], [{ x: 0.5, y: 0.5 }])).toEqual([-1]);
   expect(pair([{ x: 0.5, y: 0.5 }], [])).toEqual([]);
 });
+
+test('in a picture wider than it is tall, a hand on its side pinches as an upright one does', () => {
+  // The marks are parts of the picture's width and height, which are not the same length.
+  const wide = 4 / 3;
+  // Its gap is across the picture, so it is given in parts of the height, as its size is.
+  const upright = hand(0.5, 0.5, (CLOSE * 1.1) / wide);
+  const turn = ({ x, y }: Mark) => ({ x: 0.5 + (y - 0.5) / wide, y: 0.5 - (x - 0.5) * wide });
+  expect(new Gesture().read(upright, 0, STAGE, wide).pinched).toBe(false);
+  expect(new Gesture().read(upright.map(turn), 0, STAGE, wide).pinched).toBe(false);
+  const closed = hand(0.5, 0.5, (CLOSE * 0.9) / wide);
+  expect(new Gesture().read(closed, 0, STAGE, wide).pinched).toBe(true);
+  expect(new Gesture().read(closed.map(turn), 0, STAGE, wide).pinched).toBe(true);
+});

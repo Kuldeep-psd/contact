@@ -29,6 +29,11 @@ export class Camera {
   /** Called with every new picture: the marks of each hand in it, and seconds on the page's clock. */
   constructor(private seen: (hands: Mark[][], time: number) => void) {}
 
+  /** The picture's width for its height. */
+  get wide() {
+    return this.video.videoWidth / this.video.videoHeight || 4 / 3;
+  }
+
   get on() {
     return !!this.stream;
   }
