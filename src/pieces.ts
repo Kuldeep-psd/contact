@@ -1,0 +1,250 @@
+import { read, type Arrangement } from './arrangement';
+import { count } from './count';
+import { PROGRAMS } from './programs';
+import { download, tell } from './recording';
+import { STAGE } from './stage';
+import type { ProgramId } from './synth/worklet';
+
+interface Built { slug: string; name: string }
+/** Made with Contact, best first. Each is in public/pieces/<program>/<slug>.<stage>.contact, with its picture beside it. */
+export const BUILT: Record<ProgramId, Built[]> = {
+  grass: [
+    { slug: 'first-light', name: 'First light' },
+    { slug: 'dorian-walk', name: 'Dorian walk' },
+    { slug: 'two-clocks', name: 'Two clocks' },
+  ],
+  ice: [
+    { slug: 'low-bows', name: 'Low bows' },
+    { slug: 'two-stones', name: 'Two stones' },
+    { slug: 'chimes', name: 'Chimes' },
+  ],
+  silk: [
+    { slug: 'evensong', name: 'Evensong' },
+    { slug: 'lanterns', name: 'Lanterns' },
+    { slug: 'first-snow', name: 'First snow' },
+  ],
+  beads: [
+    { slug: 'stairs', name: 'Stairs' },
+    { slug: 'dotted', name: 'Dotted' },
+    { slug: 'bells', name: 'Two bells' },
+  ],
+  ink: [
+    { slug: 'slow-bloom', name: 'Slow bloom' },
+    { slug: 'bright-current', name: 'Bright current' },
+    { slug: 'night-pool', name: 'Night pool' },
+  ],
+  gears: [
+    { slug: 'clockwork', name: 'Clockwork' },
+    { slug: 'footwork', name: 'Footwork' },
+    { slug: 'fives-and-sevens', name: 'Fives and sevens' },
+    { slug: 'drunk-walk', name: 'Drunk walk' },
+    { slug: 'one-tooth', name: 'One tooth' },
+  ],
+  tape: [
+    { slug: 'music-box-drift', name: 'Music box drift' },
+    { slug: 'back-room', name: 'Back room' },
+    { slug: 'out-of-step', name: 'Out of step' },
+  ],
+  wire: [
+    { slug: 'porch-light', name: 'Porch light' },
+    { slug: 'slow-burn', name: 'Slow burn' },
+    { slug: 'morning-raga', name: 'Morning raga' },
+  ],
+};
+
+/** One of yours, kept in this browser. */
+interface Kept { id: string; name: string; made: number; picture: string; arrangement: Arrangement }
+const STORE = 'contact-pieces';
+
+export interface PiecesHost {
+  program(): ProgramId;
+  stage: Arrangement['stage'];
+  arrangement(): Arrangement;
+  /** A small picture of the stage as it is now. */
+  picture(): Promise<string>;
+  open(a: Arrangement, name: string): Promise<void>;
+  /** A program as it first opens. */
+  fresh(p: ProgramId): Promise<void>;
+  openFile(file: File): void;
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+const base = `${import.meta.env.BASE_URL}pieces`;
+
+/** The panel behind the Pieces tab: ours to start from, for the program on screen, and yours. */
+export class Pieces {
+  private showing: ProgramId;
+  private kept: Kept[] = [];
+  /** The last one opened, marked as playing. */
+  private now = '';
+
+  constructor(private host: PiecesHost) {
+    // Nothing is chosen yet when the page starts: it follows as soon as something is.
+    this.showing = host.program() ?? 'grass';
+    // Each picture has the stage's shape.
+    $('pieces').style.setProperty('--shape', `${STAGE.width} / ${STAGE.height}`);
+    $('pieces').style.setProperty('--card', STAGE.width > STAGE.height ? '200px' : '112px');
+    try {
+      const all = JSON.parse(localStorage.getItem(STORE) ?? '[]');
+      if (Array.isArray(all)) this.kept = all.filter((k) => k && typeof k.id === 'string' && k.arrangement);
+    } catch { /* Unreadable or blocked storage: there are none. */ }
+    $('keep-this').onclick = () => void this.keep();
+    $('open').onclick = () => $('file').click();
+    ($('file') as HTMLInputElement).onchange = ({ target }) => {
+      const input = target as HTMLInputElement;
+      if (input.files?.[0]) host.openFile(input.files[0]);
+      input.value = '';
+    };
+    this.show(this.showing);
+    this.drawYours();
+  }
+
+  /** The program on screen changed: these are its own. */
+  follow(p: ProgramId) {
+    this.show(p);
+  }
+
+  private show(p: ProgramId) {
+    this.showing = p;
+    const shelf = $('ours').querySelector('.shelf')!;
+    const first = this.card(`${p}/default`, el('img', { src: `${base}/${p}/default.${this.host.stage}.webp`, alt: '', loading: 'lazy', decoding: 'async' }), 'Default', '', () => this.host.fresh(p));
+    first.style.setProperty('--sky', PROGRAMS[p].sky);
+    shelf.replaceChildren(first, ...BUILT[p].map((piece) => {
+      const at = `${base}/${p}/${piece.slug}.${this.host.stage}`;
+      const card = this.card(`${p}/${piece.slug}`, el('img', { src: `${at}.webp`, alt: '', loading: 'lazy', decoding: 'async' }), piece.name, '', async () => {
+        const text = await fetch(`${at}.contact`).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+        if (!text) return void tell(`${piece.name} could not be loaded. Check the connection and try again.`);
+        count('Opened piece');
+        await this.host.open(read(text, PROGRAMS), piece.name);
+      });
+      card.style.setProperty('--sky', PROGRAMS[p].sky);
+      return card;
+    }));
+  }
+
+  private card(id: string, picture: HTMLElement, name: string, about: string, open: () => Promise<void>, ...acts: HTMLElement[]) {
+    const go = el('button', { type: 'button', className: 'go' }, el('span', { className: 'picture' }, picture), el('b', { textContent: name }), ...(about ? [el('span', { className: 'about', textContent: about })] : []));
+    go.onclick = async () => {
+      go.classList.add('opening');
+      try {
+        await open();
+        this.now = id;
+        this.mark();
+      } finally {
+        go.classList.remove('opening');
+      }
+    };
+    const card = el('article', { className: 'card' }, go, ...(acts.length ? [el('div', { className: 'acts' }, ...acts)] : []));
+    card.dataset.id = id;
+    card.classList.toggle('now', id === this.now);
+    return card;
+  }
+
+  private mark() {
+    for (const c of document.querySelectorAll<HTMLElement>('#pieces .card')) c.classList.toggle('now', c.dataset.id === this.now);
+  }
+
+  private drawYours() {
+    const shelf = $('yours').querySelector('.shelf')!;
+    const mine = this.kept.filter((k) => k.arrangement.stage === this.host.stage);
+    if (!mine.length) return void shelf.replaceChildren(el('p', { className: 'empty', textContent: 'Save what you have set up to come back to it here. It stays in this browser. Open file brings in a .contact file.' }));
+    shelf.replaceChildren(...mine.map((k) => {
+      const act = (label: string, mark: string, then: () => void) => {
+        const b = el('button', { type: 'button', title: label, ariaLabel: `${label}: ${k.name}`, textContent: mark });
+        b.onclick = then;
+        return b;
+      };
+      const card = this.card(k.id, el('img', { src: k.picture, alt: '' }), k.name, `${PROGRAMS[k.arrangement.program].name}, ${when(k.made)}`, () => this.host.open(k.arrangement, k.name),
+        act('Rename', '✎', () => this.rename(k)),
+        act('Save as a file', '↓', () => {
+          // Not called JSON, or some browsers would add that to its name.
+          download(new Blob([JSON.stringify(k.arrangement)], { type: 'application/octet-stream' }), `${k.name}.contact`);
+          count('Saved arrangement');
+        }),
+        act('Remove', '×', () => this.remove(k)),
+      );
+      return card;
+    }));
+  }
+
+  private async keep() {
+    const a = this.host.arrangement();
+    const { key, scale } = a.settings;
+    const first = `${PROGRAMS[a.program].name} in ${key} ${scale}`;
+    let name = first;
+    for (let n = 2; this.kept.some((k) => k.name === name); n++) name = `${first} ${n}`;
+    const k: Kept = { id: `mine-${Date.now().toString(36)}`, name, made: Date.now(), picture: await this.host.picture(), arrangement: a };
+    if (!this.store([k, ...this.kept]))
+      return void tell('This browser has no room left to keep it. Remove one of yours, or save this as a file.', 'Save as a file', () => download(new Blob([JSON.stringify(a)], { type: 'application/octet-stream' }), `${name}.contact`));
+    this.now = k.id;
+    this.drawYours();
+    count('Saved piece');
+    tell(`Saved as ${name}.`, 'Rename', () => this.rename(k));
+  }
+
+  private rename(k: Kept) {
+    const card = document.querySelector<HTMLElement>(`#yours .card[data-id='${k.id}']`);
+    const shown = card?.querySelector('b');
+    if (!card || !shown) return;
+    const input = document.createElement('input');
+    Object.assign(input, { value: k.name, ariaLabel: 'Name', maxLength: 60 });
+    let ended = false;
+    const done = (keep: boolean) => {
+      // Enter takes it away, which blurs it too.
+      if (ended) return;
+      ended = true;
+      const name = input.value.trim();
+      if (keep && name && name !== k.name) {
+        k.name = name;
+        this.store(this.kept);
+      }
+      this.drawYours();
+    };
+    input.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') done(true);
+      if (e.key === 'Escape') done(false);
+    };
+    input.onblur = () => done(true);
+    // Not inside the button, which would open it.
+    const naming = document.createElement('div');
+    naming.className = 'go naming';
+    naming.append(card.querySelector('.picture')!, input);
+    card.querySelector('.go')!.replaceWith(naming);
+    input.focus();
+    input.select();
+  }
+
+  private remove(k: Kept) {
+    const at = this.kept.indexOf(k);
+    if (!this.store(this.kept.filter((o) => o !== k))) return;
+    this.drawYours();
+    tell(`${k.name} removed.`, 'Undo', () => {
+      this.kept.splice(Math.min(at, this.kept.length), 0, k);
+      this.store(this.kept);
+      this.drawYours();
+    }).className = 'back';
+  }
+
+  private store(all: Kept[]) {
+    try {
+      localStorage.setItem(STORE, JSON.stringify(all));
+      this.kept = all;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function when(t: number) {
+  const days = Math.floor((Date.now() - t) / 864e5);
+  if (days < 1) return 'today';
+  if (days < 2) return 'yesterday';
+  return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}

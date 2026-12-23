@@ -408,7 +408,7 @@ nav button:disabled { opacity: 0.45; cursor: default; background: none; }
 .switch::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; border: 1.5px solid currentColor; }
 .switch[aria-pressed='true']::before { background: currentColor; }
 .switch[aria-pressed='false'] { color: var(--ink-soft); }
-.switch[aria-pressed='true'], #tune[aria-expanded='true'] { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.switch[aria-pressed='true'] { background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .touch { display: none; }
 /* Fingers cannot hover. */
 @media (hover: none) { #hover, .mouse { display: none; } .touch { display: inline; } }
@@ -429,12 +429,6 @@ body[data-program='beads']:has(#notices > *) #hint { visibility: hidden; }
 /* These are too busy to read against. */
 body:is([data-program='ice'], [data-program='silk'], [data-program='beads'], [data-program='gears'], [data-program='tape']) #hint { width: fit-content; max-width: calc(100% - 2 * var(--left, 0px) - 48px); margin: 0 auto; padding: 12px 22px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
 
-#panel {
-  position: fixed; inset: 72px max(12px, env(safe-area-inset-right)) calc(var(--drawer, 0px) + max(12px, env(safe-area-inset-bottom))) auto; width: 304px; overflow-y: auto; overscroll-behavior: contain;
-  padding: 4px 20px 20px; border-radius: 14px; background: var(--haze); visibility: hidden; opacity: 0; transform: translateX(16px);
-  transition: opacity 0.16s, transform 0.16s, visibility 0.16s; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
-}
-#panel.open { visibility: visible; opacity: 1; transform: none; }
 /* What lies under the stage. */
 #tabs { position: fixed; left: 50%; bottom: var(--drawer, 0px); padding-bottom: env(safe-area-inset-bottom); transform: translateX(-50%); display: flex; border-radius: 12px 12px 0 0; overflow: hidden; background: var(--panel); color: var(--panel-ink); }
 .drawn #tabs { padding-bottom: 0; }
@@ -524,13 +518,9 @@ input[type='range']::-webkit-slider-runnable-track { height: 3px; border-radius:
 input[type='range']::-moz-range-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--ink) var(--fill), var(--line) var(--fill)); }
 input[type='range']::-webkit-slider-thumb { appearance: none; width: 8px; height: 20px; margin-top: -8.5px; border-radius: 4px; background: var(--ink); }
 input[type='range']::-moz-range-thumb { width: 8px; height: 20px; border: 0; border-radius: 4px; background: var(--ink); }
-#panel p { color: var(--ink-soft); font-size: 14px; margin: 4px 0 8px; }
 kbd { font: inherit; font-weight: 600; color: var(--ink); }
 #midi, #reset { min-height: 40px; padding: 0 14px; border-radius: 8px; background: var(--haze-deep); font-weight: 550; }
 #midi:hover, #reset:hover { background: color-mix(in srgb, var(--haze-deep), var(--ink) 10%); }
-#reset { margin-top: 14px; width: 100%; }
-#panel a { color: inherit; text-underline-offset: 3px; }
-#panel > p { margin: 14px 0 0; text-align: center; }
 /* Fingers need more room than a mouse. */
 @media (pointer: coarse) {
   input[type='range'] { height: 32px; }
@@ -561,10 +551,8 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
   nav button { min-height: 44px; padding: 0 12px; }
   nav button:hover { background: none; }
   .switch[aria-pressed='false'] { color: inherit; opacity: 0.75; }
-  .switch[aria-pressed='true'], #tune[aria-expanded='true'] { background: color-mix(in srgb, var(--panel-ink) 20%, transparent); }
-  #panel { width: auto; left: 12px; bottom: max(calc(74px + env(safe-area-inset-bottom)), calc(var(--drawer, 0px) + 12px)); }
+  .switch[aria-pressed='true'] { background: color-mix(in srgb, var(--panel-ink) 20%, transparent); }
   #tabs { left: auto; right: 12px; padding-bottom: 0; transform: none; bottom: max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)); border-radius: 12px; }
-  body:has(#panel.open) #tabs { visibility: hidden; }
   .drawn #tabs { border-radius: 12px 12px 0 0; }
   .drawn nav { background: var(--panel); padding-top: 10px; }
   #recorder { padding: 16px 16px calc(74px + env(safe-area-inset-bottom)); }
@@ -590,7 +578,7 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 }
 @media (max-width: 400px) and (hover: hover) { nav button { padding: 0 5px; } }
 @media (max-width: 440px) { body:is([data-program='beads'], [data-program='gears']) nav button { padding: 0 7px; font-size: 14px; } }
-@media (prefers-reduced-motion: reduce) { #panel, #hint { transition: none; } #hands[data-waiting] { animation: none; opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { #hint { transition: none; } #hands[data-waiting] { animation: none; opacity: 0.6; } }
 
 /*
  * The Ghost's switch is a small living orb, moving as the player it is now does: quick on Electric, slow and
@@ -625,3 +613,153 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
   content: ''; display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5h11M6.5 4.5V3a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v1.5M4 4.5l.7 8.6a1 1 0 0 0 1 .9h4.6a1 1 0 0 0 1-.9l.7-8.6M6.7 7v4.5M9.3 7v4.5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
+
+/*
+ * Tune and Pieces open under the stage, as Sound and Record do. Tune: the key as a ring of the twelve notes with the
+ * scale's lit, the scales beside it, the tempo to drag or tap, then the program's own sound, and the rest.
+ */
+#panel, #pieces {
+  position: fixed; inset: auto 0 0; padding: 16px var(--edge) max(16px, env(safe-area-inset-bottom)); background: var(--panel); color: var(--panel-ink); color-scheme: dark;
+  --ink: var(--panel-ink); --ink-soft: var(--panel-soft); --line: color-mix(in srgb, var(--panel-ink) 22%, transparent); --haze-deep: var(--chip);
+}
+:is(#panel, #pieces) :focus-visible { outline-color: var(--panel-ink); }
+:is(#panel, #pieces) h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 10px; }
+/*
+ * Tune uses the whole width: the key ring, the scales beside it, the tempo, then the program's own groups stretching to
+ * fill what is left, and what else there is at the end. Narrower, the scales tuck into the ring and the rest goes under
+ * the tempo. No part scrolls, and none is cut off.
+ */
+#panel { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: 'key tempo controls'; align-items: start; gap: 20px 40px; }
+#tuner { display: contents; }
+#tuner .key { grid-area: key; }
+#tuner .tempo { grid-area: tempo; }
+#controls { grid-area: controls; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 380px)); gap: 20px 40px; }
+.turn { display: grid; grid-template: 224px / 224px auto; column-gap: 28px; }
+.ring { grid-area: 1 / 1; position: relative; transition: opacity 0.18s, scale 0.18s; }
+.ring button {
+  position: absolute; width: 34px; height: 34px; translate: -50% -50%; border-radius: 50%; font-size: 13px; font-weight: 600;
+  color: color-mix(in srgb, var(--panel-soft) 55%, transparent); transition: background 0.15s, color 0.15s, scale 0.12s;
+}
+.ring button.in { background: var(--chip); color: var(--panel-ink); }
+.ring button:hover { background: var(--chip-up); color: var(--panel-ink); }
+.ring button[aria-checked='true'] { background: var(--panel-ink); color: var(--panel); }
+.ring button:active { scale: 0.9; }
+.middle { grid-area: 1 / 1; place-self: center; display: grid; justify-items: center; gap: 2px; width: 140px; margin: 0; text-align: center; transition: opacity 0.18s; }
+.middle b { font-size: 38px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
+.middle .scale { display: flex; align-items: center; }
+.middle button { min-height: 30px; border-radius: 8px; color: var(--panel-soft); font-size: 13px; font-weight: 550; line-height: 1.15; }
+.middle .name { max-width: 84px; padding: 2px 4px; text-wrap: balance; }
+.middle .flip { width: 26px; font-size: 18px; }
+.middle button:hover { background: var(--chip); color: var(--panel-ink); }
+.middle button:active { scale: 0.92; }
+.scales { grid-area: 1 / 2; display: grid; grid-template-columns: auto auto; align-content: start; gap: 1px 4px; }
+.scales button { min-height: 27px; padding: 0 10px; border-radius: 7px; color: var(--panel-soft); font-size: 14px; font-weight: 550; text-align: left; white-space: nowrap; transition: background 0.15s, color 0.15s; }
+.scales button:hover { background: var(--chip); color: var(--panel-ink); }
+.scales [aria-checked='true'], .scales [aria-checked='true']:hover { background: var(--panel-ink); color: var(--panel); }
+.scales button:active { scale: 0.96; }
+/* With the scales beside it, the ring's middle names the scale and does not change it. */
+.middle .flip { display: none; }
+.middle .name { pointer-events: none; }
+.tempo { display: flex; flex-direction: column; align-items: flex-start; width: 160px; }
+.bpm { display: flex; align-items: baseline; gap: 6px; margin: 0; }
+.bpm b { font-size: 52px; font-weight: 600; letter-spacing: -0.045em; line-height: 1; font-variant-numeric: tabular-nums; }
+.bpm span { color: var(--panel-soft); font-weight: 550; }
+.speed { width: 100%; margin-top: 12px; }
+.usual { display: flex; gap: 2px; margin: 6px 0 0 -6px; }
+.usual button { min-height: 28px; padding: 0 6px; border-radius: 7px; color: var(--panel-soft); font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.usual button:hover { background: var(--chip); color: var(--panel-ink); }
+.usual [aria-pressed='true'], .usual [aria-pressed='true']:hover { background: var(--panel-ink); color: var(--panel); }
+.usual button:active { scale: 0.92; }
+.usual button { position: relative; }
+.usual .first::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; translate: -50% 0; border-radius: 50%; background: currentColor; opacity: 0.7; }
+/* The program's own, a line each: name, slider and value, or name and choice. */
+#controls fieldset { min-width: 0; padding: 0; }
+#controls legend { font-size: 16px; margin-bottom: 8px; }
+#controls .row { clear: both; grid-template-columns: 92px minmax(0, 1fr) 52px; column-gap: 10px; min-height: 28px; padding: 2px 0; }
+#controls .row > * { grid-row: 1; }
+#controls .name { grid-column: 1; font-size: 14px; line-height: 1.15; }
+#controls .row input { grid-column: 2; height: 22px; }
+#controls .value { grid-column: 3; text-align: right; font-size: 13px; white-space: nowrap; }
+#controls .row select { grid-column: 2 / 4; justify-self: start; min-width: 0; max-width: 100%; width: 180px; padding: 3px 4px 3px 8px; font-size: 13px; }
+/* What the tuner shows is not shown twice. */
+#controls .row:is([data-id='key'], [data-id='scale'], [data-id='bpm']) { display: none; }
+#controls fieldset:not(:has(.row:not([data-id='key'], [data-id='scale'], [data-id='bpm']))) { display: none; }
+/* The rest, as buttons. */
+#more { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 176px; padding-top: 22px; }
+#more button { min-height: 34px; padding: 0 14px; border-radius: 9px; background: var(--chip); font-size: 14px; font-weight: 550; text-align: left; }
+#more button:hover { background: var(--chip-up); }
+#more p { margin: 0; color: var(--panel-soft); font-size: 12px; }
+#more p:empty { display: none; }
+#more a { margin-top: 4px; color: var(--panel-soft); font-size: 12px; text-underline-offset: 3px; }
+@media (max-width: 1499px) {
+  /* The scales tuck into the ring: flip through them in its middle, or press the name for all of them in its place. */
+  .turn { grid-template-columns: 224px; }
+  .scales { grid-area: 1 / 1; align-content: center; opacity: 0; visibility: hidden; scale: 0.96; transition: opacity 0.18s, scale 0.18s, visibility 0.18s; }
+  .scales button { min-height: 27px; padding: 0 8px; font-size: 13px; }
+  .listing .ring, .listing .middle { opacity: 0; visibility: hidden; }
+  .listing .ring { scale: 1.04; }
+  .listing .scales { opacity: 1; visibility: visible; scale: 1; }
+  .middle .flip { display: block; }
+  .middle .name { pointer-events: auto; }
+}
+@media (max-width: 1499px) and (min-width: 701px) {
+  #more { width: 160px; padding-top: 16px; gap: 4px; }
+  #more button { min-height: 30px; padding: 0 10px; font-size: 13px; }
+}
+@media (max-width: 1100px) and (min-width: 701px) {
+  #panel { column-gap: 28px; }
+  #controls { column-gap: 24px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  #controls .row { grid-template-columns: 80px minmax(0, 1fr) 48px; }
+}
+#help {
+  width: min(640px, calc(100vw - 32px)); max-height: min(70dvh, 720px); margin: auto; overflow-y: auto; padding: 22px 28px 26px; border: 0; border-radius: 16px;
+  background: var(--panel); color: var(--panel-ink); box-shadow: 0 12px 48px #0008;
+}
+#help::backdrop { background: #0005; }
+#help h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 6px; }
+#help p { margin: 10px 0 0; color: var(--panel-soft); line-height: 1.45; text-wrap: pretty; }
+#help kbd { color: var(--panel-ink); }
+
+/* Pieces: ours, for whichever program, and yours, each a picture of it with its name. */
+#pieces { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 40px; }
+#pieces section { min-width: 0; }
+#pieces header { position: static; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0; margin-bottom: 12px; pointer-events: auto; }
+#pieces header h2 { margin: 0; }
+#pieces .acts:not(.card .acts) { display: flex; gap: 8px; }
+#pieces header button:not([role]) { min-height: 34px; padding: 0 14px; border-radius: 9px; background: var(--chip); font-weight: 550; white-space: nowrap; }
+#pieces header button:not([role]):hover { background: var(--chip-up); }
+#pieces #keep-this { background: var(--panel-ink); color: var(--panel); }
+#pieces #keep-this:hover { background: #fff; }
+.shelf { display: flex; gap: 14px; overflow-x: auto; padding: 2px 2px 6px; margin: -2px -2px 0; scroll-snap-type: x proximity; }
+.card { position: relative; flex: none; width: calc(var(--card, 200px)); scroll-snap-align: start; }
+.card .go { display: grid; width: 100%; padding: 0; text-align: left; border-radius: 12px; }
+.picture { display: block; aspect-ratio: var(--shape, 1920 / 1012); margin-bottom: 8px; border-radius: 10px; overflow: hidden; background: var(--sky, var(--chip)); transition: scale 0.18s, box-shadow 0.18s, opacity 0.18s; }
+.picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.go:hover .picture { scale: 1.03; }
+.go:active .picture { scale: 0.97; }
+.go.opening .picture { opacity: 0.6; }
+.card b { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card.now b::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #f0cd74; vertical-align: 1px; }
+.card .about { color: var(--panel-soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity 0.15s; }
+.card:hover .acts, .card:focus-within .acts { opacity: 1; }
+.card .acts button { width: 30px; height: 30px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 82%, transparent); color: var(--panel-ink); font-size: 15px; line-height: 1; }
+.card .acts button:hover { background: var(--panel); }
+.naming input { width: 100%; padding: 4px 6px; border: 0; border-radius: 6px; background: var(--chip); color: var(--panel-ink); font: inherit; font-size: 15px; font-weight: 600; }
+.shelf .empty { max-width: 36ch; margin: 0; color: var(--panel-soft); font-size: 14px; line-height: 1.4; }
+@media (pointer: coarse) { .card .acts { opacity: 1; } }
+@media (max-width: 1100px) { #pieces { grid-template-columns: 1fr; gap: 18px; } }
+@media (max-width: 700px) {
+  #panel, #pieces { padding: 14px 16px calc(78px + env(safe-area-inset-bottom)); height: 54dvh; overflow-y: auto; }
+  #panel { grid-template-columns: 1fr; grid-template-areas: 'key' 'tempo' 'controls' 'more'; gap: 22px; }
+  .tempo { width: auto; }
+  #controls { grid-template-columns: 1fr; }
+  #controls .row { min-height: 40px; }
+  #more { width: auto; padding-top: 0; }
+  #pieces header { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) { .picture, .ring button, .scales button { transition: none; } .tap.hit { animation: none; } }
+
+/* No scrollbars anywhere: what has more than fits still moves with a finger, wheel or trackpad. */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }

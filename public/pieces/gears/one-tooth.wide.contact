@@ -1,0 +1,53 @@
+{
+  "contact": 1,
+  "program": "gears",
+  "stage": "wide",
+  "settings": {
+    "key": "Ab",
+    "scale": "lydian",
+    "temperament": "just",
+    "a4": 432,
+    "volume": 0.8,
+    "bpm": 50,
+    "tone": 0.15,
+    "space": 1,
+    "turning": true,
+    "kind": "kick",
+    "names": "none",
+    "swing": 0.5
+  },
+  "kept": {
+    "kind": "keys",
+    "turning": true,
+    "gears": [
+      {
+        "kind": "bass",
+        "teeth": 2,
+        "snapped": [
+          2,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      },
+      {
+        "kind": "keys",
+        "teeth": 12,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          3967,
+          -1
+        ],
+        "step": 1
+      }
+    ],
+    "parts": []
+  }
+}

@@ -5,6 +5,7 @@ import { count, startCounting } from './count';
 import { coarse, LATENCY, narrow, POLYPHONY } from './device';
 import { connectMidi } from './midi';
 import { buildPanel } from './panel';
+import { Pieces } from './pieces';
 import type { Program, Shell } from './program';
 import { PROGRAMS } from './programs';
 import { Recording, tell } from './recording';
@@ -14,6 +15,7 @@ import { Synth } from './synth/synth';
 import type { ProgramId } from './synth/worklet';
 import { Recorder } from './take';
 import { Tempo } from './tempo';
+import { buildTuner } from './tuner';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -30,11 +32,12 @@ let woken = -10;
 const drawer = $('scope');
 const recorderEl = $('recorder');
 const panel = $('panel');
+const piecesEl = $('pieces');
+/** The panels under the stage, one open at a time, and their tabs. */
+const DRAWERS = [[piecesEl, 'pieces-tab'], [panel, 'tune'], [drawer, 'sound'], [recorderEl, 'recording']] as const;
 const shell: Shell = {
   synth, clock, tempo: new Tempo(), woken: () => woken, watching: () => !drawer.hidden,
-  touched() {
-    if (innerWidth < 700 && !panel.inert) openPanel(false);
-  },
+  touched() {},
   renamed() {
     if (program) label();
   },
@@ -58,7 +61,7 @@ function label() {
 /** The height of the panel that is open. */
 let taken = 0;
 function layout() {
-  taken = drawer.offsetHeight + recorderEl.offsetHeight;
+  taken = DRAWERS.reduce((sum, [d]) => sum + d.offsetHeight, 0);
   const { above, ...place } = framed(innerWidth, innerHeight, taken, $('head').offsetHeight);
   document.body.classList.toggle('above', above);
   for (const [name, n] of [['drawer', taken], ['left', place.left], ['top', place.top], ['tall', place.height]] as const) document.body.style.setProperty(`--${name}`, `${n}px`);
@@ -88,6 +91,12 @@ function undoable(text: string, act: () => void) {
 }
 
 let syncPanel = () => {};
+/** One setting, set by hand in the Tune panel. */
+function setting(k: string, v: unknown) {
+  Object.assign(program.settings, { [k]: v });
+  change(k);
+  recorder.note({ do: 'set', with: [k, v] });
+}
 async function choose(next: ProgramId) {
   if (next === id) return;
   // A recording is of one program.
@@ -119,11 +128,13 @@ async function choose(next: ProgramId) {
   document.body.classList.toggle('fresh', !!last && !known);
   // The key, the tempo and the rest of what they share come along.
   if (last) for (const k of Object.keys(COMMON) as (keyof typeof COMMON)[]) Object.assign(program.settings, { [k]: last.settings[k] });
-  syncPanel = buildPanel($('controls'), program.groups, program.settings, (k, v) => {
-    Object.assign(program.settings, { [k]: v });
-    change(k);
-    recorder.note({ do: 'set', with: [k, v] });
-  });
+  const controls = buildPanel($('controls'), program.groups, program.settings, setting);
+  const tuned = buildTuner($('tuner'), program, setting, $('more'));
+  syncPanel = () => {
+    controls();
+    tuned.sync();
+  };
+  pieces.follow(next);
   drawer.replaceChildren(...program.scope.parts);
   $('program').textContent = PROGRAMS[next].name;
   for (const b of $('programs').children) b.ariaChecked = String((b as HTMLElement).dataset.program === next);
@@ -194,7 +205,7 @@ programs.onkeydown = (e) => {
 /** Opens one of the panels at the bottom, or shuts it. There is room for one at a time. */
 function openDrawer(which: HTMLElement) {
   const open = !!which.hidden;
-  for (const [panel, tab] of [[drawer, 'sound'], [recorderEl, 'recording']] as const) {
+  for (const [panel, tab] of DRAWERS) {
     panel.hidden = panel !== which || !open;
     $(tab).setAttribute('aria-expanded', String(!panel.hidden));
   }
@@ -212,22 +223,16 @@ $('recording').onclick = () => {
   recording.show();
 };
 
-const tune = $<HTMLButtonElement>('tune');
-const openPanel = (open: boolean) => {
-  if (!open && panel.contains(document.activeElement) && !byPointer) tune.focus();
-  panel.inert = !open;
-  panel.classList.toggle('open', open);
-  for (const b of [tune, $('place')]) b.setAttribute('aria-expanded', String(open));
-};
-openPanel(false);
-tune.onclick = () => openPanel(panel.inert);
+$('tune').onclick = () => openDrawer(panel);
+$('pieces-tab').onclick = () => openDrawer(piecesEl);
+// The key and scale at the top open Tune at them.
 $('place').onclick = () => {
-  openPanel(panel.inert);
-  const notes = [...panel.querySelectorAll('fieldset')].find((f) => f.querySelector('.name')?.textContent === 'Key');
-  if (notes && !panel.inert) panel.scrollTop = notes.offsetTop;
+  if (panel.hidden) openDrawer(panel);
+  panel.querySelector<HTMLElement>('.ring [aria-checked=true]')?.focus();
 };
-$('reset').onclick = () =>
-  undoable('Everything is as it first was.', () => {
+/** Everything as it was when the program was first opened. */
+const reset = (said: string) =>
+  undoable(said, () => {
     recorder.note({ do: 'stop' });
     program.stop();
     recorder.note({ do: 'reset' });
@@ -235,6 +240,7 @@ $('reset').onclick = () =>
     syncPanel();
     change();
   });
+$('reset').onclick = () => reset('Everything is as it first was.');
 
 // ---- Recording ----
 
@@ -250,8 +256,6 @@ const recording: Recording = new Recording({
   },
   hush: (on) => synth.hush(on),
   title,
-  arrangement: () => arrangement(),
-  openFile: (file) => void openFile(file),
 });
 
 /** The program on screen was played, by hand or by key. */
@@ -322,7 +326,7 @@ function handOver(text?: string) {
     return null;
   }
 }
-async function open(a: Arrangement) {
+async function open(a: Arrangement, name = `${PROGRAMS[a.program].name} arrangement`) {
   if (a.stage !== STAGE_NAME) {
     const made = `This was made on a ${a.stage === 'tall' ? 'phone' : 'computer or tablet'}.`;
     // The stage is settled when the page opens, so the file is handed to the next one.
@@ -338,7 +342,7 @@ async function open(a: Arrangement) {
   if (id !== a.program) return;
   const was = arrangement();
   await setUp(a);
-  tell(`${PROGRAMS[a.program].name} arrangement opened.`, 'Undo', () => {
+  tell(`${name} opened.`, 'Undo', () => {
     void (async () => {
       await setUp(was);
       await choose(from);
@@ -355,6 +359,22 @@ async function openFile(file: File) {
     tell((e as Error).message);
   }
 }
+let snap: ((url: string) => void) | undefined;
+const pieces = new Pieces({
+  program: () => id,
+  stage: STAGE_NAME,
+  arrangement: () => arrangement(),
+  // Taken just after the stage is drawn, while what was drawn is still there to read.
+  picture: () => new Promise((done) => (snap = done)),
+  open: async (a, name) => {
+    await open(a, name);
+  },
+  fresh: async (p) => {
+    await choose(p);
+    if (id === p) reset(`${PROGRAMS[p].name} is as it first opens.`);
+  },
+  openFile: (file) => void openFile(file),
+});
 const carries = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
 addEventListener('dragover', (e) => {
   if (!carries(e)) return;
@@ -412,10 +432,10 @@ addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || !programs.hidden) return;
   const on = (what: string) => (e.target as HTMLElement).matches(what);
   if (e.code === 'Escape') {
-    if (!panel.inert) return openPanel(false);
-    const shut = !recorderEl.hidden && !recorder.on ? recorderEl : drawer.contains(e.target as Node) ? drawer : undefined;
+    // Tune and Pieces close; the Sound panel only from inside it, as it is often left open to watch.
+    const shut = [panel, piecesEl].find((d) => !d.hidden) ?? (!recorderEl.hidden && !recorder.on ? recorderEl : drawer.contains(e.target as Node) ? drawer : undefined);
     if (shut) {
-      if (shut.contains(e.target as Node)) $(shut === drawer ? 'sound' : 'recording').focus();
+      if (shut.contains(e.target as Node)) $(DRAWERS.find(([d]) => d === shut)![1]).focus();
       return openDrawer(shut);
     }
     return undoable('Everything stopped.', () => {
@@ -534,6 +554,13 @@ function frame() {
   const dt = Math.min(0.25, now - last);
   last = now;
   program.draw(dt, now);
+  if (snap) {
+    const stage = stageOf() as HTMLCanvasElement;
+    const small = Object.assign(document.createElement('canvas'), { width: 400, height: Math.round((400 * stage.height) / stage.width) });
+    small.getContext('2d')!.drawImage(stage, 0, 0, small.width, small.height);
+    snap(small.toDataURL('image/webp', 0.8));
+    snap = undefined;
+  }
   if (!drawer.hidden) program.scope.draw(now);
   const text = program.readout(now);
   if (text !== shown) readout.textContent = shown = text;
@@ -544,9 +571,8 @@ function frame() {
 
 let resizing = 0;
 // The panels grow and shrink with what is in them. The stage follows at the start of a frame, as it is blank until it is drawn again.
-const measured = new ResizeObserver(() => (grown = drawer.offsetHeight + recorderEl.offsetHeight !== taken));
-measured.observe(drawer);
-measured.observe(recorderEl);
+const measured = new ResizeObserver(() => (grown = DRAWERS.reduce((sum, [d]) => sum + d.offsetHeight, 0) !== taken));
+for (const [d] of DRAWERS) measured.observe(d);
 // What is only drawn when the size changes is lost with the graphics card, as when a laptop sleeps.
 document.addEventListener('webglcontextrestored', () => (grown = true), true);
 addEventListener('resize', () => {

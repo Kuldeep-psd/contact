@@ -1,4 +1,3 @@
-import type { Arrangement } from './arrangement';
 import { count } from './count';
 import { cutWav } from './synth/wav';
 import { PEAK, type Recorder, type Take } from './take';
@@ -47,15 +46,13 @@ interface Host {
   /** Keeps the instrument quiet while a recording plays. */
   hush(on: boolean): void;
   title(): string;
-  arrangement(): Arrangement;
-  openFile(file: File): void;
 }
 
 /** A recording, how it is trimmed, and whether it has been saved in any form. */
 interface Held { take?: Take; from: number; to: number; saved: boolean }
 const NONE: Held = { from: 0, to: 0, saved: true };
 
-/** The panel behind the Record tab: one recording at a time, to hear, trim and export, and arrangements. */
+/** The panel behind the Record tab: one recording at a time, to hear, trim and export. */
 export class Recording {
   private take?: Take;
   private from = 0;
@@ -90,12 +87,6 @@ export class Recording {
       if (this.making) this.making.abort();
       else void this.save();
     };
-    $('open').onclick = () => $('file').click();
-    $<HTMLInputElement>('file').onchange = ({ target }) => {
-      const input = target as HTMLInputElement;
-      if (input.files?.[0]) host.openFile(input.files[0]);
-      input.value = '';
-    };
     addEventListener('beforeunload', (e) => {
       if (!this.saved || this.making || host.recorder.on) e.preventDefault();
     });
@@ -106,7 +97,7 @@ export class Recording {
     return !this.sound.paused;
   }
   private get kind() {
-    return new FormData($<HTMLFormElement>('export')).get('kind') as 'audio' | 'video' | 'arrangement';
+    return new FormData($<HTMLFormElement>('export')).get('kind') as 'audio' | 'video';
   }
 
   private begin() {
@@ -188,12 +179,6 @@ export class Recording {
 
   private async save() {
     const { take, kind, from, to } = this;
-    if (kind === 'arrangement') {
-      // Not called JSON, or some browsers would add that to its name.
-      download(new Blob([JSON.stringify(this.host.arrangement())], { type: 'application/octet-stream' }), `${this.host.title()}.contact`);
-      count('Saved arrangement');
-      return;
-    }
     if (!take) return;
     const audio = from || to < take.seconds ? await cutWav(take.audio, from, to, take.sampleRate) : take.audio;
     if (kind === 'audio') {
@@ -241,11 +226,10 @@ export class Recording {
       for (const [k, v] of Object.entries({ valuemin: 0, valuemax: take.seconds.toFixed(2), valuenow: this[which].toFixed(2), valuetext: exact(this[which]) })) b.setAttribute(`aria-${k}`, String(v));
     }
     const long = this.to - this.from;
-    const without = (kind !== 'arrangement' && !take) || busy;
+    const without = !take || busy;
     const tooLong = kind === 'video' && long > LONGEST;
     $('about').textContent = making
       ? `Making the video, ${Math.round(this.part * 100)}%. You can go on playing.`
-      : kind === 'arrangement' ? `All you have set up in ${this.host.title().split(',')[0]}, in a small file. Open it here to go on from there.`
       : busy ? 'Recording.' : !take ? 'Record something first.'
       : tooLong ? `A video can be ${LONGEST / 60} minutes long. Trim this first.`
       : kind === 'audio' ? `WAV, 24-bit, ${take.sampleRate / 1000} kHz, ${size(long * take.sampleRate * 6)}. Ready for any music software.`

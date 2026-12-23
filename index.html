@@ -104,7 +104,6 @@
         <button id="wire-instrument" data-for="wire" hidden type="button" data-instrument="electric" title="What the wires sound like: Electric, through a hot amp; Acoustic, ringing in a wooden body; or Raga, buzzing, with hidden strings ringing under it. Press to change it.">Electric</button>
         <button id="strum-kind" data-for="wire" hidden type="button" data-kind="ring" title="How your hand strikes the wires, and new kept strums will: open and ringing, palm-muted, dead, or with a glass slide. Press to change it.">Ring<span> strum</span></button>
         <button id="unstring" data-for="wire" hidden class="clears" type="button" title="Take down every wire, magnet and kept strum">Clear</button>
-        <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
     </header>
 
@@ -114,6 +113,8 @@
     <noscript><p class="plain">Contact needs JavaScript. Turn it on and reload the page.</p></noscript>
 
     <div id="tabs">
+      <button id="pieces-tab" type="button" aria-expanded="false" aria-controls="pieces" title="Pieces to start from, and yours">Pieces</button>
+      <button id="tune" type="button" aria-expanded="false" aria-controls="panel" title="Key, scale, tempo and sound">Tune</button>
       <button id="sound" type="button" aria-expanded="false" aria-controls="scope" title="See how the sound is put together">Sound</button>
       <button id="recording" type="button" aria-expanded="false" aria-controls="recorder" title="Record, export and open">Record</button>
     </div>
@@ -137,20 +138,31 @@
           <div class="kinds" role="radiogroup" aria-label="What to export">
             <label><input type="radio" name="kind" value="audio" checked />Audio</label>
             <label><input type="radio" name="kind" value="video" />Video</label>
-            <label><input type="radio" name="kind" value="arrangement" />Arrangement</label>
           </div>
           <p id="about"></p>
           <button id="save">Export audio</button>
         </form>
-        <button id="open" type="button" title="Or drop a .contact file anywhere on the page">Open arrangement</button>
-        <input id="file" type="file" hidden aria-label="Arrangement to open" />
       </div>
     </aside>
+    <aside id="pieces" aria-label="Pieces" hidden>
+      <section id="ours"><header><h2>Made with Contact</h2></header><div class="shelf"></div></section>
+      <section id="yours"><header><h2>Yours</h2><div class="acts"><button id="keep-this" type="button">Save this</button><button id="open" type="button" title="Or drop a .contact file anywhere on the page">Open file</button></div></header><div class="shelf"></div></section>
+      <input id="file" type="file" hidden accept=".contact,application/json" aria-label="Piece to open" />
+    </aside>
 
-    <aside id="panel" aria-label="Tune the instrument">
+    <aside id="panel" aria-label="Tune the instrument" hidden>
+      <div id="tuner"></div>
       <div id="controls"></div>
-      <fieldset>
-        <legend>Playing</legend>
+      <div id="more">
+        <button id="how" type="button" popovertarget="help">How to play</button>
+        <button id="midi" type="button">Connect MIDI</button>
+        <p id="midi-status" role="status"></p>
+        <button id="reset" type="button">Reset everything</button>
+        <a href="./credits.txt" target="_blank" rel="noopener">Credits and licences</a>
+      </div>
+    </aside>
+    <div id="help" popover aria-label="How to play">
+      <h2>How to play</h2>
         <div data-for="grass">
           <p class="mouse">With Hover on, moving over the grass plays it. With it off, only pressing does.</p>
           <p>With Trail on, dragging leaves a line that keeps playing. Drag a trail to shift its notes. Hold a note and it stays as a trail too, as long as you held it; hold and then drag, and the line begins with it. Up to eight; a ninth takes the place of the first.</p>
@@ -212,12 +224,7 @@
           <p>On Electric, Drive pushes the amp until it breaks up, and the wires glow with it, and Feedback lets the amp's sound make ringing wires bloom into their harmonics. Acoustic and Raga have no amp, so neither is there.</p>
           <p class="mouse">The four rows of letter and number keys pluck notes, an octave apart, lowest at the bottom, and the arrows move them. A wire with that note is the one that is played. Letting go of a key stills it, as a palm would. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything and takes the magnets and kept strums off, but leaves your wires.</p>
         </div>
-        <button id="midi" type="button">Connect MIDI keyboard</button>
-        <p id="midi-status" role="status"></p>
-      </fieldset>
-      <button id="reset" type="button">Reset everything</button>
-      <p><a href="./credits.txt" target="_blank" rel="noopener">Credits and licences</a></p>
-    </aside>
+    </div>
     <script type="module" src="/src/start.ts"></script>
   </body>
 </html>
