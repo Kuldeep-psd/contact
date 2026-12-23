@@ -60,9 +60,9 @@ const make: Make = ({ program: id, from, acts }, width, height) => {
 
   const seen = { ...from.view };
   const hands = new Map<number, Film['hands'][number]>();
-  /** Which part of the picture a hand is over. Ice keeps its shape, so there it is by what is under the hand: the window may have had another shape by then. */
+  /** Which part of the picture a hand is over. Ice and Wire keep their shape, so there it is by what is under the hand: the window may have had another shape by then. */
   const part = (e: { clientX: number; clientY: number }) => {
-    if (id !== 'ice') return { x: (e.clientX - seen.left) / seen.width, y: (e.clientY - seen.top) / seen.height };
+    if (id !== 'ice' && id !== 'wire') return { x: (e.clientX - seen.left) / seen.width, y: (e.clientY - seen.top) / seen.height };
     const on = even.at(e);
     const { x, y } = even.shown(on.x, on.y, size);
     return { x: x / size.width, y: y / size.height };

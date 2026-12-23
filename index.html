@@ -44,6 +44,12 @@
       <div id="streams" class="kept"><button id="rod-off" type="button" title="Remove this line" aria-label="Remove this line" hidden><span>×</span></button></div>
     </main>
 
+    <main id="wire" data-for="wire" hidden>
+      <canvas role="application" aria-label="Steel wires on dark slate. Drag on open ground to draw a wire: long is low and short is high. Sweep across wires to pluck them, and press one to put a magnet on it, which makes it sing by itself. The letter and number keys on your keyboard pluck notes, and the space bar sustains." tabindex="0"></canvas>
+      <div class="names" aria-hidden="true"></div>
+      <div id="magnet-signs" class="kept"><button id="wire-off" type="button" title="Take this wire down" aria-label="Take this wire down" hidden><span>×</span></button></div>
+    </main>
+
     <main id="ink" data-for="ink" hidden>
       <canvas role="application" aria-label="A dish of water. Press to drop ink, which goes on sounding: low on the left and high on the right, brighter towards the top. Drag to stir. The letter and number keys on your keyboard play notes, and the space bar sustains." tabindex="0"></canvas>
       <div class="names" aria-hidden="true"></div>
@@ -70,6 +76,8 @@
         <button id="inking" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: a press leaves ink that goes on sounding. Off: it sounds only while you hold it. Hold Shift for the other.">Ink</button>
         <button id="drip" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: clear drops fall in time, each with a soft note, and push the ink aside.">Drip</button>
         <button id="wash" data-for="ink" hidden type="button" title="Wash all the ink out">Wash</button>
+        <button id="sing" data-for="wire" hidden class="switch" type="button" aria-pressed="true" title="On: magnets make their wires sing by themselves. Off: they rest.">Magnets</button>
+        <button id="unstring" data-for="wire" hidden type="button" title="Take down every wire and magnet">Clear</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
     </header>
@@ -151,6 +159,13 @@
           <p>With Ink off, a press sounds only while you hold it.<span class="mouse"> Hold <kbd>Shift</kbd> for the other one.</span> An ink's × washes it out, and Wash takes them all.</p>
           <p>With Drip on, clear drops fall in time and push the ink aside.</p>
           <p class="mouse">The four rows of letter and number keys play notes over it, an octave apart, lowest at the bottom, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything, washes the ink out and turns Drip off.</p>
+        </div>
+        <div data-for="wire" hidden>
+          <p>Drag on open ground to draw a wire between two posts. Its length is its note: long is low and short is high, and it settles at the length of the nearest note in the scale. Up to twelve.</p>
+          <p>Sweep across wires to pluck them: faster is harder, and one sweep over several is a chord. Press a wire and push it aside to bend it up; let go and it rings. Hold still on one to lift it and move it. Drag a post to tune it. Its × takes it down.<span class="mouse"> Hold <kbd>Shift</kbd> to draw across wires without playing them.</span></p>
+          <p>Press a wire to put a magnet on it, and it sings by itself. Where it sits is the note: near an end the wire's own, halfway its octave, a third of the way the fifth above that, then two octaves, then the third above. Slide it along to change it, or pull it off. Tap it to make it pulse with the beat, in quarters, eighths or sixteenths. Up to eight.</p>
+          <p>Drive pushes the amp until it breaks up, and the wires glow with it. Feedback lets the amp's sound make ringing wires bloom into their harmonics.</p>
+          <p class="mouse">The four rows of letter and number keys pluck notes, an octave apart, lowest at the bottom, and the arrows move them. A wire with that note is the one that is played. Letting go of a key stills it, as a palm would. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything and takes the magnets off, but leaves your wires.</p>
         </div>
         <button id="midi" type="button">Connect MIDI keyboard</button>
         <p id="midi-status" role="status"></p>
