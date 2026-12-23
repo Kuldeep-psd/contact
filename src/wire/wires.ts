@@ -90,13 +90,14 @@ export const SHARE = 0.58;
 
 export class Magnets {
   readonly list: Magnet[] = [];
-  constructor(private readonly tempo: Tempo) {}
+  /** `others` are what share the parts with magnets. */
+  constructor(private readonly tempo: Tempo, private readonly others: () => { slot: number }[] = () => []) {}
 
   /** Puts one on, on the next sixteenth, and returns the oldest if there was no room for both. */
   add(wire: Wire, at: number, beat: number, pulse = 0) {
-    const gone = this.list.length === MOST ? this.list.shift() : undefined;
+    const gone = this.list.length + this.others().length >= MOST ? this.list.shift() : undefined;
     let slot = 0;
-    while (this.list.some((m) => m.slot === slot)) slot++;
+    while ([...this.list, ...this.others()].some((m) => m.slot === slot)) slot++;
     const node = harmonicAt(at);
     const m: Magnet = { slot, wire, at: node.t, n: node.n, pulse, start: 0, beats: BAR, count: 0, mute: false, solo: false };
     this.time(m, beat);

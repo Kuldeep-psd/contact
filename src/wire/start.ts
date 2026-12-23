@@ -11,5 +11,10 @@ export const LEAST = narrow ? 52 : 84;
 export const START = narrow
   ? [[58, 600, -74, 0], [86, 616, -54, 7], [114, 630, -35, 12], [140, 642, -16, 19]]
   : [[200, 870, -13, 0], [244, 838, -25, 7], [286, 808, -38, 12], [326, 782, -52, 19]];
-/** Magnets on those to begin with: which wire, and where along it. A drone on the key note, and the fifth's octave over it. */
-export const START_MAGNETS = [[0, 0.93], [1, 0.5]];
+/** Magnets on those to begin with: which wire, and where along it. A drone on the octave, under the strums. */
+export const START_MAGNETS = [[2, 0.93]];
+/**
+ * Strums kept to begin with: the two wires each goes across, from the first, how far along them, its pace (a place in
+ * RATES) and how it strikes (a place in KINDS). The low pair palm-muted in eighths, and the high pair rung once a beat.
+ */
+export const START_STRUMS: [number, number, number, number, number][] = [[0, 1, 0.6, 1, 1], [2, 3, 0.72, 0, 0]];

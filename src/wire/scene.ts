@@ -3,16 +3,19 @@ import { narrow } from '../device';
 import { Pace } from '../pace';
 import { even, view } from '../stage';
 import { WIRES } from './events';
-import { FULL_VERT, GROUND_FRAG, MAGNET_FRAG, MAGNET_VERT, POST_FRAG, POST_VERT, SHOW_FRAG, WIRE_FRAG, WIRE_VERT } from './shaders';
+import { FULL_VERT, GROUND_FRAG, MAGNET_FRAG, MAGNET_VERT, POST_FRAG, POST_VERT, SHOW_FRAG, STRUM_FRAG, STRUM_VERT, WIRE_FRAG, WIRE_VERT } from './shaders';
 
 /** A wire as it is drawn, in stage units. `hand` is 1 when pointed at, 2 when held up. `swing` how far it swings as plucked, `sing` as a magnet holds it on harmonic `n`. */
 export interface WireLook { ax: number; ay: number; bx: number; by: number; hand: number; at: number; aside: number; swing: number; n: number; sing: number; heat: number }
 export interface PostLook { x: number; y: number; hand: number }
 /** `turn` is the way its wire runs, `pull` how strongly it pulls now. */
 export interface MagnetLook { x: number; y: number; turn: number; colour: [number, number, number]; there: number; pull: number; hand: number }
+/** A kept strum: `u` is where along it the shuttle is, 0 at a, and `tail` where it was a moment ago; `flash` how lately it struck. */
+export interface StrumLook { ax: number; ay: number; bx: number; by: number; kind: number; there: number; hand: number; grown: number; u: number; tail: number; flash: number; seed: number }
 
 const POSTS = WIRES * 2 + 2;
 const MAGNETS = 10;
+const STRUMS = 9;
 export const THICK = narrow ? 3.4 : 4.2;
 export const POST = narrow ? 8.5 : 10.5;
 export const MAGNET = narrow ? 17 : 21;
@@ -33,6 +36,7 @@ export class Scene {
   private readonly wires = this.instances({ aEnds: 4, aShape: 4, aWave: 4 }, WIRES + 1);
   private readonly posts = this.instances({ aPost: 4 }, POSTS);
   private readonly magnets = this.instances({ aMagnet: 4, aMark: 4, aPull: 4 }, MAGNETS);
+  private readonly strums = this.instances({ aEnds: 4, aLook: 4, aMove: 4 }, STRUMS);
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
@@ -53,6 +57,7 @@ export class Scene {
     add(this.scene, this.magnets.quads, look(MAGNET_VERT, MAGNET_FRAG, 1));
     add(this.scene, this.wires.quads, look(WIRE_VERT, WIRE_FRAG));
     add(this.scene, this.posts.quads, look(POST_VERT, POST_FRAG));
+    add(this.scene, this.strums.quads, look(STRUM_VERT, STRUM_FRAG));
     add(this.scene, this.magnets.quads, look(MAGNET_VERT, MAGNET_FRAG));
   }
 
@@ -82,7 +87,7 @@ export class Scene {
   }
 
   /** `lights` are where the lamp, the fill and the amp are, in stage units, with their heights. */
-  draw(dt: number, time: number, hot: number, lights: [number, number, number][], wires: WireLook[], posts: PostLook[], magnets: MagnetLook[]) {
+  draw(dt: number, time: number, hot: number, lights: [number, number, number][], wires: WireLook[], posts: PostLook[], magnets: MagnetLook[], strums: StrumLook[]) {
     const { uniforms } = this;
     uniforms.uTime.value = time % 1000;
     uniforms.uHot.value = hot;
@@ -109,6 +114,10 @@ export class Scene {
     fill(this.magnets, magnets, (i) => {
       const m = magnets[i];
       return [[m.x, m.y, m.turn, MAGNET], [...m.colour, m.there], [m.pull, m.hand, 0, 0]];
+    });
+    fill(this.strums, strums, (i) => {
+      const s = strums[i];
+      return [[s.ax, s.ay, s.bx, s.by], [s.kind, s.there, s.hand, s.grown], [s.u, s.tail, s.flash, s.seed]];
     });
     // Before drawing, since it wipes the canvas.
     if (this.pace.step(dt)) this.resize();

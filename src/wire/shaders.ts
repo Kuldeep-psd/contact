@@ -302,3 +302,86 @@ void main() {
   colour = vec4(col * there, there) * in_;
 }
 `;
+
+const STRUM = (way: 'in' | 'out') => /* glsl */ `
+${SHARED}
+${way} vec2 vOn;
+flat ${way} float vLong;
+flat ${way} vec4 vLook, vMove;
+`;
+
+export const STRUM_VERT = /* glsl */ `
+${STRUM('out')}
+// Its two ends: a, where its passes begin, and b.
+in vec4 aEnds;
+// How it strikes (a place in KINDS), how much it is heard, how much a hand is on it, and how far it has grown.
+in vec4 aLook;
+// Where along it the shuttle is now and was a moment ago, 0..1, how lately it struck, and something of its own.
+in vec4 aMove;
+void main() {
+  vec2 d = aEnds.zw - aEnds.xy;
+  vLong = max(length(d), .001);
+  vec2 t = d / vLong, n = vec2(-t.y, t.x);
+  vOn = vec2(mix(-26., vLong + 26., position.x * .5 + .5), position.y * 26.);
+  vLook = aLook;
+  vMove = aMove;
+  gl_Position = place(aEnds.xy + t * vOn.x + n * vOn.y);
+}
+`;
+
+/**
+ * A kept strum: a fine line of light along where the hand went, and the shuttle that keeps going along it. Open it is a
+ * warm thread; palm-muted, soft dark wool; dead, a dry grey scratch; with a slide, a glass rod with a glint in it.
+ */
+export const STRUM_FRAG = /* glsl */ `
+${STRUM('in')}
+out vec4 colour;
+void main() {
+  float L = vLong, x = vOn.x, y = vOn.y;
+  int kind = int(vLook.x + .5);
+  float there = vLook.y, hand = vLook.z, grown = vLook.w, flash = vMove.z, seed = vMove.w;
+  // It grows out from its middle as it is made.
+  float shown = smoothstep(-4., 4., grown * (L * .5 + 8.) - abs(x - L * .5));
+  float ends = smoothstep(-2., 6., x) * smoothstep(-2., 6., L - x);
+  float su = vMove.x * L, st = vMove.y * L;
+  float sd = length(vec2(max(max(min(su, st) - x, x - max(su, st)), 0.), y));
+  float lit = (1. + .9 * hand) * (1. + 1.1 * flash);
+  vec3 c = vec3(0.);
+  float a = 0.;
+  if (kind == 1) {
+    // Wool: soft and dark, its fibres straying from the line.
+    float n = noise(vec2(x * .2, y * .5 + seed * 9.)) - .5;
+    float wool = smoothstep(3.4, .4, abs(y + n * 2.4)) * (.75 + .5 * noise(vec2(x * .7, seed)));
+    vec3 tone = vec3(.5, .41, .33);
+    c = tone * (.34 * wool * lit + .05 * exp(-abs(y) / 7.)) * ends;
+    a = .55 * wool * ends;
+    c += tone * 1.3 * (exp(-sq(sd / 4.2)) * .9 + exp(-sd / 10.) * .2);
+    a += .6 * exp(-sq(sd / 4.2));
+  } else if (kind == 2) {
+    // Dry grey, broken into short scratches.
+    float k = floor(x / 6. + seed * 7.);
+    float dash = step(.38, fract(x / 6. + seed * 7.)) * (.45 + .55 * hash(vec2(k, seed)));
+    vec3 tone = vec3(.6, .62, .64);
+    c = tone * (.75 * exp(-sq(y / .8)) * dash * lit + .04 * exp(-abs(y) / 5.)) * ends;
+    a = .2 * exp(-sq(y / .75)) * dash * ends;
+    c += tone * (exp(-sq(sd / 1.9)) * 1.1 + exp(-sd / 7.) * .18);
+  } else if (kind == 3) {
+    // Glass: a bright thin core between the two faint edges of a rod, and a glint that splits into colours where it bends the light.
+    vec3 tone = vec3(.74, .9, 1.);
+    float rod = exp(-sq(y / .6)) * .42 + exp(-sq((abs(y) - 2.3) / .55)) * .16;
+    c = tone * (rod * lit + .07 * exp(-abs(y) / 6.)) * ends;
+    a = .1 * rod * ends;
+    float g = exp(-sq((x - su) / 22.)) * (1. + flash);
+    c += g * vec3(exp(-sq((y - 1.1) / .9)), exp(-sq(y / .9)), exp(-sq((y + 1.1) / .9))) * .75;
+    c += vec3(.92, .98, 1.) * (exp(-sq(sd / 1.8)) * 1.2 + exp(-sd / 8.) * .3);
+  } else {
+    // Open: a warm fine thread of light.
+    vec3 tone = vec3(1., .88, .72);
+    c = tone * (.55 * exp(-sq(y / .85)) * lit + .12 * exp(-abs(y) / 5.) * lit) * ends;
+    a = .12 * exp(-sq(y / .8)) * ends;
+    c += vec3(1., .94, .84) * (exp(-sq(sd / 2.1)) * 1.25 + exp(-sd / 9.) * .35);
+  }
+  float k = shown * there;
+  colour = vec4(c * k, min(a, 1.) * k);
+}
+`;

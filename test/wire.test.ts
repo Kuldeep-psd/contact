@@ -5,6 +5,7 @@ import { Tempo } from '../src/tempo';
 import { Tuning } from '../src/tuning';
 import { WireEngine } from '../src/wire/engine';
 import type { WireEvent, WireParams } from '../src/wire/events';
+import { across, keepable, paceOf, RATES, strokes, Strums, turns, type Dot } from '../src/wire/strums';
 import { crossing, harmonicAt, Magnets, NODES, snap, type Wire } from '../src/wire/wires';
 import { db, mag, REVERB, rms, SR } from './helpers';
 
@@ -95,6 +96,100 @@ describe('magnet pulses', () => {
     const { gone } = ms.add(wire(0, 0, 100, 0), 0.5, 0);
     expect(gone).toBe(all[0]);
     expect(new Set(ms.list.map((x) => x.slot)).size).toBe(ms.list.length);
+  });
+});
+
+describe('kept strums', () => {
+  // Three upright wires, 100 apart, and a hand going sideways across them.
+  const wires = [0, 1, 2].map((k) => ({ ...wire(100 + 100 * k, 0, 100 + 100 * k, 400), slot: k }));
+  /** A hand from x0 to x1 and back, `passes` times, each pass taking `each` seconds, at height 200. */
+  const strumming = (passes: number, each: number, x0 = 40, x1 = 360): Dot[] => {
+    const dots: Dot[] = [];
+    for (let p = 0; p < passes; p++)
+      for (let i = 0; i < 12; i++) {
+        const k = i / 12;
+        dots.push({ x: p % 2 ? x1 + (x0 - x1) * k : x0 + (x1 - x0) * k, y: 200 + 3 * Math.sin(i), t: (p + k) * each });
+      }
+    dots.push({ x: passes % 2 ? x1 : x0, y: 200, t: passes * each });
+    return dots;
+  };
+
+  it('finds where a hand turned back', () => {
+    expect(turns(strumming(4, 0.2)).length).toBe(4);
+    expect(turns(strumming(1, 0.2)).length).toBe(1);
+  });
+  it('keeps a strum gone back and forth three times or more, and not a single sweep or two', () => {
+    expect(keepable(strumming(1, 0.2), wires, 0.5)).toBeUndefined();
+    expect(keepable(strumming(2, 0.2), wires, 0.5)).toBeUndefined();
+    const kept = keepable(strumming(4, 0.2), wires, 0.5)!;
+    expect(kept).toBeDefined();
+    // Along the way it went, from the end it began at.
+    expect(kept.ax).toBeCloseTo(40, 0);
+    expect(kept.bx).toBeCloseTo(360, 0);
+    expect(Math.abs(kept.ay - 200)).toBeLessThan(5);
+    expect(across(kept, wires).map((h) => h.wire.slot)).toEqual([0, 1, 2]);
+  });
+  it('does not keep back and forth that crosses no wire, or that stopped long before it was let go', () => {
+    expect(keepable(strumming(5, 0.2, 400, 600), wires, 0.5)).toBeUndefined();
+    expect(keepable(strumming(5, 0.2), wires, 0.5, 5)).toBeUndefined();
+  });
+  it('snaps how fast it went to once a beat, eighths or sixteenths', () => {
+    expect(paceOf(1)).toBe(0);
+    expect(paceOf(1.3)).toBe(0);
+    expect(paceOf(2.4)).toBe(1);
+    expect(paceOf(3.2)).toBe(2);
+    expect(paceOf(9)).toBe(2);
+    expect(paceOf(0.3)).toBe(0);
+    // A pass every 0.25 s at 120 bpm is eighths; every 0.13 s, sixteenths.
+    expect(keepable(strumming(4, 0.25), wires, 0.5)!.rate).toBe(1);
+    expect(keepable(strumming(6, 0.13), wires, 0.5)!.rate).toBe(2);
+    expect(keepable(strumming(3, 0.5), wires, 0.5)!.rate).toBe(0);
+  });
+  it('lands each pass on the grid of its pace, going down and up in turn', () => {
+    const tempo = new Tempo(120);
+    const ss = new Strums(tempo);
+    const s = ss.add({ ax: 40, ay: 200, bx: 360, by: 200 }, 1, 0, 3.1, 0);
+    expect(s.start).toBe(3.5);
+    const got: [number, boolean][] = [];
+    ss.due(tempo.timeAt(5), (_, beat, down) => got.push([beat, down]));
+    expect(got).toEqual([[3.5, true], [4, false], [4.5, true], [5, false]]);
+    // A new pace starts on its own grid where the last left off, and goes on the way it would have.
+    ss.pace(s, 2, 5);
+    expect(s.start).toBe(5.5);
+    got.length = 0;
+    ss.due(tempo.timeAt(6), (_, beat, down) => got.push([beat, down]));
+    expect(got).toEqual([[5.5, true], [5.75, false], [6, true]]);
+    expect(RATES).toEqual([1, 0.5, 0.25]);
+  });
+  it('strikes down harder than up, in order from the end it starts at, within a strum\'s spread', () => {
+    const hit = across({ ax: 40, ay: 200, bx: 360, by: 200 }, wires);
+    const down = strokes(hit, true, 0.25);
+    const up = strokes(hit, false, 0.25);
+    expect(down.map((d) => d.wire.slot)).toEqual([0, 1, 2]);
+    expect(down[0].delay).toBe(0);
+    expect(down[2].delay).toBeGreaterThan(down[1].delay);
+    expect(down[2].delay).toBeLessThanOrEqual(0.05);
+    expect(up[2].delay).toBe(0);
+    expect(up[0].delay).toBeCloseTo(down[2].delay);
+    expect(down[0].force).toBeGreaterThan(up[0].force);
+  });
+  it('plays only the wires it crosses, whatever they are now', () => {
+    const line = { ax: 40, ay: 200, bx: 260, by: 200 };
+    const ws = wires.map((w) => ({ ...w }));
+    expect(across(line, ws).map((h) => h.wire.slot)).toEqual([0, 1]);
+    ws[2].ax = ws[2].bx = 250;
+    expect(across(line, ws).map((h) => h.wire.slot)).toEqual([0, 1, 2]);
+    ws[0].ay = ws[0].by = 600;
+    ws[0].by = 900;
+    expect(across(line, ws).map((h) => h.wire.slot)).toEqual([1, 2]);
+  });
+  it('magnets and strums share the eight parts', () => {
+    const tempo = new Tempo();
+    const ss = new Strums(tempo);
+    const ms = new Magnets(tempo, () => ss.list);
+    for (let k = 0; k < 3; k++) ss.add({ ax: 0, ay: 0, bx: 1, by: 1 }, 0, 0, 0, k);
+    const { m } = ms.add(wire(0, 0, 100, 0), 0.5, 0);
+    expect(m.slot).toBe(3);
   });
 });
 
@@ -198,6 +293,50 @@ describe('the wire engine', () => {
     const ev: [number, WireEvent][] = [[0, tune(0, 50)], [0, { type: 'push', string: 0, semitones: 3 }], [0.2, tune(0, 0)], [0.2, tune(0, 50)], [0.3, pluck(0, 0.3)]];
     const own = render(2, ev, { drive: 0 }).layers[LAYERS];
     expect(Math.abs(cents(own, 0.8, 1, hz(50)))).toBeLessThanOrEqual(3);
+  }, 30000);
+
+  it('strikes four ways: a palm-muted chug dies fast, a dead scratch has almost no note, a slide glides up into it', () => {
+    const struck = (kind: number, seconds = 1.5) => render(seconds, [[0, tune(0, 45)], [0.05, { ...pluck(0, 0.05, 0.8), kind } as WireEvent]], { drive: 0, space: 0 }).layers[LAYERS];
+    const ring = struck(0);
+    const chug = struck(1);
+    const scratch = struck(2);
+    const part = (x: Float32Array, a: number, b: number) => db(rms(x, Math.round(a * SR), Math.round(b * SR)));
+    // As loud as it begins, a chug is gone in a few tenths of a second; an open wire rings on.
+    expect(part(chug, 0.05, 0.1)).toBeGreaterThan(part(ring, 0.05, 0.1) - 12);
+    expect(part(ring, 0.6, 0.8) - part(ring, 0.05, 0.1)).toBeGreaterThan(-20);
+    expect(part(chug, 0.6, 0.8) - part(chug, 0.05, 0.1)).toBeLessThan(-35);
+    // Dead strings: the note in it is much weaker than in a chug, for the same strike.
+    const note = (x: Float32Array) => db(mag(x, Math.round(0.06 * SR), Math.round(0.08 * SR), hz(45)));
+    expect(note(scratch)).toBeLessThan(note(chug) - 6);
+    expect(part(scratch, 0.4, 0.6)).toBeLessThan(part(scratch, 0.05, 0.1) - 40);
+    // A slide begins under the note and is on it a moment later.
+    const slide = struck(3);
+    expect(Math.abs(cents(slide, 0.5, 0.8, hz(45)))).toBeLessThanOrEqual(5);
+    const f = (x: Float32Array, at: number) => [-200, -100, 0].map((c) => mag(x, Math.round(at * SR), Math.round(0.05 * SR), hz(45) * 2 ** (c / 1200)));
+    const early = f(slide, 0.055);
+    expect(early[0] + early[1]).toBeGreaterThan(early[2]);
+    for (const x of [ring, chug, scratch, slide]) expect(finite(x)).toBe(true);
+  }, 30000);
+
+  it('plays the opening groove, a chug in eighths under rung strums, under the ceiling and with no wire lost', () => {
+    const ev: [number, WireEvent][] = [[0, tune(0, 38)], [0, tune(1, 45)], [0, tune(2, 50)], [0, tune(3, 57)], [0, magnet(2, 1, 2)]];
+    const at = (beat: number) => (beat * 60) / 72;
+    for (let b = 0; b < 12; b += 0.5) {
+      const down = b % 1 === 0;
+      const [x, y] = down ? [0, 1] : [1, 0];
+      ev.push([at(b), { ...pluck(x, at(b), down ? 0.8 : 0.56), kind: 1, source: 3 } as WireEvent], [at(b) + 0.02, { ...pluck(y, at(b) + 0.02, down ? 0.8 : 0.56), kind: 1, source: 3 } as WireEvent]);
+      if (down) ev.push([at(b), { ...pluck(2, at(b), 0.7), source: 4 } as WireEvent], [at(b) + 0.015, { ...pluck(3, at(b) + 0.015, 0.7), source: 4 } as WireEvent]);
+    }
+    const { L, R, layers } = render(10, ev, { drive: 0.4, feedback: 0.35 });
+    expect(finite(L) && finite(R)).toBe(true);
+    expect(Math.max(top(L), top(R))).toBeLessThan(1);
+    expect(db(rms(layers[LAYERS + 3], 4 * SR))).toBeGreaterThan(-45);
+    expect(db(rms(layers[LAYERS + 4], 4 * SR))).toBeGreaterThan(-45);
+    // The chug is short: between its strokes it has all but stopped.
+    const chug = layers[LAYERS + 3];
+    const quarter = Math.round(at(0.5) * SR);
+    const start = Math.round(at(8) * SR);
+    expect(db(rms(chug, start + quarter - 2400, start + quarter - 400))).toBeLessThan(db(rms(chug, start, start + 2400)) - 12);
   }, 30000);
 
   it('damping, letting go of the magnets and panic all bring it to silence', () => {

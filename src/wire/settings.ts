@@ -1,12 +1,14 @@
 import { choices, type Control, type Group, NOTES, SCALE, unit } from '../panel';
 import { COMMON, type Common } from '../settings';
-import { WIRE_SOUND } from './events';
+import { WIRE_SOUND, type Kind } from './events';
 
 export interface Settings extends Common {
   octave: number;
   names: 'all' | 'none';
   /** Whether the magnets sing. */
   singOn: boolean;
+  /** How the hand strikes the wires, and new kept strums do. */
+  strum: Kind;
   drive: number;
   tone: number;
   feedback: number;
@@ -15,7 +17,7 @@ export interface Settings extends Common {
 
 export const STORE = 'contact-wire';
 const { bend: _, ...sound } = WIRE_SOUND;
-export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', singOn: true };
+export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', singOn: true, strum: 'ring' };
 
 export const GROUPS: Group<Settings>[] = [
   ['Sound', [

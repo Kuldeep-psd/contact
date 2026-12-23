@@ -29,6 +29,11 @@ const STIFF = -0.22;
 const AIR = 0.004;
 /** Seconds for a string to fall quiet when its place is needed, or in a panic. */
 const CLOSE = 0.008;
+/** How far each way of striking holds the string still: a palm at the bridge, or the whole hand across it. */
+const MUTE = [0, 0.78, 1, 0];
+/** Semitones under its note a glass slide starts, and seconds it takes to glide most of the way up. */
+const SLIDE = -2;
+const GLIDE = 0.035;
 
 const hz = (pitch: number) => 440 * 2 ** ((pitch - 69) / 12);
 const clamp = (x: number, lo = 0, hi = 1) => (x < lo ? lo : x > hi ? hi : x);
@@ -175,6 +180,11 @@ class Str implements Sounder {
   private pick = 12;
   /** 0 ringing freely to 1 held still. */
   private damp = 0;
+  /** How still the way it was last struck holds it: a palm on it, or a hand across it. */
+  private mute = 0;
+  /** Semitones it is still below its note, gliding up from where a slide struck it. */
+  private glide = 0;
+  private slid = 0;
   private bent = 0;
   private gain = 0;
   private fade = 1;
@@ -192,6 +202,10 @@ class Str implements Sounder {
   private exGap = 0;
   private exAmp = 0;
   private exFrom = -1;
+  /** How much of a pluck is the pick and how much the scrape of dead strings, and how long that scrape lasts. */
+  private exPick = 1;
+  private exNoise = 0;
+  private exNoiseLen = 0;
 
   private readonly band = new Biquad();
   private readonly first = new Biquad();
@@ -214,14 +228,28 @@ class Str implements Sounder {
       this.stale = true;
     }
     if (!this.base) return;
-    if (this.stale) this.tune(0);
+    const kind = e.kind ?? 0;
+    // A magnet that keeps it singing is not stopped by a palm.
+    this.mute = this.harmonic && !this.pulsed ? 0 : MUTE[kind] ?? 0;
+    if (this.mute > this.damp) {
+      this.damp = this.mute;
+      this.stale = true;
+    }
+    this.glide = kind === 3 ? SLIDE : 0;
+    if (this.stale || this.glide) this.tune(0);
     const force = clamp(e.force);
     const hard = 0.3 + 0.7 * force;
-    this.exLen = Math.max(4, Math.min(this.period / 3, sr * (0.0021 - 0.0017 * hard) * (1 + 0.1 * noise.next())));
+    // Palm-muted, the pick sinks into a string that is held: broader, so darker and thicker, and harder, as it is stopped so soon.
+    const thick = kind === 1 ? 2.4 : 1;
+    this.exLen = Math.max(4, Math.min(this.period / (kind === 1 ? 1.5 : 3), thick * sr * (0.0021 - 0.0017 * hard) * (1 + 0.1 * noise.next())));
     // Plucked near the middle it is round; near the end, thin and bright.
     const at = clamp(Math.min(e.at, 1 - e.at), 0.04, 0.5);
     this.exGap = Math.max(1, Math.round(at * this.period));
-    this.exAmp = 0.5 * force ** 1.25;
+    this.exAmp = 0.5 * force ** 1.25 * (kind === 1 ? 1.6 : 1);
+    // Dead strings: mostly the scrape of the pick over them, with very little note.
+    this.exPick = kind === 2 ? 0.3 : 1;
+    this.exNoise = kind === 2 ? 1.1 : 0;
+    this.exNoiseLen = kind === 2 ? Math.round(sr * (0.006 + 0.004 * (1 - force))) : 0;
     this.exAt = 0;
     this.exFrom = from;
     this.id = e.id;
@@ -249,7 +277,7 @@ class Str implements Sounder {
   /** Works out its delay and loss for the pitch it is at now. */
   private tune(bend: number) {
     const { sr } = this;
-    const pitch = this.base + this.push + bend;
+    const pitch = this.base + this.push + this.glide + bend;
     const f0 = hz(pitch);
     const w = (2 * Math.PI * f0) / sr;
     // Low strings ring for longer, and lose their highs sooner.
@@ -284,11 +312,14 @@ class Str implements Sounder {
     const { sr, buf } = this;
     const quick = ease(0.012, sr);
     this.push = near(this.push, this.toPush, ease(0.03, sr));
+    this.glide = near(this.glide, 0, ease(GLIDE, sr));
     const holding = this.damped || (this.pulsed && this.harmonic > 0 && this.gate === 0);
-    const damp = near(this.damp, +holding, holding ? quick : ease(0.04, sr));
-    if (this.stale || damp !== this.damp || this.push !== this.bent || bending) {
+    const still = Math.max(+holding, this.mute);
+    const damp = near(this.damp, still, still > this.damp ? quick : ease(0.04, sr));
+    if (this.stale || damp !== this.damp || this.push !== this.bent || this.glide !== this.slid || bending) {
       this.damp = damp;
       this.bent = this.push;
+      this.slid = this.glide;
       this.tune(bend);
     }
     const singing = this.harmonic > 0 && (!this.pulsed || this.gate > 0);
@@ -318,7 +349,7 @@ class Str implements Sounder {
     const dg = (this.gain - g) / CHUNK;
     const { l, r, plucked } = bus;
     const kind = this.harmonic ? bus.sung : plucked;
-    const exEnd = this.exLen + this.exGap;
+    const exEnd = Math.max(this.exLen + this.exGap, this.exNoiseLen);
     let ring = this.ring;
     let sing = this.sing;
     let bloomed = this.bloomed;
@@ -328,7 +359,7 @@ class Str implements Sounder {
         const k = this.exAt++;
         const { exLen, exGap, exAmp } = this;
         // A pick: one push, the same pulled back from where its reflection comes, and a little scrape of noise.
-        e = exAmp * (hann(k, exLen) - hann(k - exGap, exLen) + 0.12 * noise.next() * Math.exp(-k / exLen));
+        e = exAmp * (this.exPick * (hann(k, exLen) - hann(k - exGap, exLen) + 0.12 * noise.next() * Math.exp(-k / exLen)) + (this.exNoise ? this.exNoise * noise.next() * hann(k, this.exNoiseLen) : 0));
         if (k >= exEnd) this.exFrom = -1;
       }
       const read = buf[(this.w - this.whole) & MASK];
@@ -386,6 +417,7 @@ class Str implements Sounder {
     this.bloom.clear();
     this.exFrom = -1;
     this.swell = this.open = 0;
+    this.mute = this.glide = 0;
   }
 }
 

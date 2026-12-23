@@ -4,6 +4,9 @@ export const WIRES = 12;
 export const STRINGS = WIRES + 6;
 /** Beats between one pulse of a magnet and the next. 0 holds. A tap on a magnet goes round these. */
 export const PULSES = [0, 1, 0.5, 0.25] as const;
+/** How a hand strikes the wires: open and ringing, palm-muted, dead, or with a glass slide that glides up into the note. */
+export const KINDS = ['ring', 'chug', 'scratch', 'slide'] as const;
+export type Kind = (typeof KINDS)[number];
 
 export interface WireParams {
   /** How hard the amp is pushed: clean to fuzz. */
@@ -26,9 +29,9 @@ export type WireEvent =
   | { type: 'tune'; string: number; pitch: number; x: number }
   /**
    * Plucks it, at `time` on the audio clock, or at once if that has passed. `at` is where along it, which is its colour.
-   * A key that has no wire gives `pitch` too.
+   * A key that has no wire gives `pitch` too. `kind` is a place in KINDS: how it is struck.
    */
-  | { type: 'pluck'; id: number; string: number; time: number; force: number; at: number; pitch?: number; source?: number }
+  | { type: 'pluck'; id: number; string: number; time: number; force: number; at: number; pitch?: number; source?: number; kind?: number }
   /** How far a hand pushing it sideways has raised its pitch, in semitones. */
   | { type: 'push'; string: number; semitones: number }
   /** A magnet on it sings harmonic `harmonic`, or with 0 it is taken off. Pulsed, it only sings in the pulses it is sent. */

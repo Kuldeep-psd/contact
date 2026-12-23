@@ -1,5 +1,5 @@
 import { Note } from 'tonal';
-import { list, num, obj, phase, short, slotted } from '../arrangement';
+import { list, num, obj, phase, short, slotted, whole } from '../arrangement';
 import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
@@ -8,29 +8,32 @@ import { even, STAGE, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
-import { PULSES, STRINGS, WIRES, type WireEvent } from './events';
-import { MAGNET, Scene, type MagnetLook, type PostLook, type WireLook } from './scene';
+import { KINDS, PULSES, STRINGS, WIRES, type WireEvent } from './events';
+import { MAGNET, Scene, type MagnetLook, type PostLook, type StrumLook, type WireLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
-import { LEAST, ROOT, START, START_MAGNETS } from './start';
+import { LEAST, ROOT, START, START_MAGNETS, START_STRUMS } from './start';
+import { across, keepable, RATE_NAMES, RATES, spreadOf, strokes, Strums, type Dot, type Strum } from './strums';
 import { above, crossing, harmonicAt, lengthOf, Magnets, nearest, snap, type Magnet, type Wire } from './wires';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#wire canvas')!;
 const labels = document.querySelector<HTMLElement>('#wire .names')!;
 const signsEl = document.getElementById('magnet-signs')!;
 const off = document.getElementById('wire-off') as HTMLButtonElement;
+const readoutEl = document.getElementById('readout')!;
 
 type Point = { x: number; y: number };
 type Ends = { ax: number; ay: number; bx: number; by: number };
 /** What a hand has hold of. `down` is where it came down in the window, `last` where it was a moment ago, on the stage. */
-type Hand = { from: Point; down: Point; last: Point; at: number; x: number; y: number; moved: boolean } & (
+type Hand = { from: Point; down: Point; last: Point; at: number; x: number; y: number; moved: boolean; trail: Dot[] } & (
   | { has: 'ground'; across: boolean }
-  | { has: 'strum' }
+  | { has: 'strum'; forming?: Ends }
+  | { has: 'line'; strum: Strum }
   | { has: 'wire'; wire: Wire; t: number; aside: number; lifted: boolean; was: Ends }
   | { has: 'post'; wire: Wire; end: 'a' | 'b'; was: Ends }
   | { has: 'magnet'; magnet: Magnet; away: boolean }
 );
-/** What the picture keeps of a wire: how hard it was last plucked and when, and the way its ends are still settling. */
-type Look = { kick: number; since: number; give: Ends; gave: number };
+/** What the picture keeps of a wire: how hard it was last plucked and when, the way its ends are still settling, and how much a hand on it as it was struck keeps it from swinging. */
+type Look = { kick: number; since: number; give: Ends; gave: number; soft: number };
 
 /** How near counts as on it, in pixels. Fingers need more. */
 const NEAR = { mouse: { magnet: 22, post: 18, wire: 12 }, touch: { magnet: 32, post: 28, wire: 22 } };
@@ -46,13 +49,27 @@ const clamp = (x: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 const colour = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
 const TINTS = TRAIL_COLOURS.map(colour);
 const PACES = ['Holds', 'Every beat', 'Eighths', 'Sixteenths'];
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** How much a wire shows each way of striking it: a palm or a hand on it keeps it from swinging far. */
+const KICK = [1, 0.3, 0.22, 0.85];
+/** How hard a kept strum strikes, by how it strikes and by its pace: quicker is lighter. */
+const STRIKE = [0.9, 1, 0.85, 0.85];
+const LIGHTER = [1, 0.9, 0.78];
+/** What the picture keeps of a kept strum: when it was made, the pass it last showed striking, and something of its own. */
+type Shown = { born: number; struck: number; seed: number; near: number };
 
 /** Steel wires you draw between posts. A wire's length is its note, a magnet on it makes it sing, and an amp makes it roar. */
 export function wire(shell: Shell): Program {
   const { synth, tempo, clock } = shell;
   const settings = load(STORE, DEFAULTS);
   const scene = new Scene(canvas);
-  const magnets = new Magnets(tempo);
+  const strums = new Strums(tempo);
+  const magnets = new Magnets(tempo, () => strums.list);
+  const shown = new Map<Strum, Shown>();
+  /** Everything that has a part of its own in the Sound panel. */
+  const parts = () => [...magnets.list, ...strums.list];
+  /** How the hand strikes now, and new strums will. */
+  const kindNow = () => Math.max(0, KINDS.indexOf(settings.strum));
   const hands = new Map<number, Hand>();
   const looks = new Map<Wire, Look>();
   let wires: Wire[] = [];
@@ -74,7 +91,7 @@ export function wire(shell: Shell): Program {
   const snapped = (w: Ends) => snap(lengthOf(w), ROOT, ladder, LEAST);
   const lookOf = (w: Wire) => {
     let l = looks.get(w);
-    if (!l) looks.set(w, (l = { kick: 0, since: 9, give: { ax: 0, ay: 0, bx: 0, by: 0 }, gave: -9 }));
+    if (!l) looks.set(w, (l = { kick: 0, since: 9, give: { ax: 0, ay: 0, bx: 0, by: 0 }, gave: -9, soft: 1 }));
     return l;
   };
   /** Sets its length to that of its note, moving the end that is not `fixed`, and shows it getting there. */
@@ -108,12 +125,17 @@ export function wire(shell: Shell): Program {
   };
   /** Tells the engine a wire's note, and where it lies. */
   const say = (w: Wire) => send({ type: 'tune', string: w.slot, pitch: w.pitch, x: clamp((w.ax + w.bx) / 2 / STAGE.width) });
-  function pluck(w: Wire, at: number, force: number) {
-    const look = lookOf(w);
-    look.kick = Math.max(look.kick * Math.exp(-look.since * 2), force);
-    look.since = 0;
-    if (!early()) send({ type: 'pluck', id: ++ids, string: w.slot, time: 0, force, at });
+  function pluck(w: Wire, at: number, force: number, kind = 0) {
+    kick(w, force, kind);
+    if (!early()) send({ type: 'pluck', id: ++ids, string: w.slot, time: 0, force, at, kind });
     return ids;
+  }
+  /** Shows it struck. */
+  function kick(w: Wire, force: number, kind: number) {
+    const look = lookOf(w);
+    look.kick = Math.max(look.kick * Math.exp(-look.since * 2), force * KICK[kind]);
+    look.since = 0;
+    look.soft = KICK[kind];
   }
   /** Tells the engine what a magnet does now. Pulses already sent stay: they sing whatever it holds when they come. */
   function sing(m: Magnet) {
@@ -123,13 +145,13 @@ export function wire(shell: Shell): Program {
   const retime = (m: Magnet) => send({ type: 'cancel', string: m.wire.slot });
 
   const timeline = new Timeline(tempo, (pitch) => tuning.describe(pitch).name);
-  const scope = new Scope<Magnet>(synth, timeline, {
+  const scope = new Scope<Magnet | Strum>(synth, timeline, {
     layers: ['Wires', 'Magnets', 'Amp', 'Room'],
     values: (s) => [
       s.ringing ? `${s.ringing} ringing` : 'silent', s.singing ? `${s.singing} singing` : 'none',
       s.heat < 0.15 ? 'clean' : s.heat < 0.4 ? 'warm' : s.heat < 0.7 ? 'driven' : 'saturated', `${s.reverb.toFixed(1)} s`,
     ],
-    other: '', kept: 'Magnet',
+    other: '', kept: 'Part',
     wave: '#b8bec6', whole: '#e9d2b0', panel: '#0d0f12', grid: '#1d2127', bars: '#3a3f47', faint: '#8d949e', text: '#eceef1',
   });
 
@@ -146,6 +168,14 @@ export function wire(shell: Shell): Program {
       send({ type: 'pulse', string: m.wire.slot, time: tempo.timeAt(beat), length: seconds });
       pulses.push({ m, beat });
     });
+    // Each pass strikes the wires its line crosses now, in order from the end it starts at.
+    strums.due(until, (s, beat, down) => {
+      if (!gains[s.slot + 2]) return;
+      const time = tempo.timeAt(beat);
+      const seconds = tempo.timeAt(beat + s.beats) - time;
+      for (const { wire, t, delay, force } of strokes(across(s, wires), down, seconds, STRIKE[s.kind] * LIGHTER[s.rate]))
+        send({ type: 'pluck', id: ++ids, string: wire.slot, time: time + delay, force, at: t, source: s.slot + 2, kind: s.kind });
+    });
   }
 
   // ---- What is kept ----
@@ -153,15 +183,18 @@ export function wire(shell: Shell): Program {
   /** Who gets through: those soloed if there are any, otherwise those not muted. You always do. */
   const gains = Array<number>(SOURCES).fill(1);
   const signs = new Map<Magnet, HTMLButtonElement>();
-  let pointed: Magnet | undefined;
+  /** Each kept strum's number and ×, at the end it goes to, and the mark of how it strikes, at the end it starts from. */
+  const strumSigns = new Map<Strum, { sign: HTMLButtonElement; mark: HTMLButtonElement }>();
+  let pointed: Magnet | Strum | undefined;
   function show() {
-    const { list } = magnets;
-    const soloing = list.some((m) => m.solo);
-    for (const m of list) {
+    const all = parts();
+    const soloing = all.some((m) => m.solo);
+    for (const m of all) {
       const gain = +(soloing ? m.solo : !m.mute);
       gains[m.slot + 2] = gain;
       send({ type: 'level', source: m.slot + 2, level: gain });
     }
+    const { list } = magnets;
     for (const [m, sign] of signs)
       if (!list.includes(m)) {
         sign.remove();
@@ -179,7 +212,77 @@ export function wire(shell: Shell): Program {
       signs.set(m, sign);
       signsEl.append(sign);
     }
-    scope.show(list, null, gains);
+    for (const [s, { sign, mark }] of strumSigns)
+      if (!strums.list.includes(s)) {
+        sign.remove();
+        mark.remove();
+        strumSigns.delete(s);
+        if (pointed === s) pointed = undefined;
+      }
+    for (const s of strums.list) {
+      let its = strumSigns.get(s);
+      if (!its) {
+        const sign = Object.assign(document.createElement('button'), { type: 'button', title: `Take strum ${s.slot + 1} away`, ariaLabel: `Take strum ${s.slot + 1} away` });
+        sign.append(String(s.slot + 1), Object.assign(document.createElement('span'), { textContent: '×' }));
+        sign.style.setProperty('--trail', TRAIL_COLOURS[s.slot]);
+        sign.onclick = () => drop(s);
+        const mark = Object.assign(document.createElement('button'), { type: 'button', className: 'mark' });
+        mark.onclick = () => {
+          s.kind = (s.kind + 1) % KINDS.length;
+          told = { text: `${cap(KINDS[s.kind])} strum`, till: clock() + 1.4 };
+          show();
+        };
+        for (const b of [sign, mark]) {
+          b.onpointerenter = () => (pointed = s);
+          b.onpointerleave = () => (pointed = undefined);
+        }
+        strumSigns.set(s, (its = { sign, mark }));
+        signsEl.append(sign, mark);
+      }
+      const [is, next] = [KINDS[s.kind], KINDS[(s.kind + 1) % KINDS.length]];
+      if (its.mark.dataset.kind !== is) {
+        its.mark.dataset.kind = is;
+        its.mark.title = its.mark.ariaLabel = `Strum ${s.slot + 1} is ${is}: make it ${next}`;
+      }
+    }
+    scope.show(all, null, gains, (k) => `${'wire' in k ? 'Magnet' : cap(KINDS[k.kind])} ${k.slot + 1}`);
+  }
+  scope.onMix = (what, k) => {
+    if (!k) return;
+    const on = !k[what];
+    k.mute = k.solo = false;
+    k[what] = on;
+    show();
+  };
+  scope.onPoint = (k) => (pointed = k);
+  /** Makes room for one more part: when all eight are taken, the oldest of the same sort goes, or failing that, of the other. */
+  function room(mine: 'magnet' | 'strum') {
+    if (parts().length < SOURCES - 2) return;
+    if (mine === 'strum') {
+      if (strums.list.length) drop(strums.list[0]);
+      else lift(magnets.list[0]);
+    } else if (!magnets.list.length) drop(strums.list[0]);
+    // Otherwise the oldest magnet makes way as the new one is put on.
+  }
+  /** The first part no one has. */
+  const freeSlot = () => {
+    let slot = 0;
+    while (parts().some((k) => k.slot === slot)) slot++;
+    return slot;
+  };
+  /** Keeps a strum going by itself, from the next step of its pace. */
+  function hold(line: Ends, rate: number, kind: number, beat: number, born = clock(), slot?: number) {
+    room('strum');
+    const s = strums.add(line, rate, kind, beat, slot === undefined || parts().some((k) => k.slot === slot) ? freeSlot() : slot);
+    shown.set(s, { born, struck: -Infinity, seed: Math.random(), near: -9 });
+    show();
+    return s;
+  }
+  function drop(s: Strum) {
+    strums.remove(s);
+    shown.delete(s);
+    for (const [id, h] of hands) if (h.has === 'line' && h.strum === s) hands.delete(id);
+    show();
   }
   function lift(m: Magnet) {
     magnets.remove(m);
@@ -196,6 +299,7 @@ export function wire(shell: Shell): Program {
       sing(had);
       return had;
     }
+    room('magnet');
     const { m, gone } = magnets.add(w, t, beatNow());
     if (gone) lift(gone);
     sing(m);
@@ -231,9 +335,9 @@ export function wire(shell: Shell): Program {
   let told = { text: '', till: 0 };
   /** Where a magnet sits: on its wire, or pushed aside with it. */
   const placeOf = (m: Magnet) => ({ x: m.wire.ax + (m.wire.bx - m.wire.ax) * m.at, y: m.wire.ay + (m.wire.by - m.wire.ay) * m.at });
-  type Under = { magnet: Magnet } | { wire: Wire; end: 'a' | 'b' } | { wire: Wire; t: number } | undefined;
+  type Under = { magnet: Magnet } | { wire: Wire; end: 'a' | 'b' } | { wire: Wire; t: number } | { strum: Strum } | undefined;
   /** What is under a point. How near that is, is how near it looks. */
-  function under(e: PointerEvent): Under {
+  function under(e: MouseEvent & { pointerType?: string }): Under {
     const { x, y } = even.at(e);
     const per = 1 / even.frame().scale;
     const near = NEAR[e.pointerType === 'touch' ? 'touch' : 'mouse'];
@@ -257,6 +361,10 @@ export function wire(shell: Shell): Program {
       const { t, far } = nearest(w, x, y);
       if (far < least) [best, least] = [{ wire: w, t }, far];
     }
+    for (const s of strums.list) {
+      const { far } = nearest(s, x, y);
+      if (far < least) [best, least] = [{ strum: s }, far];
+    }
     return best;
   }
   const choose = (w?: Wire) => {
@@ -267,8 +375,8 @@ export function wire(shell: Shell): Program {
   const showCursor = () => {
     const h = [...hands.values()].at(-1);
     canvas.dataset.cursor = h
-      ? h.has === 'ground' ? 'draw' : h.has === 'strum' ? 'strum' : h.has === 'wire' && !h.lifted ? 'push' : 'hold'
-      : !over ? 'draw' : 'magnet' in over ? 'magnet' : 'end' in over ? 'end' : 'wire';
+      ? h.has === 'ground' ? 'draw' : h.has === 'strum' ? 'strum' : h.has === 'line' ? 'line' : h.has === 'wire' && !h.lifted ? 'push' : 'hold'
+      : !over ? 'draw' : 'magnet' in over ? 'magnet' : 'strum' in over ? 'line' : 'end' in over ? 'end' : 'wire';
   };
   /** How hard a sweep plucks: by how fast it crosses, in stage units a second. */
   const force = (speed: number) => clamp((speed / 2600) ** 0.7, 0.12, 1);
@@ -280,7 +388,7 @@ export function wire(shell: Shell): Program {
       if (w === skip) continue;
       const t = crossing(w, a.x, a.y, b.x, b.y);
       if (t === undefined) continue;
-      pluck(w, t, force(speed));
+      pluck(w, t, force(speed), kindNow());
       any = true;
     }
     return any;
@@ -298,9 +406,10 @@ export function wire(shell: Shell): Program {
     canvas.setPointerCapture(e.pointerId);
     const p = inside(even.at(e));
     const at = under(e);
-    const base = { from: p, down: { x: e.clientX, y: e.clientY }, last: p, at: clock(), ...p, moved: false };
+    const base = { from: p, down: { x: e.clientX, y: e.clientY }, last: p, at: clock(), ...p, moved: false, trail: [{ ...p, t: clock() }] };
     if (!at) hands.set(e.pointerId, { ...base, has: 'ground', across: e.shiftKey });
     else if ('magnet' in at) hands.set(e.pointerId, { ...base, has: 'magnet', magnet: at.magnet, away: false });
+    else if ('strum' in at) hands.set(e.pointerId, { ...base, has: 'line', strum: at.strum });
     else {
       const was = { ax: at.wire.ax, ay: at.wire.ay, bx: at.wire.bx, by: at.wire.by };
       if ('end' in at) hands.set(e.pointerId, { ...base, has: 'post', wire: at.wire, end: at.end, was });
@@ -313,7 +422,7 @@ export function wire(shell: Shell): Program {
   };
   canvas.onpointermove = (e) => {
     const p = inside(even.at(e));
-    const h = hands.get(e.pointerId);
+    let h = hands.get(e.pointerId);
     if (!h) {
       if (e.pointerType === 'touch') return;
       over = under(e);
@@ -325,9 +434,19 @@ export function wire(shell: Shell): Program {
     const last = h.last;
     Object.assign(h, { x: p.x, y: p.y, last: p, at: now });
     h.moved ||= Math.hypot(e.clientX - h.down.x, e.clientY - h.down.y) > TAP;
+    h.trail.push({ ...p, t: now });
+    // Enough for the slowest strum at the slowest tempo.
+    while (h.trail[0].t < now - 7) h.trail.shift();
+    // A press on a kept strum that moves off is a hand like any other: it strums, or draws.
+    if (h.has === 'line') {
+      if (!h.moved) return;
+      hands.set(e.pointerId, (h = { ...h, has: 'ground', across: e.shiftKey }));
+    }
     // A hand cannot pass through a wire without playing it. Shift draws across them.
     if (h.has === 'strum' || (h.has === 'ground' && !h.across)) {
-      if (strum(last, p, seconds) && h.has === 'ground') hands.set(e.pointerId, { ...h, has: 'strum' });
+      if (strum(last, p, seconds) && h.has === 'ground') hands.set(e.pointerId, (h = { ...h, has: 'strum' }));
+      // Gone back and forth enough, it shows the strum it would keep.
+      if (h.has === 'strum') h.forming = keepable(h.trail, wires, 60 / tempo.bpm, now);
       return showCursor();
     }
     if (!h.moved) return;
@@ -384,6 +503,23 @@ export function wire(shell: Shell): Program {
         if (up && h.moved && lengthOf(ends) >= LEAST) choose(add(ends));
         break;
       }
+      case 'strum': {
+        // Strummed back and forth and let go of, it keeps going.
+        const kept = up && keepable(h.trail, wires, 60 / tempo.bpm, clock());
+        if (!kept) break;
+        const s = hold(kept, kept.rate, kindNow(), beatNow());
+        told = { text: `${cap(KINDS[s.kind])} strum kept, ${RATE_NAMES[s.rate]}`, till: clock() + 1.8 };
+        break;
+      }
+      case 'line': {
+        if (!up || h.moved) break;
+        const s = h.strum;
+        s.mute = !s.mute;
+        if (!s.mute) s.solo = false;
+        show();
+        told = { text: s.mute ? 'Silenced' : 'Back on the next step', till: clock() + 1.4 };
+        break;
+      }
       case 'wire': {
         const w = h.wire;
         if (!up) Object.assign(w, h.was);
@@ -431,6 +567,22 @@ export function wire(shell: Shell): Program {
     over = undefined;
   };
   canvas.oncontextmenu = (e) => e.preventDefault();
+  // Scrolling over a kept strum changes its pace, a step at a time however the wheel or pad sends it.
+  let scrolled = 0;
+  let paced = 0;
+  canvas.addEventListener('wheel', (e) => {
+    const at = under(e);
+    if (!at || !('strum' in at)) return;
+    e.preventDefault();
+    scrolled += e.deltaY;
+    if (Math.abs(scrolled) < 30 || clock() - paced < 0.2) return;
+    const s = at.strum;
+    const to = clamp(s.rate + (scrolled < 0 ? 1 : -1), 0, RATES.length - 1);
+    scrolled = 0;
+    paced = clock();
+    if (to !== s.rate) strums.pace(s, to, beatNow());
+    told = { text: cap(RATE_NAMES[s.rate]), till: clock() + 1.4 };
+  }, { passive: false });
   off.onpointerenter = () => (chosenTill = Infinity);
   off.onpointerleave = () => choose();
   off.onclick = () => chosen && remove(chosen);
@@ -463,9 +615,17 @@ export function wire(shell: Shell): Program {
   }
 
   const singButton = document.getElementById('sing')!;
+  const kindButton = document.getElementById('strum-kind')!;
   const syncButtons = () => {
     singButton.setAttribute('aria-pressed', String(settings.singOn));
+    kindButton.firstChild!.textContent = cap(KINDS[kindNow()]);
+    kindButton.dataset.kind = KINDS[kindNow()];
     shell.renamed();
+  };
+  kindButton.onclick = () => {
+    settings.strum = KINDS[(kindNow() + 1) % KINDS.length];
+    save(STORE, settings);
+    syncButtons();
   };
   singButton.onclick = () => {
     settings.singOn = !settings.singOn;
@@ -475,6 +635,7 @@ export function wire(shell: Shell): Program {
   };
   const empty = () => {
     for (const m of [...magnets.list]) lift(m);
+    for (const s of [...strums.list]) drop(s);
   };
   document.getElementById('unstring')!.onclick = () => {
     empty();
@@ -492,6 +653,13 @@ export function wire(shell: Shell): Program {
       const { m } = magnets.add(wires[i], at, beat);
       sing(m);
     }
+    // Across two wires at the same way along each, running on a little past both.
+    for (const [i, j, t, rate, kind] of START_STRUMS) {
+      const at = (w: Wire) => ({ x: w.ax + (w.bx - w.ax) * t, y: w.ay + (w.by - w.ay) * t });
+      const [p, q] = [at(wires[i]), at(wires[j])];
+      const [dx, dy] = [(q.x - p.x) * 0.3, (q.y - p.y) * 0.3];
+      hold({ ax: p.x - dx, ay: p.y - dy, bx: q.x + dx, by: q.y + dy }, rate, kind, beat, -9);
+    }
     show();
   };
 
@@ -506,8 +674,48 @@ export function wire(shell: Shell): Program {
     const held = heard?.[2 + w.slot * 2] ?? 0;
     const long = Math.sqrt(lengthOf(w) / 800);
     const kick = look.kick * Math.exp(-look.since * 3.5) * 0.22;
-    const swing = Math.min(24, 60 * Math.max(0, Math.max(ring - held * 1.4, kick)) ** 0.75 * long);
+    const swing = Math.min(24, 60 * Math.max(0, Math.max((ring - held * 1.4) * look.soft, kick)) ** 0.75 * long);
     return { swing: calm ? swing * 0.3 : swing, sing: Math.min(15, 80 * held ** 0.85 * long) * (calm ? 0.3 : 1), level: ring };
+  }
+
+  /** What the readout says: a note being played, or what a hand over something could do with it. */
+  function words(now: number) {
+    if (now < told.till) return told.text;
+    const key = [...keys.values()].at(-1);
+    if (key) return tuning.spell(key.pitch);
+    for (const h of hands.values()) {
+      if (h.has === 'strum') return h.forming ? 'Let go, and it keeps strumming' : '';
+      if (h.has === 'ground' && h.moved && lengthOf({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }) >= LEAST) return tuning.describe(snapped({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }).pitch).name;
+      if (h.has === 'post' || h.has === 'wire') return tuning.describe(h.wire.pitch).name;
+      if (h.has === 'magnet') return tuning.describe(h.magnet.wire.pitch + above(h.magnet.n)).name;
+    }
+    const strum = pointed && !('wire' in pointed) ? pointed : over && 'strum' in over ? over.strum : undefined;
+    if (strum) {
+      const is = `${cap(KINDS[strum.kind])} strum, ${RATE_NAMES[strum.rate]}.`;
+      return pointed === strum ? `${is} Its round mark changes how it strikes` : `${is} Click to ${strum.mute ? 'bring it back' : 'silence it'}, scroll for its pace`;
+    }
+    if (over && 'magnet' in over) {
+      const m = over.magnet;
+      return `${tuning.describe(m.wire.pitch + above(m.n)).name}, ${PACES[m.pulse].toLowerCase()}. Click to change its pulse, drag along for another harmonic`;
+    }
+    if (over && 'end' in over) return `${tuning.describe(over.wire.pitch).name}. Drag the post to tune it`;
+    if (over && 'wire' in over) return `${tuning.describe(over.wire.pitch).name}. Click to put a magnet on it: it keeps the wire singing`;
+    return '';
+  }
+
+  /**
+   * Where along a kept strum its shuttle is at a beat, 0 at a: quickly over the wires it crosses as the pass begins, the
+   * way a hand strikes them, then on out past the last and easing back to it to turn, so that it never stops.
+   */
+  function shuttle(s: Strum, hit: { u: number }[], beat: number) {
+    const { begun, through, down, beats } = strums.at(s, beat);
+    const [u0, u1] = hit.length ? [hit[0].u, hit.at(-1)!.u] : [0.42, 0.58];
+    if (begun === -Infinity) return down ? u0 : u1;
+    const seconds = (beats * 60) / tempo.bpm;
+    const over = Math.min(0.45, Math.max(spreadOf(hit.length, seconds), 0.04) / seconds);
+    if (through < over) return down ? u0 + ((u1 - u0) * through) / over : u1 - ((u1 - u0) * through) / over;
+    const out = Math.sin((Math.PI * (through - over)) / (1 - over)) * 0.92;
+    return down ? u1 + (1 - u1) * out : u0 - u0 * out;
   }
 
   let marks: HTMLElement[] = [];
@@ -534,8 +742,8 @@ export function wire(shell: Shell): Program {
       syncButtons();
     },
     hint() {
-      const text = (press: string) => `Draw a wire on open ground. Sweep across wires to play them, or ${press} one to put a magnet on it.`;
-      return { mouse: text('click'), touch: text('tap') };
+      const text = 'Sweep across the wires to play. Strum back and forth and let go, and it keeps going.';
+      return { mouse: text, touch: text };
     },
     reset() {
       Object.assign(settings, DEFAULTS);
@@ -547,6 +755,7 @@ export function wire(shell: Shell): Program {
     wake() {
       pulses = [];
       magnets.skip(beatNow());
+      strums.skip(beatNow());
       pushSound();
       for (const w of wires) say(w);
       magnets.list.forEach(retime);
@@ -651,6 +860,27 @@ export function wire(shell: Shell): Program {
         }
 
       const seen = (m: Magnet) => (gains[m.slot + 2] && settings.singOn ? 1 : 0.25) * (pointed && pointed !== m ? 0.5 : 1);
+      const strummed: StrumLook[] = strums.list.map((s) => {
+        const its = shown.get(s) ?? { born: -9, struck: -Infinity, seed: 0.5, near: -9 };
+        const hit = across(s, wires);
+        const { begun } = strums.at(s, beat);
+        const heard = gains[s.slot + 2] > 0;
+        // Each pass shows on the wires as it is heard.
+        if (begun > its.struck) {
+          its.struck = begun;
+          if (heard) for (const { wire } of strokes(hit, true, 1, STRIKE[s.kind] * LIGHTER[s.rate])) kick(wire, 0.8 * STRIKE[s.kind], s.kind);
+        }
+        const since = ((beat - begun) * 60) / tempo.bpm;
+        const h = [...hands.values()].some((h) => h.has === 'line' && h.strum === s);
+        const near = h || pointed === s || (over && 'strum' in over && over.strum === s);
+        return {
+          ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, kind: s.kind, there: (heard ? 1 : 0.3) * (pointed && pointed !== s ? 0.55 : 1), hand: near ? 1 : 0,
+          grown: clamp((now - its.born) / 0.45), u: shuttle(s, hit, beat), tail: shuttle(s, hit, beat - (0.04 * tempo.bpm) / 60), flash: heard && hit.length ? Math.exp(-since * 9) : 0, seed: its.seed,
+        };
+      });
+      // What a hand strumming back and forth would keep, if let go of now.
+      for (const h of hands.values())
+        if (h.has === 'strum' && h.forming) strummed.push({ ...h.forming, kind: kindNow(), there: 0.5, hand: 0, grown: 1, u: -9, tail: -9, flash: 0, seed: 0.3 });
       const looked: MagnetLook[] = magnets.list.map((m) => {
         const h = [...hands.values()].find((h) => h.has === 'magnet' && h.magnet === m);
         const at = h?.has === 'magnet' && h.away ? { x: h.x, y: h.y } : placeOf(m);
@@ -659,7 +889,7 @@ export function wire(shell: Shell): Program {
         const pull = PULSES[m.pulse] ? Math.exp(-since * 6) : clamp((heard?.[2 + w.slot * 2] ?? 0) * 14);
         return { ...at, turn: Math.atan2(w.by - w.ay, w.bx - w.ax), colour: TINTS[m.slot], there: seen(m), pull: settings.singOn ? pull : 0, hand: h ? 1 : 0 };
       });
-      scene.draw(dt, now, hot, lights, drawn, posts, looked);
+      scene.draw(dt, now, hot, lights, drawn, posts, looked, strummed);
 
       const { scale } = even.frame();
       for (const [m, sign] of signs) {
@@ -669,6 +899,25 @@ export function wire(shell: Shell): Program {
         sign.style.translate = `${x.toFixed(1)}px ${(y + (room ? -MAGNET * scale - 44 : MAGNET * scale + 10)).toFixed(1)}px`;
         sign.classList.toggle('under', !room);
         sign.classList.toggle('off', !gains[m.slot + 2]);
+      }
+      // A strum's number and × just past the end it goes to, and its mark just before the end it starts from.
+      for (const [s, { sign, mark }] of strumSigns) {
+        const a = even.shown(s.ax, s.ay);
+        const b = even.shown(s.bx, s.by);
+        const long = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        const [dx, dy] = [(b.x - a.x) / long, (b.y - a.y) / long];
+        const put = (el: HTMLElement, x: number, y: number) => (el.style.translate = `${clamp(x, 24, view.width - 24).toFixed(1)}px ${(clamp(y, 70, view.height - BELOW * scale - 24) - 28).toFixed(1)}px`);
+        put(sign, b.x + dx * 34, b.y + dy * 34);
+        put(mark, a.x - dx * 22, a.y - dy * 22);
+        const heard = gains[s.slot + 2] > 0;
+        sign.classList.toggle('off', !heard);
+        mark.classList.toggle('off', !heard);
+        // Shown only as they are wanted, so that the slate stays clear: when a hand is near it, or the panel is open.
+        const its = shown.get(s);
+        if (its && (pointed === s || (over && 'strum' in over && over.strum === s))) its.near = now;
+        const wanted = its && now - Math.max(its.near, its.born) < 2;
+        sign.classList.toggle('quiet', !wanted);
+        mark.classList.toggle('quiet', !wanted);
       }
       off.hidden = !chosen || [...hands.values()].some((h) => h.moved);
       if (chosen) {
@@ -694,17 +943,10 @@ export function wire(shell: Shell): Program {
       });
     },
     readout(now) {
-      if (now < told.till) return told.text;
-      const key = [...keys.values()].at(-1);
-      if (key) return tuning.spell(key.pitch);
-      for (const h of hands.values()) {
-        if (h.has === 'ground' && h.moved && lengthOf({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }) >= LEAST) return tuning.describe(snapped({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }).pitch).name;
-        if (h.has === 'post' || h.has === 'wire') return tuning.describe(h.wire.pitch).name;
-        if (h.has === 'magnet') return tuning.describe(h.magnet.wire.pitch + above(h.magnet.n)).name;
-      }
-      if (over && 'magnet' in over) return tuning.describe(over.magnet.wire.pitch + above(over.magnet.n)).name;
-      if (over && 'wire' in over) return tuning.describe(over.wire.pitch).name;
-      return '';
+      const text = words(now);
+      // What a hand could do is said smaller than a note.
+      readoutEl.classList.toggle('coach', text.length > 22);
+      return text;
     },
     letGo() {
       for (const h of hands.values()) if (h.has === 'wire') send({ type: 'push', string: h.wire.slot, semitones: 0 });
@@ -722,9 +964,13 @@ export function wire(shell: Shell): Program {
     keep: () => ({
       wires: wires.map(({ ax, ay, bx, by }) => ({ ax: short(ax, 2), ay: short(ay, 2), bx: short(bx, 2), by: short(by, 2) })),
       magnets: magnets.list.map(({ slot, mute, solo, wire, at, pulse, start, beats }) => ({ slot, mute, solo, wire: wires.indexOf(wire), at, pulse, start: phase(start, beats) })),
+      // Where in two passes it begins, so that it goes the same way: from a on the beat it is kept at.
+      strums: strums.list.map(({ slot, mute, solo, ax, ay, bx, by, kind, rate, start, beats, flip }) => ({
+        slot, mute, solo, ax: short(ax, 2), ay: short(ay, 2), bx: short(bx, 2), by: short(by, 2), kind: KINDS[kind], rate, start: phase(start - flip * beats, 2 * beats),
+      })),
     }),
     open(kept) {
-      const { wires: saved, magnets: held } = obj(kept);
+      const { wires: saved, magnets: held, strums: going } = obj(kept);
       this.letGo();
       empty();
       for (const w of [...wires]) remove(w);
@@ -743,7 +989,15 @@ export function wire(shell: Shell): Program {
         magnet.start = num(m.start, 0, magnet.beats);
         magnets.list.push(magnet);
       }
+      for (const { slot, mute, solo, ...k } of slotted(going)) {
+        const ends = { ax: num(k.ax, -W, 2 * W), ay: num(k.ay, -H, 2 * H), bx: num(k.bx, -W, 2 * W), by: num(k.by, -H, 2 * H) };
+        if (lengthOf(ends) < 1 || parts().length >= SOURCES - 2) continue;
+        const rate = whole(k.rate, 0, RATES.length - 1, 1);
+        const s = hold(ends, rate, Math.max(0, KINDS.indexOf(k.kind as never)), 0, -9, slot);
+        Object.assign(s, { mute, solo, start: num(k.start, 0, 2 * s.beats) });
+      }
       magnets.skip(beatNow());
+      strums.skip(beatNow());
       magnets.list.forEach(sing);
       syncButtons();
       show();
