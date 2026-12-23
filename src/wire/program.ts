@@ -25,6 +25,7 @@ type Point = { x: number; y: number };
 type Ends = { ax: number; ay: number; bx: number; by: number };
 /** What a hand has hold of. `down` is where it came down in the window, `last` where it was a moment ago, on the stage. */
 type Hand = { from: Point; down: Point; last: Point; at: number; x: number; y: number; moved: boolean; trail: Dot[] } & (
+  /** `across`: laying a wire, which it does once held still a moment, or at once with Shift. Until then it strums. */
   | { has: 'ground'; across: boolean }
   | { has: 'strum' }
   | { has: 'line'; strum: Strum }
@@ -407,8 +408,8 @@ export function wire(shell: Shell): Program {
   const showCursor = () => {
     const h = [...hands.values()].at(-1);
     canvas.dataset.cursor = h
-      ? h.has === 'ground' ? (settings.layOn ? 'draw' : 'strum') : h.has === 'strum' ? 'strum' : h.has === 'line' ? 'line' : h.has === 'wire' && !h.lifted ? 'push' : 'hold'
-      : !over ? (settings.layOn ? 'draw' : 'strum') : 'magnet' in over ? 'magnet' : 'strum' in over ? 'line' : 'end' in over ? 'end' : 'wire';
+      ? h.has === 'ground' ? (h.across ? 'draw' : 'strum') : h.has === 'strum' ? 'strum' : h.has === 'line' ? 'line' : h.has === 'wire' && !h.lifted ? 'push' : 'hold'
+      : !over ? 'strum' : 'magnet' in over ? 'magnet' : 'strum' in over ? 'line' : 'end' in over ? 'end' : 'wire';
   };
   /** The strum a hand strumming back and forth would keep, if let go of now. */
   const forming = (h: Hand) => (h.has === 'strum' && settings.loopsOn ? keepable(h.trail, wires, 60 / tempo.bpm, clock()) : undefined);
@@ -474,9 +475,9 @@ export function wire(shell: Shell): Program {
     // A press on a kept strum that moves off is a hand like any other: it strums, or draws.
     if (h.has === 'line') {
       if (!h.moved) return;
-      hands.set(e.pointerId, (h = { ...h, has: 'ground', across: e.shiftKey }));
+      hands.set(e.pointerId, (h = { ...h, has: 'ground', across: false }));
     }
-    // A hand cannot pass through a wire without playing it. Shift draws across them.
+    // A hand cannot pass through a wire without playing it, unless it is laying one.
     if (h.has === 'strum' || (h.has === 'ground' && !h.across)) {
       if (strum(last, p, seconds) && h.has === 'ground') hands.set(e.pointerId, (h = { ...h, has: 'strum' }));
       return showCursor();
@@ -532,7 +533,7 @@ export function wire(shell: Shell): Program {
     switch (h.has) {
       case 'ground': {
         const ends = { ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y };
-        if (up && settings.layOn && h.moved && lengthOf(ends) >= LEAST) choose(add(ends));
+        if (up && h.across && h.moved && lengthOf(ends) >= LEAST) choose(add(ends));
         break;
       }
       case 'strum': {
@@ -635,13 +636,11 @@ export function wire(shell: Shell): Program {
   }
 
   const loopsButton = document.getElementById('wire-loops')!;
-  const layButton = document.getElementById('lay')!;
   const ghostButton = document.getElementById('ghost')!;
   const kindButton = document.getElementById('strum-kind')!;
   const syncButtons = () => {
     ghostButton.setAttribute('aria-pressed', String(settings.ghostOn));
     loopsButton.setAttribute('aria-pressed', String(settings.loopsOn));
-    layButton.setAttribute('aria-pressed', String(settings.layOn));
     kindButton.firstChild!.textContent = cap(KINDS[kindNow()]);
     kindButton.dataset.kind = KINDS[kindNow()];
     shell.renamed();
@@ -651,7 +650,7 @@ export function wire(shell: Shell): Program {
     save(STORE, settings);
     syncButtons();
   };
-  for (const [button, key] of [[ghostButton, 'ghostOn'], [loopsButton, 'loopsOn'], [layButton, 'layOn']] as const)
+  for (const [button, key] of [[ghostButton, 'ghostOn'], [loopsButton, 'loopsOn']] as const)
     button.onclick = () => {
       settings[key] = !settings[key];
       save(STORE, settings);
@@ -712,7 +711,8 @@ export function wire(shell: Shell): Program {
     if (key) return tuning.spell(key.pitch);
     for (const h of hands.values()) {
       if (h.has === 'strum') return forming(h) ? 'Let go, and it keeps strumming' : '';
-      if (h.has === 'ground' && settings.layOn && h.moved && lengthOf({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }) >= LEAST) return tuning.describe(snapped({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }).pitch).name;
+      if (h.has === 'ground' && h.across && !h.moved) return 'Now drag to lay a wire';
+      if (h.has === 'ground' && h.across && h.moved && lengthOf({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }) >= LEAST) return tuning.describe(snapped({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }).pitch).name;
       if (h.has === 'post' || h.has === 'wire') return tuning.describe(h.wire.pitch).name;
       if (h.has === 'magnet') return tuning.describe(h.magnet.wire.pitch + above(h.magnet.n)).name;
     }
@@ -763,8 +763,8 @@ export function wire(shell: Shell): Program {
     },
     hint() {
       return {
-        mouse: 'Sweep across the wires to play. Strum back and forth and let go, and it keeps going, on the beat.',
-        touch: 'Sweep across the wires to play. Strum back and forth and let go, and it keeps going, on the beat.',
+        mouse: 'Sweep across the wires to play, back and forth to keep it going. To lay a wire, hold still a moment, then drag.',
+        touch: 'Sweep across the wires to play, back and forth to keep it going. To lay a wire, hold still a moment, then drag.',
       };
     },
     reset() {
@@ -840,6 +840,11 @@ export function wire(shell: Shell): Program {
         h.lifted = true;
         showCursor();
       }
+      // Held still a moment on open ground, a hand lays a wire instead of strumming.
+      for (const h of hands.values()) if (h.has === 'ground' && !h.moved && !h.across && now - h.trail[0].t > LIFT) {
+        h.across = true;
+        showCursor();
+      }
       if (now > chosenTill) chosen = undefined;
 
       wander(dt, now);
@@ -873,9 +878,13 @@ export function wire(shell: Shell): Program {
       }
       // The wire being drawn, at the length it will settle to.
       for (const h of hands.values())
-        if (h.has === 'ground' && settings.layOn && h.moved) {
+        if (h.has === 'ground' && h.across) {
           const ends = { ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y };
-          if (lengthOf(ends) < LEAST) continue;
+          // Its first post, as soon as the hand has held still long enough.
+          if (!h.moved || lengthOf(ends) < LEAST) {
+            posts.push({ x: ends.ax, y: ends.ay, hand: 1 });
+            continue;
+          }
           drawn.push({ ...ends, hand: 1, at: 0.5, aside: 0, swing: 0, n: 1, sing: 0, heat: 0 });
           posts.push({ x: ends.ax, y: ends.ay, hand: 0 }, { x: ends.bx, y: ends.by, hand: 1 });
           const { length } = snapped(ends);
