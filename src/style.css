@@ -300,6 +300,7 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
 /* A finger on the tape, a knife across it. */
 #tape canvas[data-cursor='tape'] { cursor: grab; }
 #tape canvas[data-cursor='hold'] { cursor: grabbing; }
+#tape canvas[data-cursor='end'] { cursor: ew-resize; }
 #tape canvas[data-cursor='cut'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cpath d='M16 3v26' stroke='%23120c08' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M16 3v26' stroke='%23fff1dc' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 16 16, crosshair; }
 /* The sounds to put on tape, like labelled reels in a tray. */
 #tray { position: absolute; left: 0; top: 0; display: flex; gap: 8px; transform-origin: 0 0; pointer-events: none; }

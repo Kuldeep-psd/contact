@@ -165,8 +165,9 @@ export class TapeEngine implements Instrument<TapeEvent> {
       case 'tape': {
         const r = this.reels[e.source - 2];
         if (!r) return;
-        // A new loop starts as it is. One that is held keeps where the hand has it.
-        if (!r.on) Object.assign(r, { speed: 1, hand: null, back: 'free', heard: 0 });
+        // A new loop starts as it is. One that is held keeps where the hand has it, and a hand already there stays on it:
+        // on the first touch of a visit the hand comes before the sound does. Taking a tape off lets go of its hand.
+        if (!r.on) Object.assign(r, { speed: 1, back: 'free', heard: 0 });
         r.next = { view: { data: e.data, beats: Math.max(0.25, e.beats), start: e.start, lag: r.cur.data ? r.cur.lag : 0 }, at: e.at };
         return;
       }
@@ -216,7 +217,10 @@ export class TapeEngine implements Instrument<TapeEvent> {
         if ('space' in e.values || 'age' in e.values) this.furnish();
         return;
       case 'panic':
-        for (const r of this.reels) if (r.on) r.next = { view: BLANK, at: 0 };
+        for (const r of this.reels) {
+          if (r.on) r.next = { view: BLANK, at: 0 };
+          if (r.hand !== null) Object.assign(r, { hand: null, back: 'spin' });
+        }
         for (const v of this.voices) if (v.active) v.damp();
         this.cutting = true;
     }

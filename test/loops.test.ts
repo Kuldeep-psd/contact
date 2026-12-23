@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { along, DECK, nearest, reach, run } from '../src/tape/deck';
 import type { Sample } from '../src/tape/samples';
-import { cut, insert, kept, lay, length, lift, opened, pieceAt, print, sound, splices, tape } from '../src/tape/tapes';
+import { cut, insert, kept, lay, length, lift, opened, pieceAt, print, resized, sound, splices, tape } from '../src/tape/tapes';
 
 // The stage of a computer.
 vi.hoisted(() => vi.stubGlobal('matchMedia', () => ({ matches: false })));
@@ -117,4 +117,18 @@ test('a loop is as long as its beats, all the way round, and a place on it is fo
   expect(run(16) * 2 + 2 * Math.PI * DECK.r).toBeCloseTo(16 * DECK.beat, 6);
   expect(reach(DECK.head + run(6))).toBe(6);
   expect(reach(-100)).toBe(1);
+});
+
+test('a loop made longer carries its last sound on; made shorter, its end is trimmed off; what it was is left as it was', () => {
+  const t = tape(0, 8, 'keys', 0);
+  cut(t, 2);
+  cut(t, 5);
+  const was = structuredClone(t.pieces);
+  expect(resized(t.pieces, 10)).toEqual([{ beats: 2, sample: 'keys', from: 0 }, { beats: 3, sample: 'keys', from: 2 }, { beats: 5, sample: 'keys', from: 5 }]);
+  expect(resized(t.pieces, 4)).toEqual([{ beats: 2, sample: 'keys', from: 0 }, { beats: 2, sample: 'keys', from: 2 }]);
+  expect(resized(t.pieces, 5)).toEqual([{ beats: 2, sample: 'keys', from: 0 }, { beats: 3, sample: 'keys', from: 2 }]);
+  // Never shorter than a beat or longer than the longest a loop can be, and never with nothing on it.
+  expect(length({ ...t, pieces: resized(t.pieces, 0) })).toBe(1);
+  expect(length({ ...t, pieces: resized(t.pieces, 40) })).toBe(16);
+  expect(t.pieces).toEqual(was);
 });
