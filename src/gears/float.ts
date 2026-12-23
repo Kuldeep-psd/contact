@@ -28,7 +28,8 @@ export function lifted(homes: Spot[], floats: number[], area: Rect): Spot[] {
   const out = homes.map((h, i) => {
     const f = Math.max(0, floats[i] ?? 0);
     const k = 1 + grow * f;
-    return { x: h.x, y: h.y - RISE * h.u * f, r: h.r * k, u: h.u * k };
+    // Half of what it grows goes upwards, so it clearly rises, and its foot (and the name under it) stays near the shaft.
+    return { x: h.x, y: h.y - RISE * h.u * f - (h.r * (k - 1)) / 2, r: h.r * k, u: h.u * k };
   });
   const up = out.map((_, i) => i).filter((i) => (floats[i] ?? 0) > 0);
   const inside = (s: Spot) => {

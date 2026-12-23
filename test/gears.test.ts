@@ -275,8 +275,10 @@ test('a stopped gear lifts off its arbor bigger and higher, and is pressed where
   expect(up.u).toBeCloseTo(1.25, 9);
   expect(up.x).toBe(600);
   expect(up.y).toBeLessThan(500);
+  // Half its growth goes up, so its foot stays near the shaft.
+  expect(up.y + up.r - (home.y + home.r)).toBeLessThan(0.15 * home.r);
   // A press is taken where it is drawn: past where its teeth were, but inside where they are now, is a tooth.
-  const y = up.y - 140;
+  const y = home.y - 135;
   expect(partAt(home, 600, y, 16, true, false)).toBe('edge');
   expect(partAt(up, 600, y, 16, true, false)).toBe('tooth');
   // Just outside its teeth now is its edge; in its middle, its hub, or its dial if it has one.

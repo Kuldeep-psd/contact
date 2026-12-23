@@ -424,11 +424,11 @@ vec3 dial(vec2 q, float r, float br, vec3 metal, float px) {
   // The pointer, enamelled, from the middle out towards the knurling.
   float A = ((vI.y - mid) * gap + vB.x) * TAU;
   vec2 dir = vec2(sin(A), -cos(A));
-  float pd = length(q - dir * clamp(dot(q, dir), .1 * kr, kr - 5.5 * U)) - 2.2 * U;
+  float pd = length(q - dir * clamp(dot(q, dir), .1 * kr, kr - 5. * U)) - 3.2 * U;
   vec3 hue = vD.rgb;
   vec3 en = normalize(vec3(q / kr * .5, 1.));
-  vec3 enamel = hue * (.45 + .55 * max(0., dot(en, KEY))) + LAMP * .5 * pow(max(0., dot(reflect(vec3(0., 0., -1.), en), KEY)), 40.);
-  knob *= 1. - .5 * (1. - smoothstep(0., 1.2 * U, pd));
+  vec3 enamel = hue * (.6 + .55 * max(0., dot(en, KEY))) + LAMP * .5 * pow(max(0., dot(reflect(vec3(0., 0., -1.), en), KEY)), 40.);
+  knob *= 1. - .75 * (1. - smoothstep(0., 1.8 * U, pd));
   knob = mix(knob, enamel, 1. - smoothstep(-px, px, pd));
   // A small steel screw holds it.
   float sr = 2.6 * U;
@@ -580,7 +580,7 @@ void main() {
     vec3 jn = normalize(vec3(q / jr, sqrt(max(0., 1. - dot(q, q) / (jr * jr))) + .25));
     vec3 hue = (tray ? vec3(.62, .10, .14) : vD.rgb) * .85;
     // Deep in its colour, glowing on the side away from the lamp where the light comes through, with a sharp glint.
-    vec3 jewel = hue * (.14 + .34 * max(0., dot(jn, KEY))) + hue * .55 * smoothstep(.1, .9, dot(q / jr, -LIGHT)) * smoothstep(1., .6, length(q / jr));
+    vec3 jewel = hue * (.24 + .46 * max(0., dot(jn, KEY))) + hue * .6 * smoothstep(.1, .9, dot(q / jr, -LIGHT)) * smoothstep(1., .6, length(q / jr));
     jewel = jewel + LAMP * pow(max(0., dot(reflect(vec3(0., 0., -1.), jn), KEY)), 60.) * 1.2;
     b = mix(b, jewel, 1. - smoothstep(-px, px, r - jr));
     b *= 1. - .45 * (1. - smoothstep(0., 1.4 * U, abs(r - br)));

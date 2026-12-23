@@ -926,8 +926,10 @@ export function gears(shell: Shell): Program {
       return `${named(g)} · click to make it another kind`;
     }
     if (!hover || !hoverAt) {
-      const still = train.gears.find((g) => g.held);
-      return still ? `${named(still)} stopped · ${finger ? 'tap' : 'click'} its middle to start it` : coach();
+      const still = train.gears.filter((g) => g.held);
+      const press = finger ? 'tap' : 'click';
+      if (still.length > 1) return `${still.length} gears stopped · ${press} a gear's middle to start it`;
+      return still.length ? `${named(still[0])} stopped · ${press} its middle to start it` : coach();
     }
     const g = hover.gear;
     const name = named(g);
