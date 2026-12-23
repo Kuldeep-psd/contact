@@ -6,7 +6,6 @@ import { Scope, TRAIL_COLOURS } from '../scope';
 import { load } from '../settings';
 import { below, even, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
-import type { Taped } from '../synth/tape';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
 import { along, DECK, LANES, laneAt, laneY, nearest, reach, run } from './deck';
@@ -21,7 +20,6 @@ import { cut, insert, kept, lay, LONGEST, lift, opened, pieceAt, print, sound, s
 const canvas = document.querySelector<HTMLCanvasElement>('#tape canvas')!;
 const badges = document.getElementById('tapes')!;
 const tray = document.getElementById('tray')!;
-const micButton = document.getElementById('mic') as HTMLButtonElement;
 const picker = document.getElementById('sound-file') as HTMLInputElement;
 
 /** The rate the sound runs at, everywhere. */
@@ -29,7 +27,7 @@ const SR = 48000;
 /** Pixels a press may wander and still be a tap, and how near counts as on the tape. Fingers need more. */
 const TAP = 9;
 const NEAR = { mouse: 5, touch: 12 };
-/** Seconds a tape stays chosen after it was touched, for a sample or the microphone to go on it. */
+/** Seconds a tape stays chosen after it was touched, for a sample to go on it. */
 const CHOSEN = 8;
 /** Longest a sound file can be, in bytes, before it is not even tried. */
 const BIGGEST = 6e7;
@@ -51,7 +49,7 @@ export function tape(shell: Shell): Program {
   const scene = new Scene(canvas, TRAIL_COLOURS.map(colour));
   const tapes: Tape[] = [];
   const hands = new Map<number, Hand>();
-  /** Every sample there is: those made here, under their names, and those recorded or opened. */
+  /** Every sample there is: those made here, under their names, and files opened. */
   const samples = new Map<string, Sample>();
   let current: Made = FIRST;
   let tuning: Tuning;
@@ -177,7 +175,6 @@ export function tape(shell: Shell): Program {
     scene.print(t.slot, new Float32Array(0));
     if (chosen?.tape === t) chosen = undefined;
     for (const [id, h] of hands) if (h.has !== 'ground' && h.tape === t) hands.delete(id);
-    if (mic?.onto === t) mic.onto = undefined;
     show();
   }
   scope.onMix = (what, t) => {
@@ -213,7 +210,7 @@ export function tape(shell: Shell): Program {
 
   // ---- Hands ----
 
-  /** The tape chosen, and its piece: what a sample or the microphone goes on. */
+  /** The tape chosen, and its piece: what a sample goes on. */
   let chosen: { tape: Tape; index: number; at: number } | undefined;
   const choose = (t: Tape, index: number) => (chosen = { tape: t, index, at: clock() });
   const lately = () => (chosen && clock() - chosen.at < CHOSEN && tapes.includes(chosen.tape) ? chosen : undefined);
@@ -457,82 +454,8 @@ export function tape(shell: Shell): Program {
   // ---- Your own sounds ----
 
   let mine = 0;
-  /** Recordings and files are named for this visit, so an arrangement from another never finds one of them under its name. */
+  /** Files are named for this visit, so an arrangement from another never finds one of them under its name. */
   const visit = Math.random().toString(36).slice(2, 7);
-  /** A recording, from when it is asked for to when it is on tape. `onto` is the tape it goes on, or none for a new one. */
-  let mic: { onto?: Tape; from: number; to?: number; began?: number; blocks: Float32Array[]; shift: number; end?: () => void; stream?: MediaStream; done: boolean } | undefined;
-  let warned = false;
-  const syncMic = () => {
-    micButton.ariaPressed = String(!!mic);
-    micButton.classList.toggle('rolling', !!mic && beatNow() >= mic.from);
-  };
-  function stopMic() {
-    mic?.end?.();
-    mic?.stream?.getTracks().forEach((t) => t.stop());
-    mic = undefined;
-    syncMic();
-  }
-  /** What was heard, from its first beat to its last, as a sample on its tape. */
-  function landMic() {
-    if (!mic || mic.began === undefined || mic.to === undefined) return stopMic();
-    const { from, to, blocks, began, shift } = mic;
-    const heard = new Float32Array(blocks.reduce((n, b) => n + b.length / 2, 0));
-    let at = 0;
-    for (const b of blocks) for (let i = 0; i < b.length; i += 2) heard[at++] = b[i];
-    const per = (60 / tempo.bpm) * SR;
-    const first = Math.round((tempo.timeAt(from) + shift - began) * SR);
-    const data = new Float32Array(Math.round((to - from) * per));
-    for (let i = 0; i < data.length; i++) data[i] = heard[first + i] ?? 0;
-    const name = `mic ${visit} ${++mine}`;
-    samples.set(name, own(name, `Mic ${mine}`, data, tempo.bpm, SR));
-    const onto = mic.onto && tapes.includes(mic.onto) ? mic.onto : undefined;
-    stopMic();
-    if (onto) {
-      // It goes on where the tape was while it was heard.
-      onto.pieces = [{ beats: onto.beats, sample: name, from: wrap(-(from - onto.start), onto.beats) }];
-      refresh(onto);
-      say(`On tape ${onto.slot + 1}`);
-    } else {
-      const t = make(laneFor(0), to - from, name);
-      t.start = from;
-      refresh(t);
-      say(`Tape ${t.slot + 1}: ${t.beats} beats`);
-    }
-  }
-  micButton.onclick = async () => {
-    if (mic) {
-      // A second press: what is new is ended at the next bar; on a tape, or before it began, it is left.
-      if (!mic.onto && mic.to === undefined && beatNow() >= mic.from) mic.to = clamp(Math.ceil((beatNow() - 0.2) / 4) * 4, mic.from + 4, mic.from + LONGEST);
-      else stopMic();
-      return syncMic();
-    }
-    if (!synth.running || !navigator.mediaDevices?.getUserMedia) return tell('The microphone cannot be used here. Try a current Chrome, Safari or Firefox.');
-    const onto = lately()?.tape;
-    mic = { onto, from: Infinity, blocks: [], shift: 0, done: false };
-    syncMic();
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
-    } catch {
-      mic = undefined;
-      syncMic();
-      return tell('The microphone could not start. Allow it for this page in the site settings, then try again.');
-    }
-    if (!mic) return stream.getTracks().forEach((t) => t.stop());
-    if (!warned) tell('Recording from your microphone. Nothing you record leaves this device.');
-    warned = true;
-    const from = Math.ceil((beatNow() + 0.5) / 4) * 4;
-    const latency = (stream.getAudioTracks()[0]?.getSettings() as { latency?: number }).latency ?? 0.01;
-    Object.assign(mic, { stream, from, to: onto ? from + onto.beats : undefined, shift: synth.latency + latency });
-    const m = mic;
-    m.end = synth.listen(stream, (said: Taped) => {
-      if (typeof said === 'number') m.began = said;
-      else if (said) m.blocks.push(said);
-      else if (mic === m) landMic();
-    });
-    shell.touched();
-  };
-
   /** A sound file, made a sample, and put where it was dropped, or on the tape chosen, or on a new one. */
   async function take(file: File, where?: { x: number; y: number }) {
     try {
@@ -579,7 +502,6 @@ export function tape(shell: Shell): Program {
   };
 
   const empty = () => {
-    stopMic();
     for (const t of [...tapes]) takeOff(t);
   };
   document.getElementById('erase')!.onclick = empty;
@@ -629,14 +551,7 @@ export function tape(shell: Shell): Program {
       const lowest = Math.min(view.height - below(16, 96), tabs.getBoundingClientRect().top - view.top - 10);
       floor = () => lowest;
     },
-    play() {
-      // A recording on a tape ends by itself once it has gone round once, and a new one at the bar it was ended on.
-      if (mic?.to !== undefined && !mic.done && synth.time > tempo.timeAt(mic.to) + mic.shift + 0.05) {
-        mic.done = true;
-        mic.end?.();
-      }
-      if (mic && !mic.onto && mic.to === undefined && beatNow() > mic.from + LONGEST) mic.to = mic.from + LONGEST;
-    },
+    play() {},
     keys: {
       note: (key, midi, vel) => play(key, tuning.tune(midi), vel),
       place(key, col, row, vel) {
@@ -694,8 +609,7 @@ export function tape(shell: Shell): Program {
       const piece = holding.find((h): h is Extract<Hand, { has: 'piece' }> => h.has === 'piece');
       const making = holding.find((h): h is Extract<Hand, { has: 'ground' }> => h.has === 'ground' && h.does === 'new');
       const ghost = making ? { lane: making.lane, beats: making.moved ? making.beats : reach(making.x), there: 1 }
-        : carrying && hover === 'ground' ? { lane: laneFor(carrying.y), beats: reach(carrying.x), there: 0.8 }
-        : mic && !mic.onto && beat >= mic.from ? { lane: laneFor(0), beats: clamp(Math.ceil((beat - mic.from + 0.01) / 4) * 4, 4, LONGEST), there: 0.7 } : undefined;
+        : carrying && hover === 'ground' ? { lane: laneFor(carrying.y), beats: reach(carrying.x), there: 0.8 } : undefined;
       const target = carrying && hover && hover !== 'ground' ? { tape: hover.tape, index: pieceAt(hover.tape, hover.u).index, there: 1 } : c ? { ...c, there: fresh } : undefined;
       const range = target && { from: splices(target.tape)[target.index], to: splices(target.tape)[target.index] + target.tape.pieces[target.index].beats };
       scene.draw(dt, now, lanes, {
@@ -717,14 +631,8 @@ export function tape(shell: Shell): Program {
       const size = narrow ? Math.min(1, view.width / 390) : Math.min(1, Math.max(0.8, scale * 1.15));
       tray.style.scale = String(size);
       tray.style.translate = `${narrow ? (view.width - tray.offsetWidth * size) / 2 : at.x}px ${Math.min(at.y, floor() - tray.offsetHeight * size)}px`;
-      syncMic();
     },
     readout(now) {
-      if (mic && mic.from !== Infinity) {
-        const beat = beatNow();
-        if (beat < mic.from) return `Recording in ${Math.ceil(mic.from - beat)}`;
-        return mic.to !== undefined && !mic.onto ? 'Recording, to the end of this bar' : `Recording${mic.onto ? ` on tape ${mic.onto.slot + 1}` : ''}`;
-      }
       for (const h of hands.values()) {
         if (h.has === 'piece') {
           const onto = landing(h);
