@@ -307,13 +307,15 @@ const STRUM = (way: 'in' | 'out') => /* glsl */ `
 ${SHARED}
 ${way} vec2 vOn;
 flat ${way} float vLong;
-flat ${way} vec4 vLook, vMove;
+flat ${way} vec4 vLook, vMove, vPath;
 `;
 
 export const STRUM_VERT = /* glsl */ `
 ${STRUM('out')}
-// Its two ends: a, where its passes begin, and b.
+// The ends of one piece of its path, the way its passes begin.
 in vec4 aEnds;
+// How far along the whole path the piece begins, and how long the whole is.
+in vec4 aPath;
 // How it strikes (a place in KINDS), how much it is heard, how much a hand is on it, and how far it has grown.
 in vec4 aLook;
 // Where along it the shuttle is now and was a moment ago, 0..1, how lately it struck, and something of its own.
@@ -325,6 +327,7 @@ void main() {
   vOn = vec2(mix(-26., vLong + 26., position.x * .5 + .5), position.y * 26.);
   vLook = aLook;
   vMove = aMove;
+  vPath = aPath;
   gl_Position = place(aEnds.xy + t * vOn.x + n * vOn.y);
 }
 `;
@@ -337,7 +340,10 @@ export const STRUM_FRAG = /* glsl */ `
 ${STRUM('in')}
 out vec4 colour;
 void main() {
-  float L = vLong, x = vOn.x, y = vOn.y;
+  // Along the whole path, so that its pieces join into one: x is how far along it, L how long it is.
+  float piece = vLong, from = vPath.x, L = vPath.y, x = from + vOn.x, y = vOn.y;
+  // Each piece draws only its own stretch, except past the path's own two ends.
+  float mine = (from > .01 ? step(0., vOn.x) : 1.) * (from + piece < L - .01 ? step(vOn.x, piece) : 1.);
   int kind = int(vLook.x + .5);
   float there = vLook.y, hand = vLook.z, grown = vLook.w, flash = vMove.z, seed = vMove.w;
   // It grows out from its middle as it is made.
@@ -381,7 +387,7 @@ void main() {
     a = .12 * exp(-sq(y / .8)) * ends;
     c += vec3(1., .94, .84) * (exp(-sq(sd / 2.1)) * 1.25 + exp(-sd / 9.) * .35);
   }
-  float k = shown * there;
+  float k = shown * there * mine;
   colour = vec4(c * k, min(a, 1.) * k);
 }
 `;
