@@ -764,3 +764,44 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 /* No scrollbars anywhere: what has more than fits still moves with a finger, wheel or trackpad. */
 * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; }
+/*
+ * Hands, on its own at the bottom right of the stage: not one of the header's buttons, and still being made. On, it opens
+ * a small mirrored window above it with what the camera sees, out of the corner. It moves up out of a notice's way.
+ */
+#hands-corner {
+  position: fixed; z-index: 2; right: calc(var(--left, 0px) + max(12px, env(safe-area-inset-right)));
+  bottom: calc(100% - var(--top, 0px) - var(--tall, 100%) + 12px);
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; transition: translate 0.2s ease-out;
+}
+@media (max-width: 1100px) { body:has(#notices > *) #hands-corner { translate: 0 -60px; } }
+#hands {
+  display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 14px; border-radius: 20px; pointer-events: auto;
+  font-weight: 600; color: var(--panel-ink); background: color-mix(in srgb, var(--panel) 86%, transparent);
+  border: 1px solid color-mix(in srgb, var(--seed) 40%, transparent); box-shadow: 0 4px 18px #0006; transition: scale 0.1s ease-out, background 0.15s;
+}
+/* A light that is lit while the camera is on. */
+#hands::before { content: ''; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--seed); transition: background 0.15s, box-shadow 0.15s; }
+#hands[aria-pressed='true']::before { background: var(--seed); box-shadow: 0 0 8px var(--seed); }
+#hands:hover { background: var(--panel-up); }
+#hands:active { scale: 0.95; }
+#hands .beta {
+  padding: 2px 7px; border-radius: 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--panel); background: var(--seed);
+}
+#hands-view {
+  margin: 0; width: 224px; overflow: hidden; border-radius: 14px; background: var(--panel); color: var(--panel-ink);
+  box-shadow: 0 8px 28px #0008; border: 1px solid color-mix(in srgb, var(--seed) 30%, transparent);
+  transform-origin: bottom right; transition: opacity 0.18s ease-out, scale 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2), visibility 0.18s;
+}
+#hands-corner:has(#hands[aria-pressed='false']) #hands-view { visibility: hidden; opacity: 0; scale: 0.6; }
+/* Turned as in a mirror, the picture and what is drawn on it together. */
+#hands-view div { position: relative; aspect-ratio: 4 / 3; scale: -1 1; background: #000; }
+#hands-view :is(video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+#hands-view figcaption { padding: 7px 12px 8px; font-size: 13px; color: var(--panel-soft); }
+@media (max-width: 700px) {
+  #hands-corner { right: max(12px, env(safe-area-inset-right)); bottom: calc(max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)) + 46px); }
+  #hands-view { width: 156px; }
+  /* A notice is as wide as the screen here, and often two lines. */
+  body:has(#notices > *) #hands-corner { translate: 0 -76px; }
+}
+@media (prefers-reduced-motion: reduce) { #hands-corner, #hands, #hands::before, #hands-view { transition: none; } #hands:active { scale: none; } }
