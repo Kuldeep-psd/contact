@@ -418,6 +418,8 @@ export function tape(shell: Shell): Program {
       const was = drag;
       drag = undefined;
       carrying = undefined;
+      // A finger leaves nothing under it; a mouse finds what is under it again as it moves.
+      hover = undefined;
       chip.classList.remove('carried');
       chip.style.translate = '';
       dragged = !!was?.moved;
