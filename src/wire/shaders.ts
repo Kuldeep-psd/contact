@@ -265,9 +265,11 @@ ${POST('out')}
 in vec4 aPost;
 uniform float uShadow;
 void main() {
-  vOn = position.xy * 1.6;
   vPost = aPost;
-  gl_Position = place(aPost.xy + vOn * aPost.z + CAST * uShadow * 1.4);
+  // Its shadow runs from its foot, where it stands, to where its top's falls: room for all of it.
+  vec2 top = CAST / aPost.z;
+  vOn = uShadow > .5 ? position.xy * (1.6 + .5 * length(top)) + top * .5 : position.xy * 1.6;
+  gl_Position = place(aPost.xy + vOn * aPost.z);
 }
 `;
 
@@ -278,7 +280,17 @@ uniform float uShadow;
 out vec4 colour;
 void main() {
   float d = length(vOn), fine = 1.2 / (vPost.z * uRatio);
-  if (uShadow > .5) { colour = vec4(0., 0., 0., 1.) * (1. - smoothstep(.5, 1.5, d)) * .6; return; }
+  if (uShadow > .5) {
+    // A peg standing on the ground: its shadow starts at its foot, dark where it touches, and leans away from the lamp to
+    // where its top's shadow meets the wire's.
+    vec2 top = CAST / vPost.z;
+    float along = clamp(dot(vOn, top) / dot(top, top), 0., 1.);
+    float r = mix(.7, .95, along);
+    float cast_ = (1. - smoothstep(r - .4, r + .45, length(vOn - top * along))) * .62;
+    float touch = (1. - smoothstep(.6, .98, d)) * .4;
+    colour = vec4(0., 0., 0., 1.) * min(.85, cast_ + touch);
+    return;
+  }
   float in_ = 1. - smoothstep(1. - fine, 1. + fine, d);
   if (in_ <= 0.) discard;
   vec3 n = vec3(vOn * .85, sqrt(max(0., 1. - .72 * d * d)));
