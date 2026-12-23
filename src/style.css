@@ -208,9 +208,14 @@ body[data-program='wire'] #readout.coach { font-size: 18px; color: var(--ink-sof
 #strum-kind { min-width: 10.2em; }
 #wire-instrument { min-width: 6.6em; }
 #wire-instrument::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; vertical-align: -1px; }
-#wire-instrument[data-instrument='electric']::before { background: radial-gradient(circle at 35% 30%, #fff, #b9c0cc 40%, #4b5468 85%); }
-#wire-instrument[data-instrument='acoustic']::before { background: radial-gradient(circle at 35% 30%, #f6d6a4, #b8803f 55%, #6b4320); }
-#wire-instrument[data-instrument='sitar']::before { background: radial-gradient(circle at 35% 30%, #ffd9a0, #c4622c 55%, #5e2412); }
+#wire-instrument[data-instrument='electric']::before,
+#ghost[aria-pressed='true'][data-who='electric']::before { background: radial-gradient(circle at 35% 30%, #fff, #b9c0cc 40%, #4b5468 85%); }
+#wire-instrument[data-instrument='acoustic']::before,
+#ghost[aria-pressed='true'][data-who='acoustic']::before { background: radial-gradient(circle at 35% 30%, #f6d6a4, #b8803f 55%, #6b4320); }
+#wire-instrument[data-instrument='sitar']::before,
+#ghost[aria-pressed='true'][data-who='sitar']::before { background: radial-gradient(circle at 35% 30%, #ffd9a0, #c4622c 55%, #5e2412); }
+/* The Ghost's switch, on, takes the colour of the player it is now. */
+#ghost[aria-pressed='true'][data-who]::before { border-color: transparent; }
 #strum-kind::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; vertical-align: -1px; }
 #magnet-signs .mark { width: 26px; height: 26px; padding: 0; justify-content: center; border-radius: 50%; }
 #magnet-signs .mark::before { width: 11px; height: 11px; }

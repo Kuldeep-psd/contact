@@ -219,6 +219,8 @@ export function wire(shell: Shell): Program {
     // Each instrument's ghost is its own player. A rock guitarist stays near full tilt; a singer stays gentle; a sitar
     // player builds as a raga does, from a slow alap over some twelve bars to a racing jhala, and begins again.
     const who = playing();
+    // Its switch shows which player it is now: it changes over only as its next bars begin.
+    document.getElementById('ghost')!.dataset.who = INSTRUMENTS[who];
     const wind = Math.sin((start / 32) * 2 * Math.PI + 1);
     const raga = (start % 96) / 96;
     gust = clamp(who === 2 ? raga ** 1.2 + 0.08 * (Math.random() - 0.5) : who === 1 ? 0.42 + 0.2 * wind + 0.15 * (Math.random() - 0.5) : 0.72 + 0.32 * wind + 0.2 * (Math.random() - 0.5));
@@ -701,6 +703,7 @@ export function wire(shell: Shell): Program {
 
   const loopsButton = document.getElementById('wire-loops')!;
   const ghostButton = document.getElementById('ghost')!;
+  ghostButton.dataset.who = INSTRUMENTS[playing()];
   const kindButton = document.getElementById('strum-kind')!;
   const instrumentButton = document.getElementById('wire-instrument')!;
   instrumentButton.onclick = () => {
