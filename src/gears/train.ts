@@ -1,5 +1,3 @@
-import type { Kept } from '../timeline';
-
 /**
  * How many teeth a gear can have, from the smallest to the biggest. Every gear turns once a bar, so its teeth are what it
  * plays: halves, half triplets, quarters, quarter triplets, eighths, triplets and sixteenths.
@@ -7,7 +5,8 @@ import type { Kept } from '../timeline';
 export const SIZES = [2, 3, 4, 6, 8, 12, 16];
 /** Beats in a bar, which is one turn. */
 export const BAR = 4;
-export const MOST = 8;
+/** The most gears a gearbox holds. */
+export const MOST = 16;
 /** What a gear's teeth play, by how many there are. */
 export const SIZE_NAMES: Record<number, string> = { 2: 'halves', 3: 'half triplets', 4: 'quarters', 6: 'quarter triplets', 8: 'eighths', 12: 'triplets', 16: 'sixteenths' };
 
@@ -32,6 +31,14 @@ export function nearest(teeth: number, at: number, swing: number) {
   return best;
 }
 
+/**
+ * Where tooth `k` is drawn on a gear turned `turn` turns, as turns clockwise from the top, 0 up to 1; and the tooth drawn
+ * nearest a direction from the axle. The gear turns clockwise, so a tooth meets the striker at the top when the gear has
+ * turned as far as its place in the bar. The shaders draw by the same rule.
+ */
+export const angleOf = (teeth: number, k: number, turn: number, swing: number) => (((turn - place(teeth, k, swing)) % 1) + 1) % 1;
+export const slotAt = (teeth: number, turn: number, angle: number, swing: number) => nearest(teeth, (((turn - angle) % 1) + 1) % 1, swing);
+
 /** How a tooth is counted: "2", "2 and", "3 e", "4 a", "1 trip", "1 let". */
 export function count(teeth: number, k: number) {
   const at = (k / teeth) * BAR;
@@ -41,19 +48,19 @@ export function count(teeth: number, k: number) {
 }
 
 /**
- * One gear, in its place among the eight. `size` is a place in SIZES. `snapped` has a bit for every tooth gone, for each
- * size the gear has had, so that it is as it was when it comes back to one; -1 for a size it has not had.
+ * One gear in the gearbox. `size` is a place in SIZES. `snapped` has a bit for every tooth gone, for each size the gear has
+ * had, so that it is as it was when it comes back to one; -1 for a size it has not had.
  */
-export interface Gear extends Kept {
-  x: number;
-  y: number;
+export interface Gear {
   /** A place in KINDS. */
   kind: number;
   size: number;
   snapped: number[];
+  /** The step of the scale an 808 or keys plays, or which perc it is. */
+  step: number;
   /** Up to which beat its teeth have been sent. */
   until: number;
-  /** Whether a hand holds it still, and the beat from which it plays again once let go. */
+  /** Whether it is stopped, and the beat from which it plays again once started. */
   held: boolean;
   back: number;
 }
@@ -78,7 +85,7 @@ export function grown(from: number, cut: number, to: number) {
   return out;
 }
 
-/** The gears there are, all turned once a bar by one drive under the plate. */
+/** The gears there are, in their order in the gearbox, all turned once a bar by one shaft. */
 export class Train {
   readonly gears: Gear[] = [];
   /** A beat on which a bar begins. It moves only when the drive is stopped and started again. */
@@ -90,16 +97,14 @@ export class Train {
     return (beat - this.origin) / BAR;
   }
 
-  /** Puts a gear in the first free place, and returns the oldest if there was no room for both. `cut` is its snapped teeth. */
-  add(x: number, y: number, kind: number, teeth: number, cut: number, beat: number) {
-    const gone = this.gears.length === MOST ? this.gears.shift() : undefined;
-    let slot = 0;
-    while (this.gears.some((g) => g.slot === slot)) slot++;
+  /** Puts a gear on at the end, playing from `back` on, if there is room. `cut` is its snapped teeth. */
+  add(kind: number, teeth: number, cut: number, beat: number, step = 0, back = -Infinity) {
+    if (this.gears.length >= MOST) return undefined;
     const size = Math.max(0, SIZES.indexOf(teeth));
     const snapped = SIZES.map((_, i) => (i === size ? cut : -1));
-    const g: Gear = { slot, x, y, kind, size, snapped, until: beat, held: false, back: -Infinity, start: this.origin, beats: BAR, mute: false, solo: false };
+    const g: Gear = { kind, size, snapped, step, until: beat, held: false, back };
     this.gears.push(g);
-    return { g, gone };
+    return g;
   }
   remove(g: Gear) {
     const at = this.gears.indexOf(g);
@@ -157,20 +162,23 @@ export class Train {
   /** The drive has been stopped at one beat and started at another: it goes on from where it stood. */
   restart(stopped: number, beat: number) {
     this.origin += beat - stopped;
-    for (const g of this.gears) {
-      g.start = this.origin;
-      g.back = -Infinity;
-    }
+    // One that was to come in on a downbeat still does, on the same one as the drive sees it.
+    for (const g of this.gears) g.back = g.back > stopped ? g.back + beat - stopped : -Infinity;
     this.skip(beat);
   }
 
-  /**
-   * A hand holds a gear still, or lets it go. Let go, it plays again from the first beat after `from`, and not before.
-   * Returns that beat.
-   */
-  clutch(g: Gear, hold: boolean, from: number) {
-    g.held = hold;
-    if (!hold) g.back = Math.ceil(from - 1e-9);
+  /** The first bar line at or after a beat: where a gear started again comes in, its first tooth under the striker. */
+  downbeat(from: number) {
+    return this.origin + Math.ceil((from - this.origin) / BAR - 1e-9) * BAR;
+  }
+  /** Stops a gear, which is silent until started. */
+  stop(g: Gear) {
+    g.held = true;
+  }
+  /** Starts a stopped gear: it plays again from `from`, in time, with whatever tooth comes next. Returns that beat. */
+  start(g: Gear, from: number) {
+    g.held = false;
+    g.back = from;
     return g.back;
   }
 
@@ -184,5 +192,9 @@ export class Train {
     if (whole(g, k) === there) return false;
     this.snap(g, k);
     return true;
+  }
+  /** Whether a tooth just changed is to be heard at once, so that what is written is heard: one put back on a stopped gear. */
+  preview(g: Gear, k: number) {
+    return g.held && whole(g, k);
   }
 }

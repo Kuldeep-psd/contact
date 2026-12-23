@@ -217,34 +217,76 @@ body[data-program='wire'] #readout.coach { font-size: 18px; color: var(--ink-sof
 #ink .names .tonic { font-weight: 700; }
 #gears canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: default; }
 #gears canvas:focus-visible { outline: 3px solid #e3b86a; outline-offset: -3px; }
-/* A tooth to snap, a gear to hold or carry, an edge to pull out or in, a place for the gear chosen in the tray. */
+/* A tooth to snap, a gear to stop or start, an edge to pull out or in. */
 #gears canvas[data-cursor='tooth'] { cursor: pointer; }
-#gears canvas[data-cursor='gear'] { cursor: grab; }
-#gears canvas[data-cursor='hold'] { cursor: grabbing; }
-#gears canvas[data-cursor='off'] { cursor: no-drop; }
-#gears canvas[data-cursor='place'] { cursor: copy; }
 #gears canvas[data-cursor='ns'] { cursor: ns-resize; }
 #gears canvas[data-cursor='ew'] { cursor: ew-resize; }
 #gears canvas[data-cursor='nesw'] { cursor: nesw-resize; }
 #gears canvas[data-cursor='nwse'] { cursor: nwse-resize; }
-/* The gears in the pocket are drawn on the plate; these hold their names, and take the hand. */
-#gear-tray { position: absolute; inset: 0; pointer-events: none; }
-#gear-tray button {
-  position: absolute; left: 0; top: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px; pointer-events: auto; touch-action: none; cursor: grab;
-  border-radius: 14px; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: color-mix(in srgb, var(--ink) 45%, transparent); text-shadow: 0 -1px 0 #0009, 0 1px 0 #ffffff14; transition: color 0.15s;
-}
-/* Being over one lifts and lights the gear itself, which is drawn. */
-#gear-tray button:hover { color: var(--ink-soft); }
-#gear-tray button[aria-pressed='true'] { color: #1a140c; }
-#gear-tray button[aria-pressed='true'] span { padding: 2px 9px; border-radius: 9px; background: #e3b86a; }
-#gear-tray button.carried { cursor: grabbing; }
+/* A stopped gear's dial, to take hold of and turn. */
+#gears canvas[data-cursor='dial'] { cursor: grab; }
+#gears canvas[data-cursor='turning'] { cursor: grabbing; }
 /* The readout teaching what is next is quieter than one saying what the hand does. */
 body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-soft); }
 @media (max-width: 700px) { body[data-program='gears'] #readout.coach { font-size: 14px; } }
-/* Above the tray. */
-@media (min-width: 701px) { body[data-program='gears'] #notices { bottom: calc(var(--drawer, 0px) + 150px); } }
-#gear-tray button:focus-visible { outline: 2px solid #e3b86a; outline-offset: -2px; }
-@media (max-width: 700px) { #gear-tray button { font-size: 11px; padding-bottom: 6px; } }
+/* A gear's name hangs under it, quiet: its name and its ×. Its colour is on the gear itself. Nothing in it moves on hover. */
+#wheels .sign {
+  position: absolute; left: 0; top: 0; display: flex; align-items: center; height: 24px; padding: 0 2px 0 9px; pointer-events: auto;
+  border-radius: 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-soft); white-space: nowrap;
+  background: color-mix(in srgb, #0d0c0a 62%, transparent); transition: background 0.15s, color 0.15s;
+}
+#wheels .sign:hover, #wheels .sign:focus-within { color: var(--ink); background: color-mix(in srgb, #0d0c0a 86%, transparent); z-index: 1; }
+#wheels .sign button {
+  position: static; height: 24px; padding: 0 3px; transform: none; border-radius: 6px; background: none; box-shadow: none !important;
+  font: inherit; color: inherit; line-height: 1; transition: color 0.12s, background 0.12s;
+}
+#wheels .sign button::before, #wheels .sign button::after { content: none; }
+#wheels .sign button:hover { color: #fff3dc; background: #ffffff14; }
+#wheels .sign button:active { scale: 0.92; }
+#wheels .sign button:focus-visible { outline: 2px solid #e3b86a; outline-offset: -2px; }
+#wheels .sign .take { width: 24px; font-size: 16px; font-weight: 500; opacity: 0.7; }
+#wheels .sign:hover .take, #wheels .sign:focus-within .take { opacity: 1; }
+/* The dial in the hub of the 808, the keys and Perc, for the keyboard: drawn on the gear, ringed while it has the keys. */
+#wheels .sign .dial { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none; outline: none; }
+#wheels .sign .dial[hidden] { display: none; }
+#wheels .sign .dial:focus-visible { box-shadow: 0 0 0 3px #e3b86a; }
+/* A stopped gear's beats, numbered round it inside its rim. */
+#wheels .sign .beat {
+  position: absolute; left: 0; top: 0; display: none; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none;
+  font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; color: #f6e2b8; text-shadow: 0 1px 2px #000, 0 0 6px #000;
+}
+#wheels .sign.numbered .beat { display: block; }
+/* The empty arbor is drawn; this takes the hand and the keys. */
+#wheels .arbor { position: absolute; left: 0; top: 0; transform: none; padding: 0; border-radius: 50%; background: none; box-shadow: none; cursor: pointer; }
+#wheels .arbor::before, #wheels .arbor::after { content: none; }
+/* Under it, a name like every gear's. */
+#wheels .arbor span {
+  position: absolute; left: 50%; top: 100%; translate: -50% 10px; height: 24px; padding: 0 11px; border-radius: 12px; pointer-events: none;
+  font-size: 13px; font-weight: 600; line-height: 24px; letter-spacing: 0.02em; white-space: nowrap; color: var(--ink-soft);
+  background: color-mix(in srgb, #0d0c0a 62%, transparent); transition: color 0.15s, background 0.15s;
+}
+#wheels .arbor:hover span, #wheels .arbor[aria-expanded='true'] span { color: var(--ink); background: color-mix(in srgb, #0d0c0a 86%, transparent); }
+#wheels .arbor:focus-visible { box-shadow: 0 0 0 3px #e3b86a !important; }
+/* What can go on the arbor: small gears in their metals, lifted off the box on a dark card. */
+#gear-chooser {
+  position: absolute; left: 0; top: 0; z-index: 3; display: grid; grid-template-columns: repeat(6, 88px); gap: 2px; padding: 8px;
+  border-radius: 16px; background: color-mix(in srgb, #141210 96%, transparent); box-shadow: 0 24px 60px #000c, 0 4px 14px #0009, 0 0 0 1px #ffffff16 inset;
+  transition: opacity 0.16s, scale 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+#gear-chooser[hidden] { display: none; }
+@starting-style { #gear-chooser { opacity: 0; scale: 0.9; } }
+#gear-chooser button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 8px; border-radius: 11px;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.03em; color: var(--ink-soft); transition: background 0.12s, color 0.12s;
+}
+#gear-chooser img { width: 76px; height: 76px; transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+#gear-chooser button:hover, #gear-chooser button:focus-visible { color: var(--ink); background: #ffffff10; outline: none; }
+#gear-chooser button:hover img { transform: rotate(-12deg) scale(1.08); }
+#gear-chooser button:active img { transform: rotate(-20deg) scale(0.96); }
+#gear-chooser button[aria-current='true'] { color: #1a140c; background: #e3b86a; }
+#gear-chooser.beside { grid-template-columns: repeat(2, 88px); }
+@media (max-width: 700px) { #gear-chooser { grid-template-columns: repeat(3, 72px); } #gear-chooser img { width: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) { #gear-chooser, #gear-chooser img { transition: none; } }
 #tape canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: copy; }
 #tape canvas:focus-visible { outline: 3px solid #f0b46a; outline-offset: -3px; }
 /* A finger on the tape, a knife across it. */
@@ -309,10 +351,7 @@ body:not(.watching) #trails i { display: none; }
 #streams button::after { inset: -12px -8px 0; }
 #streams button.under::after { inset: 0 -8px -12px; }
 /* These float with what they belong to. */
-#parts button, #pins button, #streams button, #inks button, #wheels button, #tapes button, #magnet-signs button { left: 0; top: 0; box-shadow: 0 1px 6px #0006; }
-#wheels button { transform: translate(-50%, 0); height: 24px; padding: 0 8px 0 7px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-soft); background: color-mix(in srgb, var(--haze) 72%, transparent); box-shadow: none; }
-#wheels button::before { width: 8px; height: 8px; }
-#wheels button:hover { color: var(--ink); }
+#parts button, #pins button, #streams button, #inks button, #tapes button, #magnet-signs button { left: 0; top: 0; box-shadow: 0 1px 6px #0006; }
 #rod-off { padding: 0 8px; }
 #rod-off::before { display: none; }
 /* What a press would do, then what it is doing. */
