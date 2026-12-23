@@ -239,11 +239,10 @@ class Str implements Sounder {
   }
 
   wake() {
-    if (!this.active) {
-      this.gain = 0;
-      this.fade = 1;
-      this.ending = false;
-    }
+    if (!this.active) this.gain = 0;
+    // Woken while fading out, as when a wire is put back on the string it had, it comes back in smoothly.
+    this.fade = 1;
+    this.ending = false;
     this.active = true;
   }
 
@@ -569,6 +568,8 @@ export class WireEngine implements Instrument<WireEvent> {
           s!.harmonic = 0;
           s!.ending = s!.active;
           s!.base = 0;
+          // The next wire on this string is not pushed by a hand that held this one.
+          s!.toPush = 0;
           return;
         }
         if (e.pitch !== s!.base) s!.stale = true;
@@ -597,6 +598,8 @@ export class WireEngine implements Instrument<WireEvent> {
         }
         s!.source = e.source;
         s!.id = e.id;
+        // A key let go of may have left it held still: a magnet frees it.
+        s!.damped = false;
         if (!e.pulsed) s!.gate = 1;
         if (s!.base) s!.wake();
         return;

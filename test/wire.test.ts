@@ -182,6 +182,24 @@ describe('the wire engine', () => {
     expect(part(2.2, 2.24)).toBeLessThan(part(2.02, 2.12) - 25);
   }, 30000);
 
+  it('a magnet sings as well on a string a key has just stilled', () => {
+    const level = (ev: [number, WireEvent][]) => db(rms(render(4, [[0, tune(0, 45)], ...ev, [0.5, magnet(0, 2, 2)]]).layers[LAYERS + 2], 3 * SR));
+    const stilled = level([[0.1, pluck(0, 0.1)], [0.3, { type: 'damp', string: 0, on: true }]]);
+    expect(Math.abs(stilled - level([]))).toBeLessThan(3);
+  }, 30000);
+
+  it('a wire put back on the string it had while that still sounds, as when a file is opened, sings again', () => {
+    const ev: [number, WireEvent][] = [[0, tune(0, 38)], [0, magnet(0, 1, 2)], [2, magnet(0, 0, 2)], [2, tune(0, 0)], [2, tune(0, 38)], [2, magnet(0, 1, 2)]];
+    const own = render(5, ev).layers[LAYERS + 2];
+    expect(db(rms(own, 4.5 * SR))).toBeGreaterThan(-55);
+  }, 30000);
+
+  it('a new wire on a string is not bent by the hand that held the one before', () => {
+    const ev: [number, WireEvent][] = [[0, tune(0, 50)], [0, { type: 'push', string: 0, semitones: 3 }], [0.2, tune(0, 0)], [0.2, tune(0, 50)], [0.3, pluck(0, 0.3)]];
+    const own = render(2, ev, { drive: 0 }).layers[LAYERS];
+    expect(Math.abs(cents(own, 0.8, 1, hz(50)))).toBeLessThanOrEqual(3);
+  }, 30000);
+
   it('damping, letting go of the magnets and panic all bring it to silence', () => {
     const quiet = (ev: [number, WireEvent][]) => {
       const { L } = render(5, [...OPENING.slice(0, 6), [0.5, pluck(2, 0.5)], ...ev], { space: 0 });

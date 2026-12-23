@@ -115,11 +115,12 @@ export function wire(shell: Shell): Program {
     if (!early()) send({ type: 'pluck', id: ++ids, string: w.slot, time: 0, force, at });
     return ids;
   }
-  /** Tells the engine what a magnet does now. */
+  /** Tells the engine what a magnet does now. Pulses already sent stay: they sing whatever it holds when they come. */
   function sing(m: Magnet) {
     send({ type: 'magnet', string: m.wire.slot, harmonic: settings.singOn ? m.n : 0, id: ++ids, source: m.slot + 2, pulsed: PULSES[m.pulse] > 0 });
-    send({ type: 'cancel', string: m.wire.slot });
   }
+  /** Forgets the pulses it was sent at its old pace. */
+  const retime = (m: Magnet) => send({ type: 'cancel', string: m.wire.slot });
 
   const timeline = new Timeline(tempo, (pitch) => tuning.describe(pitch).name);
   const scope = new Scope<Magnet>(synth, timeline, {
@@ -386,6 +387,8 @@ export function wire(shell: Shell): Program {
       case 'wire': {
         const w = h.wire;
         if (!up) Object.assign(w, h.was);
+        // Let go of, it springs back.
+        send({ type: 'push', string: w.slot, semitones: 0 });
         if (h.lifted || !up) {
           say(w);
           break;
@@ -395,8 +398,7 @@ export function wire(shell: Shell): Program {
           told = { text: m.n === 1 ? 'Its own note' : `Harmonic ${m.n}`, till: clock() + 1.4 };
           break;
         }
-        // Let go of, it springs back and rings, as hard as it was pushed.
-        send({ type: 'push', string: w.slot, semitones: 0 });
+        // And rings, as hard as it was pushed.
         if (Math.abs(h.aside) > 3) pluck(w, h.t, clamp(Math.abs(h.aside) / most(w), 0.2, 1));
         break;
       }
@@ -414,6 +416,7 @@ export function wire(shell: Shell): Program {
         if (h.away && up) lift(m);
         else if (!h.moved && up) {
           magnets.turn(m, beatNow());
+          retime(m);
           sing(m);
           show();
           told = { text: PACES[m.pulse], till: clock() + 1.4 };
@@ -546,6 +549,7 @@ export function wire(shell: Shell): Program {
       magnets.skip(beatNow());
       pushSound();
       for (const w of wires) say(w);
+      magnets.list.forEach(retime);
       magnets.list.forEach(sing);
       show();
     },
