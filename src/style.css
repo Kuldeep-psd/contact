@@ -164,6 +164,11 @@ body.drawn { background: var(--panel); }
 #silk .names { position: absolute; inset: 0; pointer-events: none; }
 #silk .names span { position: absolute; left: 0; top: 0; font-size: 17px; font-weight: 600; line-height: 1; color: #fbeee6; text-shadow: 0 0 4px #2b1024, 0 0 12px #2b1024; }
 #silk .names .tonic { font-weight: 700; color: #ffd9a0; }
+/* A hand the camera sees. It tightens when thumb and finger close. */
+#silk .glow { position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; border-radius: 50%; pointer-events: none; border: 1.5px solid #ffe7c499; background: radial-gradient(closest-side, #ffd9a038, #ffd9a000); box-shadow: 0 0 20px #ffd9a02a, inset 0 0 14px #ffd9a022; transition: scale 0.12s ease-out, border-color 0.12s, background 0.12s; }
+#silk .glow.pinched { scale: 0.42; border-color: #ffe7c4; background: radial-gradient(closest-side, #ffd9a08c, #ffd9a000); box-shadow: 0 0 22px #ffd9a055; }
+#hands[data-waiting] { animation: waiting 1.2s ease-in-out infinite alternate; }
+@keyframes waiting { to { opacity: 0.45; } }
 
 #beads canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: crosshair; }
 #beads canvas:focus-visible { outline: 3px solid #ffd48a; outline-offset: -3px; }
@@ -504,4 +509,4 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 }
 @media (max-width: 400px) and (hover: hover) { nav button { padding: 0 5px; } }
 @media (max-width: 440px) { body:is([data-program='beads'], [data-program='gears']) nav button { padding: 0 7px; font-size: 14px; } }
-@media (prefers-reduced-motion: reduce) { #panel, #hint { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #panel, #hint { transition: none; } #hands[data-waiting] { animation: none; opacity: 0.6; } }

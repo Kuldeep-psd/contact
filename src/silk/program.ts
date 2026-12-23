@@ -2,14 +2,17 @@ import { mixed, num, obj, short, slotted } from '../arrangement';
 import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
+import { tell } from '../recording';
 import { load, save } from '../settings';
-import { at, below, inView, shown, STAGE, view } from '../stage';
+import { at, below, shown, STAGE, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
 import { bands, chord, VOICINGS } from './chords';
+import { Camera } from './camera';
 import { Cloth, type Hold } from './cloth';
 import { GROUPS as CHORDS, type SilkEvent } from './events';
+import { Gesture, pair, palm, type Mark } from './gesture';
 import { blown, Pins, type Pin } from './pins';
 import { Scene, type Light } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
@@ -50,6 +53,8 @@ const BELOW = [48, 130] as const;
 const BREATH = 0.5;
 /** Pixels around a pin that are the pin. */
 const NEAR = 34;
+/** Seconds a hand in the camera may go unseen before it is taken to be gone. */
+const LOST = 0.25;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
 /** A hanging sheet of silk. Pulling it opens a chord, and a fold that is pinned goes on sounding. */
@@ -262,8 +267,8 @@ export function silk(shell: Shell): Program {
     }
   }
   /** The pin under a hand. How near that is, is how near it looks. */
-  const pinAt = (e: PointerEvent) => {
-    const { x, y } = inView(e);
+  const pinAt = (hand: { x: number; y: number }) => {
+    const { x, y } = shown(hand.x, hand.y);
     return pins.list.filter((p) => !held(p)).map((p) => {
       const on = grip(p);
       return { p, far: Math.hypot(on.x - x, on.y - y) };
@@ -274,21 +279,23 @@ export function silk(shell: Shell): Program {
   canvas.onpointerdown = (e) => {
     if (e.button !== 0 || early()) return;
     canvas.setPointerCapture(e.pointerId);
-    const { x, y } = at(e);
-    const keep = settings.pinOn !== e.shiftKey;
-    const pin = pinAt(e);
+    down(e.pointerId, at(e), settings.pinOn !== e.shiftKey);
+  };
+  /** A hand closes on the cloth, at a place on the stage. */
+  function down(id: number, { x, y }: { x: number; y: number }, keep: boolean) {
+    const pin = pinAt({ x, y });
     if (pin) {
       const from = { x: pin.from.x * STAGE.width, y: pin.from.y * STAGE.height };
       const now = place(pin);
       const come = Math.hypot(now.x - from.x, now.y - from.y) || 1;
       const more = cloth.given(come) / come;
       const off = { x: from.x + (now.x - from.x) * more - x, y: from.y + (now.y - from.y) * more - y };
-      hands.set(e.pointerId, { group: pin.group, id: pin.id, u: pin.u, v: pin.v, from, ...now, off, at: clock(), pull: pin.pull, open: pin.open, pitches: pin.pitches, pin, keep: true });
+      hands.set(id, { group: pin.group, id: pin.id, u: pin.u, v: pin.v, from, ...now, off, at: clock(), pull: pin.pull, open: pin.open, pitches: pin.pitches, pin, keep: true });
     } else {
       const { u, v } = cloth.under(x, y);
       const { pitches, name } = chordAt(u, v);
       const h: Hand = { group: take(), id: naming(name), u, v, from: { x, y }, x, y, off: { x: 0, y: 0 }, at: clock(), pull: 0, open: 0.4, pitches, keep };
-      hands.set(e.pointerId, h);
+      hands.set(id, h);
       lit[h.group] = { u, v, open: 0.5 };
       send(spoken(h));
       cloth.poke(u, v, 1);
@@ -296,20 +303,20 @@ export function silk(shell: Shell): Program {
     hover = undefined;
     showCursor();
     shell.touched();
-  };
-  canvas.onpointermove = (e) => {
-    const h = hands.get(e.pointerId);
-    const { x, y } = at(e);
+  }
+  canvas.onpointermove = (e) => move(e.pointerId, at(e), e.pointerType === 'touch');
+  function move(id: number, { x, y }: { x: number; y: number }, touch: boolean) {
+    const h = hands.get(id);
     if (!h) {
-      hover = e.pointerType === 'touch' ? undefined : cloth.under(x, y);
-      overPin = e.pointerType !== 'touch' && !!pinAt(e);
+      hover = touch ? undefined : cloth.under(x, y);
+      overPin = !touch && !!pinAt({ x, y });
       showCursor();
       return;
     }
     const others = holding().filter((o) => o.of !== h && o.of !== h.pin);
     Object.assign(h, cloth.reach(h, h.from, { x: x + h.off.x, y: y + h.off.y }, others));
     shape(h);
-  };
+  }
   function shape(h: Hand) {
     h.pull = pulled(h.from, h.x, h.y);
     h.open = opening(h.from, h.y);
@@ -317,16 +324,17 @@ export function silk(shell: Shell): Program {
     if (h.pin) Object.assign(h.pin, { pull, open, to: part(h) });
     send({ type: 'pull', group: h.group, pull, open, x: h.x / STAGE.width });
   }
-  const lift = (e: PointerEvent) => {
-    const h = hands.get(e.pointerId);
+  /** A hand opens: `up` if it let go, and not if it was taken away. */
+  const lift = (id: number, up: boolean, touch: boolean) => {
+    const h = hands.get(id);
     if (!h) return;
-    hands.delete(e.pointerId);
-    hover = e.pointerType === 'touch' ? undefined : cloth.under(h.x, h.y);
+    hands.delete(id);
+    hover = touch ? undefined : cloth.under(h.x, h.y);
     if (h.pin) {
       // Taken back to where it came from, it slips out.
-      if (h.pull < FOLD && e.type === 'pointerup') unpin(h.pin);
+      if (h.pull < FOLD && up) unpin(h.pin);
       else pins.time(settings.bars, synth.time);
-    } else if (e.type === 'pointerup' && h.keep && !early() && (h.pull >= FOLD || clock() - h.at > HOLD)) pin(h);
+    } else if (up && h.keep && !early() && (h.pull >= FOLD || clock() - h.at > HOLD)) pin(h);
     else release(h.group);
     showCursor();
   };
@@ -337,13 +345,75 @@ export function silk(shell: Shell): Program {
     show();
     sing(p);
   }
-  canvas.onpointerup = lift;
-  canvas.onpointercancel = lift;
+  canvas.onpointerup = canvas.onpointercancel = (e) => lift(e.pointerId, e.type === 'pointerup', e.pointerType === 'touch');
   canvas.onpointerleave = () => {
     hover = undefined;
     overPin = false;
   };
   canvas.oncontextmenu = (e) => e.preventDefault();
+
+  // ---- Hands in the camera ----
+
+  /** Hands the camera sees. Each is a hand like a pointer's, with an id no pointer has. */
+  interface Seen { gesture: Gesture; palm: Mark; x: number; y: number; at: number; glow: HTMLElement }
+  const seen = new Map<number, Seen>();
+  let unseen = 0;
+  /** An open hand passing over the cloth brushes it. Pinching thumb and finger takes hold, as pressing does. */
+  function follow(found: Mark[][], time: number) {
+    if (canvas.parentElement!.hidden) return setCamera(false);
+    const before = [...seen];
+    const palms = found.map(palm);
+    pair(before.map(([, s]) => s.palm), palms).forEach((was, i) => {
+      const [id, s] = was >= 0 ? before[was] : [--unseen, { gesture: new Gesture(), palm: palms[i], x: 0, y: 0, at: 0, glow: Object.assign(document.createElement('div'), { className: 'glow' }) }] as const;
+      const held = s.gesture.pinched;
+      const { x, y, pinched } = s.gesture.read(found[i], time, STAGE, camera.wide);
+      const moved = s.at ? Math.hypot(x - s.x, y - s.y) : 0;
+      if (!seen.has(id)) canvas.after(s.glow);
+      seen.set(id, Object.assign(s, { palm: palms[i], x, y, at: time }));
+      if (pinched && !held && !early()) {
+        down(id, { x, y }, settings.pinOn);
+        document.body.classList.remove('fresh');
+      }
+      if (!pinched && held) lift(id, true, false);
+      move(id, { x, y }, false);
+      if (!hands.has(id)) {
+        const { u, v } = cloth.under(x, y);
+        cloth.poke(u, v, Math.min(0.25, moved / (0.04 * STAGE.width)));
+      }
+    });
+  }
+  function gone(id: number) {
+    lift(id, false, true);
+    hover = undefined;
+    seen.get(id)?.glow.remove();
+    seen.delete(id);
+  }
+  const camera = new Camera(follow);
+  const handsButton = document.getElementById('hands')!;
+  async function setCamera(on: boolean) {
+    handsButton.setAttribute('aria-pressed', String(on));
+    if (!on) {
+      delete handsButton.dataset.waiting;
+      camera.stop();
+      for (const id of seen.keys()) gone(id);
+      return;
+    }
+    handsButton.dataset.waiting = '';
+    try {
+      await camera.start();
+    } catch (e) {
+      tell((e as Error).message);
+      setCamera(false);
+    } finally {
+      // Unless it was turned off and on again, and is still waiting.
+      if (camera.on || handsButton.ariaPressed !== 'true') delete handsButton.dataset.waiting;
+    }
+  }
+  // By what it shows, so that a second press while the camera is being asked for turns it off.
+  handsButton.onclick = () => setCamera(handsButton.ariaPressed !== 'true');
+  document.addEventListener('visibilitychange', () => document.hidden && setCamera(false));
+  // So that a picture of hands can be made without one.
+  if (import.meta.env.DEV) Object.assign(window, { silkHands: follow });
 
   // ---- Keys ----
 
@@ -489,6 +559,16 @@ export function silk(shell: Shell): Program {
       lights.sort((a, b) => b.level - a.level);
       scene.draw(dt, now, cloth, lights.slice(0, LIGHTS), dyed.map((c) => c.tonic), front, settings.breezeOn ? 1 : 0, hands.size || !hover ? undefined : bandAt(hover.u));
 
+      for (const [id, { x, y, gesture, glow, at }] of seen) {
+        // Here, and not only as pictures come, so that a camera that stops lets go too.
+        if (now - at > LOST) {
+          gone(id);
+          continue;
+        }
+        const on = shown(x, y);
+        glow.style.translate = `${on.x.toFixed(1)}px ${on.y.toFixed(1)}px`;
+        glow.classList.toggle('pinched', gesture.pinched);
+      }
       for (const [p, sign] of signs) {
         const { x, y } = grip(p);
         // Below the fold, or above it near the bottom.
