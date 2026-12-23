@@ -200,7 +200,8 @@ export function tape(shell: Shell): Program {
   function make(lane: number, beats: number, sample: string) {
     const old = tapes.find((t) => t.slot === lane);
     if (old) takeOff(old);
-    const beat = beatNow();
+    // Before the sound runs, its clock is where it will start from: a loop made by the press that starts it plays at once.
+    const beat = synth.running ? beatNow() : tempo.beatAt(synth.time);
     const t = loop(lane, beats, sample, Math.floor(beat / 4) * 4);
     tapes.push(t);
     if (MADE.includes(sample) && !samples.has(sample)) ask(sample as Made);
