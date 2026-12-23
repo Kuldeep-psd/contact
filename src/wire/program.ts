@@ -37,7 +37,7 @@ type Hand = { from: Point; down: Point; last: Point; at: number; x: number; y: n
 type Look = { kick: number; since: number; give: Ends; gave: number; soft: number };
 
 /** What each instrument is called, on its button. */
-const NAMES = ['Electric guitar', 'Acoustic guitar', 'Sitar'];
+const NAMES = ['Electric', 'Acoustic', 'Raga'];
 /** How near counts as on it, in pixels. Fingers need more. */
 const NEAR = { mouse: { magnet: 22, post: 18, wire: 12 }, touch: { magnet: 32, post: 28, wire: 22 } };
 /** Pixels a press may wander and still be a tap. */
