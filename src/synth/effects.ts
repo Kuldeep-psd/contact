@@ -231,7 +231,8 @@ export class Cloud {
 /** Anti-aliased soft saturation (first-order antiderivative method). */
 export class Saturator {
   private x1 = 0;
-  private f1 = 0;
+  // The antiderivative where x1 is, at 0.
+  private f1 = 1;
   // Antiderivative of x / sqrt(1 + x²).
   process(x: number) {
     const f = Math.sqrt(1 + x * x);

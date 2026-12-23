@@ -24,6 +24,8 @@ export class Tine {
   level = 0;
   damped = false;
   private phase = 0;
+  /** The ping turns on its own, so it is not bound to the note. */
+  private pingPhase = 0;
   private step = 0;
   private gain = 0;
   /** How far it has come up, and the rest: each a level, and how much of it is left after one sample. */
@@ -49,7 +51,7 @@ export class Tine {
     const { sr } = this;
     const v = Math.max(0, Math.min(1, vel));
     const keep = (seconds: number) => Math.exp(-1 / (sr * seconds));
-    Object.assign(this, { active: true, damped: false, id, pitch, phase: 0, on: 0, off: 1, body: 1, long: 1, ping: 1 });
+    Object.assign(this, { active: true, damped: false, id, pitch, phase: 0, pingPhase: 0, on: 0, off: 1, body: 1, long: 1, ping: 1 });
     this.step = hz / sr;
     // High notes die sooner, and a little softer, as on the real thing.
     this.longKeep = keep(Math.max(0.8, Math.min(5, 3.4 * 2 ** ((48 - pitch) / 18))));
@@ -73,6 +75,8 @@ export class Tine {
   next(rate = 1) {
     this.phase += this.step * rate;
     if (this.phase >= 1) this.phase -= 1;
+    this.pingPhase += this.step * rate * PING;
+    if (this.pingPhase >= 1) this.pingPhase -= 1;
     const { phase } = this;
     if (this.on < 1) this.on = Math.min(1, this.on + this.onStep);
     if (this.damped) this.off *= this.offKeep;
@@ -83,7 +87,7 @@ export class Tine {
     const index = (this.bark + this.warm) * 0.16;
     const env = this.on * this.on * (3 - 2 * this.on) * this.off;
     let out = sine(phase + index * sine(phase)) * (0.5 * this.body + 0.5 * this.long);
-    if (this.pings) out += 0.22 * this.ping * sine(phase * PING) * (this.bark + 0.2);
+    if (this.pings) out += 0.22 * this.ping * sine(this.pingPhase) * (this.bark + 0.2);
     const amp = env * this.gain * (0.5 * this.body + 0.5 * this.long);
     this.level = amp;
     if (amp < QUIET && this.on >= 1) this.active = false;

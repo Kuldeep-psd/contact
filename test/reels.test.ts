@@ -1,10 +1,12 @@
 import { expect, test, vi } from 'vitest';
 import { BeadsEngine } from '../src/beads/engine';
+import { Saturator } from '../src/synth/effects';
 import { LAYERS, SOURCES } from '../src/synth/instrument';
 import { TapeEngine } from '../src/tape/engine';
 import type { TapeEvent, TapeParams } from '../src/tape/events';
 import { chords, make, SAMPLES, type By, type Made } from '../src/tape/samples';
 import { sound, tape } from '../src/tape/tapes';
+import { Tine } from '../src/tape/tine';
 import { db, mag, REVERB, rms, SR } from './helpers';
 
 vi.setConfig({ testTimeout: 60000 });
@@ -70,7 +72,8 @@ test('the keys play their chords in the key, with the root below', () => {
 test('what it first plays is clean and as loud as the others, with no sound out of nothing', () => {
   const { L, R, layers } = render(10, OPENING);
   expect(L.every(Number.isFinite) && R.every(Number.isFinite)).toBe(true);
-  expect(Math.max(top(L), top(R))).toBeLessThan(0.9);
+  // Well under the limiter: once it went to it, as the first sound into the saturation came out as a bang.
+  expect(Math.max(top(L), top(R))).toBeLessThan(0.7);
   // As loud as Beads with a few streams going.
   const beads = new BeadsEngine(SR, REVERB);
   const notes = [45, 57, 60, 62, 64, 67, 69, 72, 74, 76, 79];
@@ -145,4 +148,19 @@ test('a key sounds its note, in tune, bends with the wheel, and goes when let go
   expect(at(220)).toBeGreaterThan(10 * at(220 * 2 ** (1 / 12)));
   expect(mag(play(12), 0.2 * SR, 24000, 440)).toBeGreaterThan(10 * mag(play(12), 0.2 * SR, 24000, 220));
   expect(rms(keys, 1.6 * SR, 2 * SR)).toBeLessThan(rms(keys, 0.4 * SR, 0.8 * SR) * 0.01);
+});
+
+test('saturation starts from rest: its first sound comes out as it went in, softened, not as a bang', () => {
+  const sat = new Saturator();
+  const y = sat.process(0.01);
+  expect(y).toBeGreaterThan(0);
+  expect(y).toBeLessThanOrEqual(0.01);
+});
+
+test('the ping of a tine is not in tune with its note, as in a bell', () => {
+  const tine = new Tine(SR);
+  const f = 1046.5;
+  tine.start(1, 84, f, 1);
+  const x = Float32Array.from({ length: 4800 }, () => tine.next());
+  expect(mag(x, 0, 2048, f * 6.98)).toBeGreaterThan(1.5 * mag(x, 0, 2048, f * 7));
 });
