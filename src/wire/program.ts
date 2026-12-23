@@ -8,7 +8,7 @@ import { even, STAGE, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
-import { KINDS, PULSES, STRINGS, WIRES, type WireEvent } from './events';
+import { INSTRUMENTS, KINDS, PULSES, STRINGS, WIRES, type WireEvent } from './events';
 import { MAGNET, Scene, type MagnetLook, type PostLook, type StrumLook, type WireLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { LEAST, ROOT, START, START_MAGNETS, START_STRUMS } from './start';
@@ -36,6 +36,8 @@ type Hand = { from: Point; down: Point; last: Point; at: number; x: number; y: n
 /** What the picture keeps of a wire: how hard it was last plucked and when, the way its ends are still settling, and how much a hand on it as it was struck keeps it from swinging. */
 type Look = { kick: number; since: number; give: Ends; gave: number; soft: number };
 
+/** What each instrument is called, on its button. */
+const NAMES = ['Electric guitar', 'Acoustic guitar', 'Harp', 'Sitar'];
 /** How near counts as on it, in pixels. Fingers need more. */
 const NEAR = { mouse: { magnet: 22, post: 18, wire: 12 }, touch: { magnet: 32, post: 28, wire: 22 } };
 /** Pixels a press may wander and still be a tap. */
@@ -71,6 +73,11 @@ export function wire(shell: Shell): Program {
   const parts = () => [...magnets.list, ...strums.list];
   /** How the hand strikes now, and new strums will. */
   const kindNow = () => Math.max(0, KINDS.indexOf(settings.strum));
+  const playing = () => Math.max(0, INSTRUMENTS.indexOf(settings.instrument));
+  /** How much the stage looks like each instrument's, as it changes from one to the next. */
+  const look: [number, number, number, number] = [0, 0, 0, 0];
+  look[playing()] = 1;
+  scene.look(look);
   const hands = new Map<number, Hand>();
   const looks = new Map<Wire, Look>();
   let wires: Wire[] = [];
@@ -121,7 +128,7 @@ export function wire(shell: Shell): Program {
   let wheel = 0;
   const pushSound = () => {
     const { drive, tone, feedback, space, volume, a4, bpm } = settings;
-    send({ type: 'params', values: { drive, tone, feedback, space, volume, bend: wheel + 12 * Math.log2(a4 / 440) } });
+    send({ type: 'params', values: { drive, tone, feedback, space, volume, bend: wheel + 12 * Math.log2(a4 / 440), instrument: playing() } });
     tempo.set(bpm, synth.time);
   };
   /** Tells the engine a wire's note, and where it lies. */
@@ -661,10 +668,20 @@ export function wire(shell: Shell): Program {
   const loopsButton = document.getElementById('wire-loops')!;
   const ghostButton = document.getElementById('ghost')!;
   const kindButton = document.getElementById('strum-kind')!;
+  const instrumentButton = document.getElementById('wire-instrument')!;
+  instrumentButton.onclick = () => {
+    settings.instrument = INSTRUMENTS[(playing() + 1) % INSTRUMENTS.length];
+    save(STORE, settings);
+    pushSound();
+    syncButtons();
+    told = { text: NAMES[playing()], till: clock() + 1.4 };
+  };
   const syncButtons = () => {
     ghostButton.setAttribute('aria-pressed', String(settings.ghostOn));
     loopsButton.setAttribute('aria-pressed', String(settings.loopsOn));
     kindButton.firstChild!.textContent = cap(KINDS[kindNow()]);
+    instrumentButton.textContent = NAMES[playing()];
+    instrumentButton.dataset.instrument = INSTRUMENTS[playing()];
     kindButton.dataset.kind = KINDS[kindNow()];
     shell.renamed();
   };
@@ -975,6 +992,12 @@ export function wire(shell: Shell): Program {
         const pull = PULSES[m.pulse] ? Math.exp(-since * 6) : clamp((heard?.[2 + w.slot * 2] ?? 0) * 14);
         return { ...at, turn: Math.atan2(w.by - w.ay, w.bx - w.ax), colour: TINTS[m.slot], there: seen(m), pull, hand: h ? 1 : 0 };
       });
+      // Changing instrument, the stage turns from one to the other.
+      if (look[playing()] < 1) {
+        const k = Math.min(1, dt / 0.6);
+        look.forEach((w, i) => (look[i] = i === playing() ? Math.min(1, w + k) : Math.max(0, w - k)));
+        scene.look(look);
+      }
       scene.draw(dt, now, hot, lights, drawn, posts, looked, [...pale, ...strummed]);
 
       const { scale } = even.frame();

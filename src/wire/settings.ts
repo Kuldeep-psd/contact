@@ -1,6 +1,6 @@
 import { choices, type Control, type Group, NOTES, SCALE, unit } from '../panel';
 import { COMMON, type Common } from '../settings';
-import { WIRE_SOUND, type Kind } from './events';
+import { type Instrument, WIRE_SOUND, type Kind } from './events';
 
 export interface Settings extends Common {
   octave: number;
@@ -9,6 +9,8 @@ export interface Settings extends Common {
   ghostOn: boolean;
   /** Whether strumming back and forth and letting go keeps it going. */
   loopsOn: boolean;
+  /** What the wires are. */
+  instrument: Instrument;
   /** How the hand strikes the wires, and new kept strums do. */
   strum: Kind;
   drive: number;
@@ -18,8 +20,8 @@ export interface Settings extends Common {
 }
 
 export const STORE = 'contact-wire';
-const { bend: _, ...sound } = WIRE_SOUND;
-export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', ghostOn: true, loopsOn: true, strum: 'ring' };
+const { bend: _, instrument: __, ...sound } = WIRE_SOUND;
+export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', ghostOn: true, loopsOn: true, instrument: 'electric', strum: 'ring' };
 
 export const GROUPS: Group<Settings>[] = [
   ['Sound', [

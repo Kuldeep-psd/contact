@@ -17,6 +17,8 @@ uniform float uHot;
 uniform vec3 uLamp;
 uniform vec3 uFill;
 uniform vec3 uAmp;
+// How much the stage is each instrument's, as it changes: electric, acoustic, harp, sitar.
+uniform vec4 uLook;
 const float PI = 3.14159265;
 const vec3 LAMP = vec3(.95, .97, 1.);
 const vec3 FILL = vec3(.75, .62, .5);
@@ -33,6 +35,8 @@ vec3 glowing(float h) {
   vec3 c = mix(vec3(.55, .03, .0), vec3(1., .3, .04), smoothstep(.2, .6, h));
   return mix(c, vec3(1., .82, .55), smoothstep(.72, 1., h)) * h * h;
 }
+// What the strings are: steel, phosphor bronze, gut and nylon, and a sitar's brassy steel.
+vec3 strings() { return uLook.x * vec3(1.) + uLook.y * vec3(1.1, .8, .52) + uLook.z * vec3(1.08, .95, .78) + uLook.w * vec3(1.1, .9, .6); }
 // What wires and posts cast their shadows by: the lamp, which is high, so they fall short and soft.
 const vec2 CAST = vec2(7., 10.);
 `;
@@ -56,6 +60,12 @@ float grain(vec2 p) {
   for (int i = 0; i < 5; i++) { h += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.; a *= .5; }
   return h;
 }
+// Wood, its fibres running across the stage, with the figure of its rings drifting through them.
+vec3 wood(vec2 p, vec3 base, float figure) {
+  float fibre = grain(vec2(p.x * .0011 + .4 * noise(p * .0021), p.y * .06));
+  float rings = .5 + .5 * sin(p.y * .045 + 9. * noise(p * vec2(.0012, .004)));
+  return base * (.72 + .5 * fibre) * (1. - figure * .3 + figure * .45 * rings);
+}
 void main() {
   vec2 p = here();
   // Long faint layers, as slate splits, and the fine grain of the stone across them.
@@ -63,6 +73,8 @@ void main() {
   float fine = noise(p * .9) * .6 + noise(p * .31) * .4;
   float speck = step(.985, hash(floor(p * .7)));
   vec3 stone = vec3(.06, .064, .07) * (.78 + .44 * layer) * (.9 + .16 * fine) + speck * vec3(.014, .015, .017);
+  // An acoustic's spruce top, a harp's dark walnut, a sitar's lacquered teak.
+  stone = uLook.x * stone + uLook.y * wood(p, vec3(.16, .1, .052), .35) + uLook.z * wood(p, vec3(.085, .056, .04), .8) + uLook.w * wood(p, vec3(.15, .06, .034), .55);
   // The lamp makes a broad pool of light on it, where it hangs on average, and the far corners fall away into the dark.
   float lit = exp(-sq(length((p - vec2(${(STAGE.width * 0.34).toFixed(1)}, ${(STAGE.height * 0.3).toFixed(1)})) * vec2(.75, 1.)) / ${(STAGE.width * 0.6).toFixed(1)}));
   colour = vec4(stone * (.42 + 1.25 * lit), 1.);
@@ -193,6 +205,7 @@ void main() {
   vec3 col = mix(crisp, smeared, blur);
   // Fine scratches drawn along it catch the light unevenly.
   col *= .9 + .2 * noise(vec2(vOn.x * .35, 3.));
+  col *= strings();
   float h = vWave.w;
   col += glowing(h) * 1.4;
   col += vec3(.55, .6, .66) * .18 * step(.5, vShape.y) * min(vShape.y, 1.);
@@ -245,6 +258,7 @@ void main() {
   c = mix(c, c * .45, collar);
   c += LAMP * (1.6 * pow(hl, 80.) + .2 * pow(hl, 8.)) + FILL * .7 * pow(hf, 80.) + GLOW * uHot * .9 * pow(ha, 40.);
   c += vec3(.5, .55, .6) * .25 * vPost.w;
+  c *= strings();
   colour = vec4(c, 1.) * in_;
 }
 `;

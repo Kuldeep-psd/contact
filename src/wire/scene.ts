@@ -32,6 +32,7 @@ export class Scene {
     uRes: { value: new THREE.Vector2(1, 1) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uTime: { value: 0 }, uHot: { value: 0 },
     uLamp: { value: new THREE.Vector3() }, uFill: { value: new THREE.Vector3() }, uAmp: { value: new THREE.Vector3() }, uGround: { value: this.target.texture },
     uWires: { value: Array.from({ length: WIRES }, () => new THREE.Vector4()) }, uHeat: { value: new Float32Array(WIRES) },
+    uLook: { value: new THREE.Vector4(1, 0, 0, 0) },
   };
   private readonly wires = this.instances({ aEnds: 4, aShape: 4, aWave: 4 }, WIRES + 1);
   private readonly posts = this.instances({ aPost: 4 }, POSTS);
@@ -81,6 +82,14 @@ export class Scene {
     this.uniforms.uFrom.value.set(from.x, from.y);
     this.uniforms.uRatio.value = ratio * scale;
     this.target.setSize(Math.floor(view.width * ratio), Math.floor(view.height * ratio));
+    this.renderer.setRenderTarget(this.target);
+    this.renderer.render(this.ground, this.camera);
+    this.renderer.setRenderTarget(null);
+  }
+
+  /** How much the stage is each instrument's: electric, acoustic, harp, sitar. The ground is drawn again for it. */
+  look(w: [number, number, number, number]) {
+    this.uniforms.uLook.value.set(...w);
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(this.ground, this.camera);
     this.renderer.setRenderTarget(null);

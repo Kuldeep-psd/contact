@@ -313,6 +313,20 @@ describe('the wire engine', () => {
     expect(e.inside.singing).toBe(2);
   }, 30000);
 
+  it('every instrument plays a strummed chord bounded, and about as loud as the electric', () => {
+    const chord = (instrument: number) => {
+      const ev: [number, WireEvent][] = [[0, { type: 'params', values: { instrument } }]];
+      [38, 45, 50, 57, 62, 69].forEach((pitch, k) => ev.push([0, tune(k, pitch)]));
+      for (let t = 0.1; t < 6; t += 0.5) for (let k = 0; k < 6; k++) ev.push([t + k * 0.012, pluck(k, t + k * 0.012, 0.6)]);
+      const { L, R } = render(7, ev);
+      expect(finite(L) && finite(R)).toBe(true);
+      expect(Math.max(top(L), top(R))).toBeLessThan(1);
+      return db(rms(L, SR, 6 * SR) + rms(R, SR, 6 * SR));
+    };
+    const electric = chord(0);
+    for (const k of [1, 2, 3]) expect(Math.abs(chord(k) - electric)).toBeLessThan(4);
+  }, 60000);
+
   it('stays bounded with drive and feedback all the way up', () => {
     const { L, R } = render(10, OPENING, { drive: 1, feedback: 1, space: 1, volume: 1 });
     expect(finite(L) && finite(R)).toBe(true);
