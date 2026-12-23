@@ -425,7 +425,7 @@ export function wire(shell: Shell): Program {
   const showCursor = () => {
     const h = [...hands.values()].at(-1);
     canvas.dataset.cursor = h
-      ? h.has === 'ground' ? (h.across ? 'draw' : 'strum') : h.has === 'strum' ? 'strum' : h.has === 'line' ? 'line' : h.has === 'wire' && !h.lifted ? 'push' : 'hold'
+      ? h.has === 'ground' ? (h.across ? 'draw' : !h.moved && clock() - h.trail[0].t > LAY_WAIT ? 'filling' : 'strum') : h.has === 'strum' ? 'strum' : h.has === 'line' ? 'line' : h.has === 'wire' && !h.lifted ? 'push' : 'hold'
       : !over ? 'strum' : 'magnet' in over ? 'magnet' : 'strum' in over ? 'line' : 'end' in over ? 'end' : 'wire';
   };
   /** The strum a hand strumming back and forth would keep, if let go of now. */
@@ -874,6 +874,8 @@ export function wire(shell: Shell): Program {
         ringAt = h.from;
       }
       if (ringAt && filling > 0) {
+        // The cursor's own ring becomes the one that fills.
+        if (canvas.dataset.cursor !== 'filling') showCursor();
         const at = even.shown(ringAt.x, ringAt.y);
         layRing.style.translate = `${at.x.toFixed(1)}px ${at.y.toFixed(1)}px`;
         layRing.style.setProperty('--p', filling.toFixed(3));
