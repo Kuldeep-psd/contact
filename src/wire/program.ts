@@ -12,7 +12,7 @@ import { KINDS, PULSES, STRINGS, WIRES, type WireEvent } from './events';
 import { MAGNET, Scene, type MagnetLook, type PostLook, type StrumLook, type WireLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { LEAST, ROOT, START, START_MAGNETS, START_STRUMS } from './start';
-import { across, keepable, RATE_NAMES, RATES, spreadOf, strokes, Strums, type Dot, type Strum } from './strums';
+import { along, keepable, looped, MOST_BEATS, RATES, strokesAlong, Strums, type Dot, type Move, type Strum } from './strums';
 import { above, crossing, harmonicAt, lengthOf, Magnets, nearest, snap, type Magnet, type Wire } from './wires';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#wire canvas')!;
@@ -52,9 +52,6 @@ const PACES = ['Holds', 'Every beat', 'Eighths', 'Sixteenths'];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 /** How much a wire shows each way of striking it: a palm or a hand on it keeps it from swinging far. */
 const KICK = [1, 0.3, 0.22, 0.85];
-/** How hard a kept strum strikes, by how it strikes and by its pace: quicker is lighter. */
-const STRIKE = [0.9, 1, 0.85, 0.85];
-const LIGHTER = [1, 0.9, 0.78];
 /** What the picture keeps of a kept strum: when it was made, the pass it last showed striking, and something of its own. */
 type Shown = { born: number; struck: number; seed: number; near: number };
 
@@ -63,7 +60,7 @@ export function wire(shell: Shell): Program {
   const { synth, tempo, clock } = shell;
   const settings = load(STORE, DEFAULTS);
   const scene = new Scene(canvas);
-  const strums = new Strums(tempo);
+  const strums = new Strums();
   const magnets = new Magnets(tempo, () => strums.list);
   const shown = new Map<Strum, Shown>();
   /** Everything that has a part of its own in the Sound panel. */
@@ -159,6 +156,8 @@ export function wire(shell: Shell): Program {
 
   const opened = clock();
   const beatNow = () => tempo.beatAt(synth.running ? synth.time : clock() - opened);
+  /** Strokes of kept strums sent ahead, for the picture to show as they are heard. */
+  let coming: { s: Strum; wire: Wire; beat: number; force: number }[] = [];
   /** Pulses sent ahead, for the picture: when each magnet last began to pull. */
   const pulled = new Map<Magnet, number>();
   let pulses: { m: Magnet; beat: number }[] = [];
@@ -168,13 +167,12 @@ export function wire(shell: Shell): Program {
       send({ type: 'pulse', string: m.wire.slot, time: tempo.timeAt(beat), length: seconds });
       pulses.push({ m, beat });
     });
-    // Each pass strikes the wires its line crosses now, in order from the end it starts at.
-    strums.due(until, (s, beat, down) => {
+    // Each kept strum strikes the wires its hand's moves cross now, when and as hard as the hand did.
+    strums.due(tempo.beatAt(until), wires, (s, wire, t, beat, speed) => {
       if (!gains[s.slot + 2]) return;
-      const time = tempo.timeAt(beat);
-      const seconds = tempo.timeAt(beat + s.beats) - time;
-      for (const { wire, t, delay, force } of strokes(across(s, wires), down, seconds, STRIKE[s.kind] * LIGHTER[s.rate]))
-        send({ type: 'pluck', id: ++ids, string: wire.slot, time: time + delay, force, at: t, source: s.slot + 2, kind: s.kind });
+      const strength = force((speed * tempo.bpm) / 60);
+      send({ type: 'pluck', id: ++ids, string: wire.slot, time: tempo.timeAt(beat), force: strength, at: t, source: s.slot + 2, kind: s.kind });
+      coming.push({ s, wire, beat, force: strength });
     });
   }
 
@@ -270,10 +268,10 @@ export function wire(shell: Shell): Program {
     while (parts().some((k) => k.slot === slot)) slot++;
     return slot;
   };
-  /** Keeps a strum going by itself, from the next step of its pace. */
-  function hold(line: Ends, rate: number, kind: number, beat: number, born = clock(), slot?: number) {
+  /** Keeps a strum going by itself: its hand's moves, over and over, every `beats` from `start`, sent from `done` on. */
+  function hold(line: Ends, moves: Move[], start: number, beats: number, kind: number, done: number, born = clock(), slot?: number) {
     room('strum');
-    const s = strums.add(line, rate, kind, beat, slot === undefined || parts().some((k) => k.slot === slot) ? freeSlot() : slot);
+    const s = strums.add(line, moves, start, beats, kind, slot === undefined || parts().some((k) => k.slot === slot) ? freeSlot() : slot, done);
     shown.set(s, { born, struck: -Infinity, seed: Math.random(), near: -9 });
     show();
     return s;
@@ -507,8 +505,11 @@ export function wire(shell: Shell): Program {
         // Strummed back and forth and let go of, it keeps going.
         const kept = up && forming(h);
         if (!kept) break;
-        const s = hold(kept, kept.rate, kindNow(), beatNow());
-        told = { text: `${cap(KINDS[s.kind])} strum kept, ${RATE_NAMES[s.rate]}`, till: clock() + 1.8 };
+        // Its moves on the beats they were made on, from now on round again, just as they went.
+        const beatOf = (t: number) => beatNow() - ((clock() - t) * tempo.bpm) / 60;
+        const { start, beats, moves } = looped(kept.dots, beatOf);
+        const s = hold(kept, moves, start, beats, kindNow(), beatNow());
+        told = { text: `${cap(KINDS[s.kind])} strum kept, ${beats} beat${beats > 1 ? 's' : ''} round`, till: clock() + 1.8 };
         break;
       }
       case 'line': {
@@ -569,22 +570,6 @@ export function wire(shell: Shell): Program {
     over = undefined;
   };
   canvas.oncontextmenu = (e) => e.preventDefault();
-  // Scrolling over a kept strum changes its pace, a step at a time however the wheel or pad sends it.
-  let scrolled = 0;
-  let paced = 0;
-  canvas.addEventListener('wheel', (e) => {
-    const at = under(e);
-    if (!at || !('strum' in at)) return;
-    e.preventDefault();
-    scrolled += e.deltaY;
-    if (Math.abs(scrolled) < 30 || clock() - paced < 0.2) return;
-    const s = at.strum;
-    const to = clamp(s.rate + (scrolled < 0 ? 1 : -1), 0, RATES.length - 1);
-    scrolled = 0;
-    paced = clock();
-    if (to !== s.rate) strums.pace(s, to, beatNow());
-    told = { text: cap(RATE_NAMES[s.rate]), till: clock() + 1.4 };
-  }, { passive: false });
   off.onpointerenter = () => (chosenTill = Infinity);
   off.onpointerleave = () => choose();
   off.onclick = () => chosen && remove(chosen);
@@ -660,7 +645,8 @@ export function wire(shell: Shell): Program {
       const at = (w: Wire) => ({ x: w.ax + (w.bx - w.ax) * t, y: w.ay + (w.by - w.ay) * t });
       const [p, q] = [at(wires[i]), at(wires[j])];
       const [dx, dy] = [(q.x - p.x) * 0.3, (q.y - p.y) * 0.3];
-      hold({ ax: p.x - dx, ay: p.y - dy, bx: q.x + dx, by: q.y + dy }, rate, kind, beat, -9);
+      const line = { ax: p.x - dx, ay: p.y - dy, bx: q.x + dx, by: q.y + dy };
+      hold(line, strokesAlong(line, RATES[rate]), Math.ceil(beat), 4, kind, beat, -9);
     }
     show();
   };
@@ -693,10 +679,10 @@ export function wire(shell: Shell): Program {
     }
     const strum = pointed && !('wire' in pointed) ? pointed : over && 'strum' in over ? over.strum : undefined;
     if (strum) {
-      const is = `${cap(KINDS[strum.kind])} strum, ${RATE_NAMES[strum.rate]}.`;
+      const is = `${cap(KINDS[strum.kind])} strum, ${strum.beats} beat${strum.beats > 1 ? 's' : ''} round.`;
       return pointed === strum
         ? `${is} Its round mark makes it ${KINDS[(strum.kind + 1) % KINDS.length]}, its × takes it away`
-        : `${is} Click to ${strum.mute ? 'bring it back' : 'silence it'}, scroll for its pace`;
+        : `${is} Click to ${strum.mute ? 'bring it back' : 'silence it'}`;
     }
     if (over && 'magnet' in over) {
       const m = over.magnet;
@@ -707,20 +693,11 @@ export function wire(shell: Shell): Program {
     return '';
   }
 
-  /**
-   * Where along a kept strum its shuttle is at a beat, 0 at a: quickly over the wires it crosses as the pass begins, the
-   * way a hand strikes them, then on out past the last and easing back to it to turn, so that it never stops.
-   */
-  function shuttle(s: Strum, hit: { u: number }[], beat: number) {
-    const { begun, through, down, beats } = strums.at(s, beat);
-    const [u0, u1] = hit.length ? [hit[0].u, hit.at(-1)!.u] : [0.42, 0.58];
-    if (begun === -Infinity) return down ? u0 : u1;
-    const seconds = (beats * 60) / tempo.bpm;
-    const over = Math.min(0.45, Math.max(spreadOf(hit.length, seconds), 0.04) / seconds);
-    if (through < over) return down ? u0 + ((u1 - u0) * through) / over : u1 - ((u1 - u0) * through) / over;
-    const out = Math.sin((Math.PI * (through - over)) / (1 - over)) * 0.92;
-    return down ? u1 + (1 - u1) * out : u0 - u0 * out;
-  }
+  /** Where along a kept strum's line its hand is at a beat, 0 at a. */
+  const shuttle = (s: Strum, beat: number) => {
+    const p = strums.hand(s, beat);
+    return clamp(along(s, p.x, p.y));
+  };
 
   let marks: HTMLElement[] = [];
   function name() {
@@ -864,22 +841,22 @@ export function wire(shell: Shell): Program {
         }
 
       const seen = (m: Magnet) => (gains[m.slot + 2] && settings.singOn ? 1 : 0.25) * (pointed && pointed !== m ? 0.5 : 1);
+      // Kept strokes show on the wires as they are heard.
+      for (const c of coming) if (c.beat <= beat) {
+        kick(c.wire, c.force, c.s.kind);
+        const its = shown.get(c.s);
+        if (its) its.struck = Math.max(its.struck, c.beat);
+      }
+      coming = coming.filter((c) => c.beat > beat && strums.list.includes(c.s));
       const strummed: StrumLook[] = strums.list.map((s) => {
         const its = shown.get(s) ?? { born: -9, struck: -Infinity, seed: 0.5, near: -9 };
-        const hit = across(s, wires);
-        const { begun } = strums.at(s, beat);
         const heard = gains[s.slot + 2] > 0;
-        // Each pass shows on the wires as it is heard.
-        if (begun > its.struck) {
-          its.struck = begun;
-          if (heard) for (const { wire } of strokes(hit, true, 1, STRIKE[s.kind] * LIGHTER[s.rate])) kick(wire, 0.8 * STRIKE[s.kind], s.kind);
-        }
-        const since = ((beat - begun) * 60) / tempo.bpm;
+        const since = ((beat - its.struck) * 60) / tempo.bpm;
         const h = [...hands.values()].some((h) => h.has === 'line' && h.strum === s);
         const near = h || pointed === s || (over && 'strum' in over && over.strum === s);
         return {
           ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, kind: s.kind, there: (heard ? 1 : 0.3) * (pointed && pointed !== s ? 0.55 : 1), hand: near ? 1 : 0,
-          grown: clamp((now - its.born) / 0.45), u: shuttle(s, hit, beat), tail: shuttle(s, hit, beat - (0.04 * tempo.bpm) / 60), flash: heard && hit.length ? Math.exp(-since * 9) : 0, seed: its.seed,
+          grown: clamp((now - its.born) / 0.45), u: shuttle(s, beat), tail: shuttle(s, beat - (0.04 * tempo.bpm) / 60), flash: heard ? Math.exp(-since * 9) : 0, seed: its.seed,
         };
       });
       // What a hand strumming back and forth would keep, if let go of now: none once it has held still too long.
@@ -977,8 +954,9 @@ export function wire(shell: Shell): Program {
       wires: wires.map(({ ax, ay, bx, by }) => ({ ax: short(ax, 2), ay: short(ay, 2), bx: short(bx, 2), by: short(by, 2) })),
       magnets: magnets.list.map(({ slot, mute, solo, wire, at, pulse, start, beats }) => ({ slot, mute, solo, wire: wires.indexOf(wire), at, pulse, start: phase(start, beats) })),
       // Where in two passes it begins, so that it goes the same way: from a on the beat it is kept at.
-      strums: strums.list.map(({ slot, mute, solo, ax, ay, bx, by, kind, rate, start, beats, flip }) => ({
-        slot, mute, solo, ax: short(ax, 2), ay: short(ay, 2), bx: short(bx, 2), by: short(by, 2), kind: KINDS[kind], rate, start: phase(start - flip * beats, 2 * beats),
+      strums: strums.list.map(({ slot, mute, solo, ax, ay, bx, by, kind, moves, start, beats }) => ({
+        slot, mute, solo, ax: short(ax, 2), ay: short(ay, 2), bx: short(bx, 2), by: short(by, 2), kind: KINDS[kind], beats, start: phase(start, beats),
+        moves: moves.flatMap((m) => [short(m.x, 1), short(m.y, 1), short(m.b, 3)]),
       })),
     }),
     open(kept) {
@@ -1004,8 +982,16 @@ export function wire(shell: Shell): Program {
       for (const { slot, mute, solo, ...k } of slotted(going)) {
         const ends = { ax: num(k.ax, -W, 2 * W), ay: num(k.ay, -H, 2 * H), bx: num(k.bx, -W, 2 * W), by: num(k.by, -H, 2 * H) };
         if (lengthOf(ends) < 1 || parts().length >= SOURCES - 2) continue;
-        const rate = whole(k.rate, 0, RATES.length - 1, 1);
-        const s = hold(ends, rate, Math.max(0, KINDS.indexOf(k.kind as never)), 0, -9, slot);
+        // The hand's own moves, or, kept before strums went as they were played, strokes at the pace it had.
+        const flat: unknown[] = Array.isArray(k.moves) ? k.moves.slice(0, 3 * 2000) : [];
+        let beats = whole(k.beats, 1, MOST_BEATS, 4);
+        let moves: Move[] = [];
+        for (let i = 0; i + 2 < flat.length; i += 3) moves.push({ x: num(flat[i], -W, 2 * W), y: num(flat[i + 1], -H, 2 * H), b: num(flat[i + 2], 0, beats) });
+        if (!moves.length) {
+          beats = 4;
+          moves = strokesAlong(ends, RATES[whole(k.rate, 0, RATES.length - 1, 1)]);
+        }
+        const s = hold(ends, moves, 0, beats, Math.max(0, KINDS.indexOf(k.kind as never)), 0, -9, slot);
         Object.assign(s, { mute, solo, start: num(k.start, 0, 2 * s.beats) });
       }
       magnets.skip(beatNow());

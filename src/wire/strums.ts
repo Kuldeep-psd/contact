@@ -1,4 +1,3 @@
-import type { Tempo } from '../tempo';
 import type { Kept } from '../timeline';
 import { crossing } from './wires';
 
@@ -6,33 +5,30 @@ type Ends = { ax: number; ay: number; bx: number; by: number };
 /** A point a hand passed through, in stage units, and when, in seconds. */
 export type Dot = { x: number; y: number; t: number };
 
-/** Beats one pass across takes, at each pace: once a beat, eighths, sixteenths. */
+/** A moment of the hand: where it was, and when, in beats from the start of its loop. */
+export type Move = { x: number; y: number; b: number };
+/** Beats between strokes, for a strum not played by a hand: once a beat, eighths, sixteenths. */
 export const RATES = [1, 0.5, 0.25] as const;
-export const RATE_NAMES = ['every beat', 'eighths', 'sixteenths'];
+/** The longest loop a strum keeps, in beats. */
+export const MOST_BEATS = 16;
 /** Passes back and forth, at the least, that make a strum that is kept, and the seconds they must come in, or beats if longer. */
 export const PASSES = 3;
 export const WINDOW = 2.5;
 const WINDOW_BEATS = 4;
-/** How much harder a pass from where it began is than one back: down strokes lead. */
-export const DOWN = 0.8;
-export const UP = 0.56;
 /** Seconds a hand may hold still after its last pass and, let go, still keep the strum. */
 export const STILL = 1.2;
 
 /**
- * A strum that keeps going by itself: a line across the wires, gone over from end to end and back in time. It plays the
- * wires it crosses, whatever they are now. Passes count from `start`; even ones go from a to b, unless `flip`.
+ * A strum that keeps going by itself: the hand that strummed it, going on just as it went, over and over, every `beats`
+ * from `start`. It plays the wires the hand's moves cross, whatever they are now. It is drawn as the line the hand mostly
+ * went along, from a to b.
  */
 export interface Strum extends Kept, Ends {
   /** A place in KINDS. */
   kind: number;
-  /** A place in RATES. */
-  rate: number;
-  /** Passes let go of, counting from its start. */
-  count: number;
-  flip: number;
-  /** How it went before its pace last changed, until the new one begins. */
-  was?: { start: number; beats: number; flip: number };
+  moves: Move[];
+  /** The beat it has been sent up to. */
+  done: number;
 }
 
 /** Where a hand's path turned back: each pass, as the first and last of its dots. Moves shorter than `least` do not count. */
@@ -64,12 +60,22 @@ export function turns(trail: Dot[], least = 16) {
   return out;
 }
 
+/** Where two segments meet, as how far along each (s along the first, t along the second), or nothing if they are parallel. */
+function meet(a: P, b: P, c: P, d: P) {
+  const [ux, uy, vx, vy] = [b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y];
+  const den = ux * vy - uy * vx;
+  if (Math.abs(den) < 1e-9) return undefined;
+  const [wx, wy] = [c.x - a.x, c.y - a.y];
+  return { s: (wx * vy - wy * vx) / den, t: (wx * uy - wy * ux) / den };
+}
+type P = { x: number; y: number };
+
 const crosses = (w: Ends, a: { x: number; y: number }, b: { x: number; y: number }) => crossing(w, a.x, a.y, b.x, b.y) !== undefined;
 
 /**
  * Whether a hand that strummed back and forth, and has just let go, made a strum to keep: at least PASSES passes over the
  * wires, turning back each time, in the last WINDOW seconds. If so, the straight line they went along, from the end the
- * hand started from, and the pace nearest theirs.
+ * hand started from, and the dots of those passes, to be gone over again just as they were.
  */
 export function keepable(trail: Dot[], wires: Ends[], beatSeconds: number, now = trail.at(-1)?.t ?? 0) {
   const all = turns(trail);
@@ -106,13 +112,34 @@ export function keepable(trail: Dot[], wires: Ends[], beatSeconds: number, now =
   // Down is away from where the hand came down.
   if (Math.abs(along(trail[0]) - lo) > Math.abs(along(trail[0]) - hi)) line = { ax: line.bx, ay: line.by, bx: line.ax, by: line.ay };
   if (!wires.some((w) => crosses(w, { x: line.ax, y: line.ay }, { x: line.bx, y: line.by }))) return undefined;
-  const each = (trail[used.at(-1)!.to].t - trail[used[0].from].t) / used.length;
-  return { ...line, rate: paceOf(beatSeconds / Math.max(each, 1e-3)) };
+  return { ...line, dots };
 }
 
-/** The place in RATES nearest so many passes a beat. */
-export const paceOf = (perBeat: number) =>
-  RATES.reduce((best, r, i) => (Math.abs(Math.log2(perBeat * r)) < Math.abs(Math.log2(perBeat * RATES[best])) ? i : best), 0);
+/**
+ * The moves of a hand that strummed, as a loop: from the beat it began, nudged mostly onto the nearest sixteenth, for as
+ * many whole beats as it went on, or a little less. `beatOf` turns a dot's time into a beat.
+ */
+export function looped(dots: Dot[], beatOf: (t: number) => number) {
+  const first = beatOf(dots[0].t);
+  // Mostly in time, with a little of yours left in.
+  const start = first + (Math.round(first * 4) / 4 - first) * 0.85;
+  const lasted = beatOf(dots.at(-1)!.t) - start;
+  const beats = Math.min(MOST_BEATS, Math.max(1, Math.ceil(lasted - 0.1)));
+  const moves = dots.map((d) => ({ x: d.x, y: d.y, b: beatOf(d.t) - start })).filter((m) => m.b >= 0 && m.b < beats);
+  return { start, beats, moves };
+}
+
+/** Moves like a hand's, for a strum no hand played: a quick stroke across from one end to the other every so many beats, and back. */
+export function strokesAlong(line: Ends, every: number, beats = 4): Move[] {
+  const quick = Math.min(0.12, every * 0.4);
+  const ends = [{ x: line.ax, y: line.ay }, { x: line.bx, y: line.by }];
+  const out: Move[] = [];
+  for (let k = 0; k * every < beats; k++) {
+    const [from, to] = [ends[k % 2], ends[(k + 1) % 2]];
+    out.push({ ...from, b: k * every }, { ...to, b: k * every + quick });
+  }
+  return out;
+}
 
 /** The wires a strum crosses, with where along it (`u`, from a) and where along each wire (`t`), from a to b. */
 export function across<W extends Ends>(s: Ends, wires: W[]) {
@@ -126,28 +153,18 @@ export function across<W extends Ends>(s: Ends, wires: W[]) {
   return out.sort((a, b) => a.u - b.u);
 }
 
-/** Seconds a pass takes to go over all the wires it crosses: a real strum's spread, never more than a part of the pass. */
-export const spreadOf = (wires: number, passSeconds: number) => Math.min(0.012 + 0.009 * Math.max(0, wires - 1), 0.05, passSeconds * 0.35);
-
-/**
- * When in a pass each wire is struck, in seconds from its start, and how hard: in order from the end it starts at, evenly
- * over the spread by where each lies, and harder going down than coming back up.
- */
-export function strokes<W extends Ends>(hit: { wire: W; u: number; t: number }[], down: boolean, passSeconds: number, force = 1) {
-  if (!hit.length) return [];
-  const [u0, u1] = [hit[0].u, hit.at(-1)!.u];
-  const spread = spreadOf(hit.length, passSeconds);
-  return hit.map(({ wire, u, t }) => ({ wire, t, delay: u1 > u0 ? (spread * (down ? u - u0 : u1 - u)) / (u1 - u0) : 0, force: force * (down ? DOWN : UP) }));
+/** Where along a line a point lies, 0 at a and 1 at b. */
+export function along(line: Ends, x: number, y: number) {
+  const [dx, dy] = [line.bx - line.ax, line.by - line.ay];
+  return ((x - line.ax) * dx + (y - line.ay) * dy) / (dx * dx + dy * dy || 1);
 }
 
 export class Strums {
   readonly list: Strum[] = [];
-  constructor(private readonly tempo: Tempo) {}
 
-  /** Begins one on the next step of its pace, in the place given. */
-  add(line: Ends, rate: number, kind: number, beat: number, slot: number) {
-    const beats = RATES[rate];
-    const s: Strum = { ...line, slot, kind, rate, flip: 0, start: Math.ceil(beat / beats - 1e-9) * beats, beats, count: 0, mute: false, solo: false };
+  /** Keeps one going, sent from `done` on. */
+  add(line: Ends, moves: Move[], start: number, beats: number, kind: number, slot: number, done: number) {
+    const s: Strum = { ...line, moves, start, beats, kind, slot, done, mute: false, solo: false };
     this.list.push(s);
     return s;
   }
@@ -155,40 +172,47 @@ export class Strums {
     const at = this.list.indexOf(s);
     if (at >= 0) this.list.splice(at, 1);
   }
-  /** The beat its next pass comes on. */
-  next(s: Strum) {
-    return s.start + s.count * s.beats;
-  }
-  /** Goes on at another pace from the next step of it that has not been sent, going the way it would have gone next. */
-  pace(s: Strum, rate: number, beat: number) {
-    const at = Math.max(this.next(s), beat);
-    s.was = { start: s.start, beats: s.beats, flip: s.flip };
-    s.flip = (s.count + s.flip) % 2;
-    s.rate = rate;
-    s.beats = RATES[rate];
-    s.start = Math.ceil(at / s.beats - 1e-9) * s.beats;
-    s.count = 0;
-  }
-  /** Skips the passes that should have come before this beat, while nobody was here to hear them. */
+  /** Leaves out what should have sounded before this beat, while nobody was here to hear it. */
   skip(beat: number) {
+    for (const s of this.list) s.done = Math.max(s.done, beat);
+  }
+  /**
+   * Calls back for every wire the hand's moves cross, on the beat it crossed it in its loop, from what was sent last up
+   * to `until`: where along the wire, and how fast the hand was going, in stage units a beat.
+   */
+  due<W extends Ends>(until: number, wires: W[], play: (s: Strum, wire: W, t: number, beat: number, speed: number) => void) {
     for (const s of this.list) {
-      const ahead = Math.max(0, Math.ceil((s.start - beat) / s.beats));
-      s.flip = (s.flip + ahead) % 2;
-      s.start -= ahead * s.beats;
-      s.count = Math.max(0, Math.ceil((beat - s.start) / s.beats));
-      s.was = undefined;
+      if (until <= s.done) continue;
+      for (let k = Math.floor((s.done - s.start) / s.beats); s.start + k * s.beats <= until; k++) {
+        const base = s.start + k * s.beats;
+        for (let i = 1; i < s.moves.length; i++) {
+          const [a, b] = [s.moves[i - 1], s.moves[i]];
+          if (base + b.b <= s.done || base + a.b > until) continue;
+          const speed = Math.hypot(b.x - a.x, b.y - a.y) / Math.max(b.b - a.b, 1e-4);
+          for (const w of wires) {
+            const m = meet({ x: w.ax, y: w.ay }, { x: w.bx, y: w.by }, a, b);
+            // Not on the posts themselves.
+            if (!m || m.s <= 0.01 || m.s >= 0.99 || m.t < 0 || m.t >= 1) continue;
+            const beat = base + a.b + (b.b - a.b) * m.t;
+            if (beat > s.done && beat <= until) play(s, w, m.s, beat, speed);
+          }
+        }
+      }
+      s.done = until;
     }
   }
-  /** Calls back for every pass due by this time, with its beat and whether it goes from a to b. */
-  due(until: number, pass: (s: Strum, beat: number, down: boolean) => void) {
-    for (const s of this.list)
-      for (; this.tempo.timeAt(this.next(s)) <= until; s.count++) pass(s, this.next(s), (s.count + s.flip) % 2 === 0);
-  }
-  /** Where it is at a beat: the beat the pass it is in began, how far through that it is, and which way it goes. Before it begins, it waits at its start. */
-  at(s: Strum, beat: number) {
-    const go = beat < s.start && s.was ? s.was : s;
-    const k = Math.floor((beat - go.start) / go.beats);
-    if (k < 0) return { begun: -Infinity, through: 0, down: s.flip === 0, beats: s.beats };
-    return { begun: go.start + k * go.beats, through: (beat - go.start) / go.beats - k, down: (k + go.flip) % 2 === 0, beats: go.beats };
+  /** Where its hand is at a beat: between two of its moves, or still where it last was until its loop comes round. */
+  hand(s: Strum, beat: number) {
+    const b = ((((beat - s.start) % s.beats) + s.beats) % s.beats);
+    const { moves } = s;
+    if (!moves.length) return { x: (s.ax + s.bx) / 2, y: (s.ay + s.by) / 2 };
+    if (b <= moves[0].b) return moves[0];
+    for (let i = 1; i < moves.length; i++)
+      if (b <= moves[i].b) {
+        const [p, q] = [moves[i - 1], moves[i]];
+        const k = (b - p.b) / Math.max(q.b - p.b, 1e-6);
+        return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k };
+      }
+    return moves.at(-1)!;
   }
 }
