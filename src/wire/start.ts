@@ -8,12 +8,12 @@ export const ROOT = narrow ? 420 : 1100;
 /** A chord's root is never shorter than this, so that its octave still reaches past the felt. */
 export const LEAST = 300 * U;
 /** How far along a chord the felt lies. */
-export const FELT = (narrow ? 110 : 116) * U;
+export const FELT = 110 * U;
 
 /** The fan of chords: four sockets on a felt arc in the lower left, each a brass plate. */
 export const LAYOUT: Layout = narrow
-  ? { centre: { x: 34, y: 524 }, felt: [80, 124], arc: [-34, -92], sockets: [-42, -56, -70, -84], start: 78, splay: [3.4, 7], near: 22, peg: 14 }
-  : { centre: { x: 290, y: 990 }, felt: [230, 350], arc: [-5, -92], sockets: [-14, -37, -60, -83], start: 232, splay: [8, 17], near: 40, peg: 30 };
+  ? { centre: { x: 34, y: 524 }, felt: [80, 124], arc: [-34, -92], sockets: [-42, -56, -70, -84], start: 78, splay: [5.6, 12], near: 22, peg: 14 }
+  : { centre: { x: 220, y: 996 }, felt: [200, 310], arc: [-4, -82], sockets: [-10, -32, -54, -76], start: 195, splay: [14, 30], near: 40, peg: 30 };
 
 /** The loop pedal, the pace dial left of it, and the dock that holds the magnets, lower right. Centres and sizes. */
 export const PEDAL = narrow ? { x: 200, y: 568, w: 96, h: 70 } : { x: 1640, y: 896, w: 156, h: 116 };
