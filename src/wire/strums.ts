@@ -5,18 +5,12 @@ type Ends = { ax: number; ay: number; bx: number; by: number };
 /** A point a hand passed through, in stage units, and when, in seconds. */
 export type Dot = { x: number; y: number; t: number };
 
-/** A moment of the hand: where it was, and when, in beats from the start of its loop. */
-export type Move = { x: number; y: number; b: number };
+/** A moment of the hand: where it was, and when, in beats from the start of its loop. `lift` if it was lifted just before. */
+export type Move = { x: number; y: number; b: number; lift?: true };
 /** Beats between strokes, for a strum not played by a hand: once a beat, eighths, sixteenths. */
 export const RATES = [1, 0.5, 0.25] as const;
 /** The longest loop a strum keeps, in beats. */
 export const MOST_BEATS = 16;
-/** Passes back and forth, at the least, that make a strum that is kept, and the seconds they must come in, or beats if longer. */
-export const PASSES = 3;
-export const WINDOW = 2.5;
-const WINDOW_BEATS = 4;
-/** Seconds a hand may hold still after its last pass and, let go, still keep the strum. */
-export const STILL = 1.2;
 
 /**
  * A strum that keeps going by itself: the hand that strummed it, going on just as it went, over and over, every `beats`
@@ -31,35 +25,6 @@ export interface Strum extends Kept, Ends {
   done: number;
 }
 
-/** Where a hand's path turned back: each pass, as the first and last of its dots. Moves shorter than `least` do not count. */
-export function turns(trail: Dot[], least = 16) {
-  const out: { from: number; to: number }[] = [];
-  if (!trail.length) return out;
-  let from = 0;
-  let far = 0;
-  let dir: { x: number; y: number } | undefined;
-  for (let i = 1; i < trail.length; i++) {
-    const [s, f, p] = [trail[from], trail[far], trail[i]];
-    if (!dir) {
-      const d = Math.hypot(p.x - s.x, p.y - s.y);
-      if (d > least) dir = { x: (p.x - s.x) / d, y: (p.y - s.y) / d };
-      far = i;
-      continue;
-    }
-    const along = (q: Dot) => (q.x - s.x) * dir!.x + (q.y - s.y) * dir!.y;
-    if (along(p) >= along(f)) far = i;
-    else if (along(f) - along(p) > least) {
-      out.push({ from, to: far });
-      from = far;
-      far = i;
-      const d = Math.hypot(p.x - f.x, p.y - f.y);
-      dir = { x: (p.x - f.x) / d, y: (p.y - f.y) / d };
-    }
-  }
-  if (dir) out.push({ from, to: far });
-  return out;
-}
-
 /** Where two segments meet, as how far along each (s along the first, t along the second), or nothing if they are parallel. */
 function meet(a: P, b: P, c: P, d: P) {
   const [ux, uy, vx, vy] = [b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y];
@@ -70,63 +35,37 @@ function meet(a: P, b: P, c: P, d: P) {
 }
 type P = { x: number; y: number };
 
-const crosses = (w: Ends, a: { x: number; y: number }, b: { x: number; y: number }) => crossing(w, a.x, a.y, b.x, b.y) !== undefined;
-
 /**
- * Whether a hand that strummed back and forth, and has just let go, made a strum to keep: at least PASSES passes over the
- * wires, turning back each time, in the last WINDOW seconds. If so, the straight line they went along, from the end the
- * hand started from, and the dots of those passes, to be gone over again just as they were.
+ * What was strummed between two beats, as a loop to go on with: every stroke, just as it went, from the beat recording
+ * began, nudged mostly onto the nearest sixteenth, for as many whole beats as it went on, or a little less. Drawn as the
+ * line the hand mostly went along. Nothing if no stroke crossed a wire. `beatOf` turns a dot's time into a beat.
  */
-export function keepable(trail: Dot[], wires: Ends[], beatSeconds: number, now = trail.at(-1)?.t ?? 0) {
-  const all = turns(trail);
-  const over = (p: { from: number; to: number }) => {
-    for (let i = p.from; i < p.to; i++) if (wires.some((w) => crosses(w, trail[i], trail[i + 1]))) return true;
-    return false;
-  };
-  const used: { from: number; to: number }[] = [];
-  const window = Math.max(WINDOW, WINDOW_BEATS * beatSeconds);
-  for (let i = all.length - 1; i >= 0; i--) {
-    const p = all[i];
-    if (trail[p.from].t < now - window) break;
-    // What the hand did after it stopped strumming, as it was let go, does not count.
-    if (!over(p)) {
-      if (used.length) break;
-      continue;
-    }
-    used.unshift(p);
+export function recorded<W extends Ends>(strokes: Dot[][], from: number, to: number, beatOf: (t: number) => number, wires: W[]) {
+  // Mostly in time, with a little of yours left in.
+  const start = from + (Math.round(from * 4) / 4 - from) * 0.85;
+  const beats = Math.min(MOST_BEATS, Math.max(1, Math.ceil(to - start - 0.1)));
+  const moves: Move[] = [];
+  for (const stroke of strokes) {
+    const some = stroke.map((d) => ({ x: d.x, y: d.y, b: beatOf(d.t) - start })).filter((m) => m.b >= 0 && m.b < beats);
+    if (some.length > 1) moves.push({ ...some[0], lift: true }, ...some.slice(1));
   }
-  if (used.length < PASSES || now - trail[used.at(-1)!.to].t > STILL) return undefined;
-  const dots = trail.slice(used[0].from, used.at(-1)!.to + 1);
-  // The way they mostly went, and how far each way.
-  const n = dots.length;
-  const mx = dots.reduce((a, d) => a + d.x, 0) / n;
-  const my = dots.reduce((a, d) => a + d.y, 0) / n;
+  const crossed = moves.some((m, i) => i > 0 && !m.lift && wires.some((w) => crossing(w, moves[i - 1].x, moves[i - 1].y, m.x, m.y) !== undefined));
+  if (!crossed) return undefined;
+  // The way the hand mostly went, and how far each way.
+  const n = moves.length;
+  const mx = moves.reduce((a, d) => a + d.x, 0) / n;
+  const my = moves.reduce((a, d) => a + d.y, 0) / n;
   let [xx, yy, xy] = [0, 0, 0];
-  for (const d of dots) [xx, yy, xy] = [xx + (d.x - mx) ** 2, yy + (d.y - my) ** 2, xy + (d.x - mx) * (d.y - my)];
+  for (const d of moves) [xx, yy, xy] = [xx + (d.x - mx) ** 2, yy + (d.y - my) ** 2, xy + (d.x - mx) * (d.y - my)];
   const turn = 0.5 * Math.atan2(2 * xy, xx - yy);
   const [ux, uy] = [Math.cos(turn), Math.sin(turn)];
-  const along = (d: { x: number; y: number }) => (d.x - mx) * ux + (d.y - my) * uy;
+  const on = (d: { x: number; y: number }) => (d.x - mx) * ux + (d.y - my) * uy;
   let [lo, hi] = [Infinity, -Infinity];
-  for (const d of dots) [lo, hi] = [Math.min(lo, along(d)), Math.max(hi, along(d))];
+  for (const d of moves) [lo, hi] = [Math.min(lo, on(d)), Math.max(hi, on(d))];
   let line = { ax: mx + ux * lo, ay: my + uy * lo, bx: mx + ux * hi, by: my + uy * hi };
-  // Down is away from where the hand came down.
-  if (Math.abs(along(trail[0]) - lo) > Math.abs(along(trail[0]) - hi)) line = { ax: line.bx, ay: line.by, bx: line.ax, by: line.ay };
-  if (!wires.some((w) => crosses(w, { x: line.ax, y: line.ay }, { x: line.bx, y: line.by }))) return undefined;
-  return { ...line, dots };
-}
-
-/**
- * The moves of a hand that strummed, as a loop: from the beat it began, nudged mostly onto the nearest sixteenth, for as
- * many whole beats as it went on, or a little less. `beatOf` turns a dot's time into a beat.
- */
-export function looped(dots: Dot[], beatOf: (t: number) => number) {
-  const first = beatOf(dots[0].t);
-  // Mostly in time, with a little of yours left in.
-  const start = first + (Math.round(first * 4) / 4 - first) * 0.85;
-  const lasted = beatOf(dots.at(-1)!.t) - start;
-  const beats = Math.min(MOST_BEATS, Math.max(1, Math.ceil(lasted - 0.1)));
-  const moves = dots.map((d) => ({ x: d.x, y: d.y, b: beatOf(d.t) - start })).filter((m) => m.b >= 0 && m.b < beats);
-  return { start, beats, moves };
+  // a is the end the hand began from.
+  if (Math.abs(on(moves[0]) - lo) > Math.abs(on(moves[0]) - hi)) line = { ax: line.bx, ay: line.by, bx: line.ax, by: line.ay };
+  return { line, start, beats, moves };
 }
 
 /** Moves like a hand's, for a strum no hand played: a quick stroke across from one end to the other every so many beats, and back. */
@@ -187,7 +126,7 @@ export class Strums {
         const base = s.start + k * s.beats;
         for (let i = 1; i < s.moves.length; i++) {
           const [a, b] = [s.moves[i - 1], s.moves[i]];
-          if (base + b.b <= s.done || base + a.b > until) continue;
+          if (b.lift || base + b.b <= s.done || base + a.b > until) continue;
           const speed = Math.hypot(b.x - a.x, b.y - a.y) / Math.max(b.b - a.b, 1e-4);
           for (const w of wires) {
             const m = meet({ x: w.ax, y: w.ay }, { x: w.bx, y: w.by }, a, b);

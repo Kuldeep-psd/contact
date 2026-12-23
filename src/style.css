@@ -200,6 +200,9 @@ body[data-program='wire'] #readout.coach { font-size: 18px; color: var(--ink-sof
 @media (max-width: 700px) { body[data-program='wire'] #readout.coach { font-size: 14px; } }
 /* How a hand strikes the wires: a ring of light, a ball of wool, dry grey scratches, a bead of glass. */
 #strum-kind { min-width: 10.2em; }
+/* Recording: a red light that beats. */
+#strum-loop[aria-pressed='true']::before { background: #ff5b4f; border-color: #ff5b4f; animation: recording 0.9s ease-in-out infinite alternate; }
+@keyframes recording { to { opacity: 0.35; } }
 #strum-kind::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; vertical-align: -1px; }
 #magnet-signs .mark { width: 26px; height: 26px; padding: 0; justify-content: center; border-radius: 50%; }
 #magnet-signs .mark::before { width: 11px; height: 11px; }
@@ -579,4 +582,4 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 }
 @media (max-width: 400px) and (hover: hover) { nav button { padding: 0 5px; } }
 @media (max-width: 440px) { body:is([data-program='beads'], [data-program='gears']) nav button { padding: 0 7px; font-size: 14px; } }
-@media (prefers-reduced-motion: reduce) { #panel, #hint { transition: none; } #hands[data-waiting] { animation: none; opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { #panel, #hint { transition: none; } #hands[data-waiting], #strum-loop[aria-pressed='true']::before { animation: none; opacity: 0.6; } }

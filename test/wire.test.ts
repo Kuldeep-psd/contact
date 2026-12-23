@@ -5,7 +5,7 @@ import { Tempo } from '../src/tempo';
 import { Tuning } from '../src/tuning';
 import { WireEngine } from '../src/wire/engine';
 import type { WireEvent, WireParams } from '../src/wire/events';
-import { across, keepable, looped, strokesAlong, Strums, turns, type Dot } from '../src/wire/strums';
+import { across, recorded, strokesAlong, Strums, type Dot } from '../src/wire/strums';
 import { crossing, harmonicAt, Magnets, NODES, snap, type Wire } from '../src/wire/wires';
 import { db, mag, REVERB, rms, SR } from './helpers';
 
@@ -114,58 +114,58 @@ describe('kept strums', () => {
     return dots;
   };
 
-  it('finds where a hand turned back', () => {
-    expect(turns(strumming(4, 0.2)).length).toBe(4);
-    expect(turns(strumming(1, 0.2)).length).toBe(1);
-  });
-  it('keeps a strum gone back and forth three times or more, and not a single sweep or two', () => {
-    expect(keepable(strumming(1, 0.2), wires, 0.5)).toBeUndefined();
-    expect(keepable(strumming(2, 0.2), wires, 0.5)).toBeUndefined();
-    const kept = keepable(strumming(4, 0.2), wires, 0.5)!;
-    expect(kept).toBeDefined();
-    // Along the way it went, from the end it began at.
-    expect(kept.ax).toBeCloseTo(40, 0);
-    expect(kept.bx).toBeCloseTo(360, 0);
-    expect(Math.abs(kept.ay - 200)).toBeLessThan(5);
-    expect(across(kept, wires).map((h) => h.wire.slot)).toEqual([0, 1, 2]);
-  });
-  it('does not keep back and forth that crosses no wire, or that stopped long before it was let go', () => {
-    expect(keepable(strumming(5, 0.2, 400, 600), wires, 0.5)).toBeUndefined();
-    expect(keepable(strumming(5, 0.2), wires, 0.5, 5)).toBeUndefined();
-  });
-  it('goes on just as the hand went: the same strokes, as fast, at the same moments', () => {
-    // At 120 bpm a beat is half a second; four quick passes of 0.12 s each, beginning on beat 10.
-    const dots = strumming(4, 0.12).map((d) => ({ ...d, t: d.t + 5 }));
-    const kept = keepable(dots, wires, 0.5)!;
+  it('keeps what was strummed while recording, and goes on just as the hand went: the same strokes, as fast, at the same moments', () => {
+    // At 120 bpm a beat is half a second. Recording from beat 10; four quick passes of 0.12 s each, then let go on beat 11.6.
     const beatOf = (t: number) => t * 2;
-    const { start, beats, moves } = looped(kept.dots, beatOf);
-    expect(start).toBeCloseTo(10, 6);
-    expect(beats).toBe(1);
+    const dots = strumming(4, 0.12).map((d) => ({ ...d, x: d.x + 0.3, t: d.t + 5.05 }));
+    const got = recorded([dots], 10, 11.6, beatOf, wires)!;
+    expect(got.start).toBeCloseTo(10, 6);
+    // From where recording began to where it was let go of: two beats round, whatever the hand did at the end.
+    expect(got.beats).toBe(2);
+    // Drawn as the way the hand went, from the end it began at.
+    expect(got.line.ax).toBeCloseTo(40, 0);
+    expect(got.line.bx).toBeCloseTo(360, 0);
     const ss = new Strums();
-    const s = ss.add(kept, moves, start, beats, 0, 0, beatOf(dots.at(-1)!.t));
-    const got: { slot: number; beat: number; speed: number }[] = [];
-    ss.due(13, wires, (_, w, __, beat, speed) => got.push({ slot: w.slot, beat, speed }));
-    // Each loop strikes what the hand struck, when it struck it, one beat on each time round.
+    const s = ss.add(got.line, got.moves, got.start, got.beats, 0, 0, 11.6);
+    const heard: { slot: number; beat: number; speed: number }[] = [];
+    ss.due(18, wires, (_, w, __, beat, speed) => heard.push({ slot: w.slot, beat, speed }));
+    // What the hand struck, when it struck it.
     const played: { slot: number; beat: number }[] = [];
     for (let i = 1; i < dots.length; i++)
       for (const w of wires) {
         const [a, b] = [dots[i - 1], dots[i]];
         if ((a.x - w.ax) * (b.x - w.ax) < 0) played.push({ slot: w.slot, beat: beatOf(a.t + ((w.ax - a.x) / (b.x - a.x)) * (b.t - a.t)) });
       }
-    for (const k of [1, 2, 3]) for (const p of played) expect(got.some((g) => g.slot === p.slot && Math.abs(g.beat - (p.beat + k)) < 1e-6)).toBe(true);
-    expect(got.length).toBe(played.length * 3);
+    expect(played.length).toBe(12);
+    // Each time round, two beats on.
+    for (const k of [1, 2, 3]) for (const p of played) expect(heard.some((g) => g.slot === p.slot && Math.abs(g.beat - (p.beat + 2 * k)) < 1e-6)).toBe(true);
+    expect(heard.length).toBe(played.length * 3);
     // As fast as the hand: 320 units in 0.12 s, a quarter of a beat.
-    expect(got[0].speed).toBeGreaterThan(1000);
-    // Nothing twice, and the hand is where it was at each moment.
-    ss.due(13, wires, () => expect.unreachable());
-    expect(ss.hand(s, 11).x).toBeCloseTo(40, 0);
+    expect(heard[0].speed).toBeGreaterThan(1000);
+    // Nothing twice.
+    ss.due(18, wires, () => expect.unreachable());
+    // Between strokes, its hand waits where it stopped.
+    expect(ss.hand(s, 13.9).x).toBeCloseTo(40, 0);
   });
-  it('makes a loop of whole beats, and no more than four bars', () => {
-    const run = (seconds: number) => looped([{ x: 0, y: 0, t: 0 }, { x: 1, y: 0, t: seconds }], (t) => t * 2).beats;
+  it('keeps two strokes apart, never striking across the gap between them', () => {
+    const beatOf = (t: number) => t * 2;
+    // Down through all three, lifted, then down again through the last one only.
+    const a = [{ x: 40, y: 200, t: 0 }, { x: 360, y: 200, t: 0.1 }];
+    const b = [{ x: 250, y: 100, t: 0.5 }, { x: 350, y: 100, t: 0.55 }];
+    const got = recorded([a, b], 0, 2, beatOf, wires)!;
+    const ss = new Strums();
+    ss.add(got.line, got.moves, got.start, got.beats, 0, 0, 0);
+    const heard: number[] = [];
+    ss.due(2, wires, (_, w) => heard.push(w.slot));
+    expect(heard).toEqual([0, 1, 2, 2]);
+  });
+  it('keeps nothing if no wire was strummed, and makes a loop of whole beats, no more than four bars', () => {
+    expect(recorded([[{ x: 400, y: 0, t: 0 }, { x: 600, y: 0, t: 0.1 }]], 0, 1, (t) => t * 2, wires)).toBeUndefined();
+    const run = (to: number) => recorded([[{ x: 40, y: 200, t: 0 }, { x: 360, y: 200, t: 0.1 }]], 0, to, (t) => t * 2, wires)!.beats;
     expect(run(0.3)).toBe(1);
-    expect(run(1.02)).toBe(2);
-    expect(run(1.4)).toBe(3);
-    expect(run(60)).toBe(16);
+    expect(run(2.05)).toBe(2);
+    expect(run(2.4)).toBe(3);
+    expect(run(90)).toBe(16);
   });
   it('makes quick strokes on the grid for a strum no hand played', () => {
     const moves = strokesAlong({ ax: 40, ay: 200, bx: 360, by: 200 }, 0.5);

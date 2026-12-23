@@ -12,7 +12,7 @@ import { KINDS, PULSES, STRINGS, WIRES, type WireEvent } from './events';
 import { MAGNET, Scene, type MagnetLook, type PostLook, type StrumLook, type WireLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { LEAST, ROOT, START, START_MAGNETS, START_STRUMS } from './start';
-import { along, keepable, looped, MOST_BEATS, RATES, strokesAlong, Strums, type Dot, type Move, type Strum } from './strums';
+import { along, MOST_BEATS, recorded, RATES, strokesAlong, Strums, type Dot, type Move, type Strum } from './strums';
 import { above, crossing, harmonicAt, lengthOf, Magnets, nearest, snap, type Magnet, type Wire } from './wires';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#wire canvas')!;
@@ -376,8 +376,6 @@ export function wire(shell: Shell): Program {
       ? h.has === 'ground' ? 'draw' : h.has === 'strum' ? 'strum' : h.has === 'line' ? 'line' : h.has === 'wire' && !h.lifted ? 'push' : 'hold'
       : !over ? 'draw' : 'magnet' in over ? 'magnet' : 'strum' in over ? 'line' : 'end' in over ? 'end' : 'wire';
   };
-  /** The strum a hand would keep if let go of now. */
-  const forming = (h: Hand) => (h.has === 'strum' ? keepable(h.trail, wires, 60 / tempo.bpm, clock()) : undefined);
   /** How hard a sweep plucks: by how fast it crosses, in stage units a second. */
   const force = (speed: number) => clamp((speed / 2600) ** 0.7, 0.12, 1);
   /** Plucks every wire the move from `a` to `b` crosses. */
@@ -445,6 +443,15 @@ export function wire(shell: Shell): Program {
     // A hand cannot pass through a wire without playing it. Shift draws across them.
     if (h.has === 'strum' || (h.has === 'ground' && !h.across)) {
       if (strum(last, p, seconds) && h.has === 'ground') hands.set(e.pointerId, (h = { ...h, has: 'strum' }));
+      // While recording, every move of a hand that may strum is kept, to be gone over again just as it went.
+      if (taking) {
+        let stroke = taking.live.get(e.pointerId);
+        if (!stroke) {
+          taking.live.set(e.pointerId, (stroke = [{ ...last, t: now - seconds }]));
+          taking.strokes.push(stroke);
+        }
+        stroke.push({ ...p, t: now });
+      }
       return showCursor();
     }
     if (!h.moved) return;
@@ -494,22 +501,12 @@ export function wire(shell: Shell): Program {
     const h = hands.get(e.pointerId);
     if (!h) return;
     hands.delete(e.pointerId);
+    taking?.live.delete(e.pointerId);
     const up = e.type === 'pointerup';
     switch (h.has) {
       case 'ground': {
         const ends = { ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y };
         if (up && h.moved && lengthOf(ends) >= LEAST) choose(add(ends));
-        break;
-      }
-      case 'strum': {
-        // Strummed back and forth and let go of, it keeps going.
-        const kept = up && forming(h);
-        if (!kept) break;
-        // Its moves on the beats they were made on, from now on round again, just as they went.
-        const beatOf = (t: number) => beatNow() - ((clock() - t) * tempo.bpm) / 60;
-        const { start, beats, moves } = looped(kept.dots, beatOf);
-        const s = hold(kept, moves, start, beats, kindNow(), beatNow());
-        told = { text: `${cap(KINDS[s.kind])} strum kept, ${beats} beat${beats > 1 ? 's' : ''} round`, till: clock() + 1.8 };
         break;
       }
       case 'line': {
@@ -601,6 +598,47 @@ export function wire(shell: Shell): Program {
     keys.set(key, { string, pitch });
   }
 
+  // ---- Recording ----
+
+  /** What is being recorded: from which beat, and every stroke since, each a hand's dots from landing to lifting. */
+  let taking: { from: number; strokes: Dot[][]; live: Map<number, Dot[]>; key: boolean } | undefined;
+  const loopButton = document.getElementById('strum-loop')!;
+  const mac = /Mac|iP/.test(navigator.platform);
+  const KEY = mac ? '⌘' : 'Ctrl';
+  /** Begins recording what is strummed: by holding ⌘ or Ctrl, or with the Loop button. */
+  function record(key: boolean) {
+    if (taking) return;
+    taking = { from: beatNow(), strokes: [], live: new Map(), key };
+    loopButton.setAttribute('aria-pressed', 'true');
+  }
+  /** Stops, and keeps what was strummed going round just as it was played. */
+  function keepRecording() {
+    if (!taking) return;
+    const { from, strokes } = taking;
+    taking = undefined;
+    loopButton.setAttribute('aria-pressed', 'false');
+    if (!strokes.length) return;
+    const beatOf = (t: number) => beatNow() - ((clock() - t) * tempo.bpm) / 60;
+    const got = recorded(strokes, from, beatNow(), beatOf, wires);
+    if (!got) {
+      told = { text: 'No wire was strummed, so nothing is kept', till: clock() + 1.8 };
+      return;
+    }
+    const s = hold(got.line, got.moves, got.start, got.beats, kindNow(), beatNow());
+    told = { text: `${cap(KINDS[s.kind])} strum kept, ${got.beats} beat${got.beats > 1 ? 's' : ''} round`, till: clock() + 1.8 };
+  }
+  const isKey = (e: KeyboardEvent) => e.key === (mac ? 'Meta' : 'Control');
+  const here = () => !document.getElementById('wire')!.hidden;
+  addEventListener('keydown', (e) => {
+    if (isKey(e) && !e.repeat && here()) record(true);
+  });
+  addEventListener('keyup', (e) => {
+    if (isKey(e) && taking?.key) keepRecording();
+  });
+  // A key let go of while the page is out of sight is never reported.
+  addEventListener('blur', () => taking?.key && keepRecording());
+  loopButton.onclick = () => (taking ? keepRecording() : record(false));
+
   const singButton = document.getElementById('sing')!;
   const kindButton = document.getElementById('strum-kind')!;
   const syncButtons = () => {
@@ -669,10 +707,13 @@ export function wire(shell: Shell): Program {
   /** What the readout says: a note being played, or what a hand over something could do with it. */
   function words(now: number) {
     if (now < told.till) return told.text;
+    if (taking) {
+      const beats = Math.max(1, Math.ceil(beatNow() - taking.from - 0.1));
+      return `Recording, ${beats} beat${beats > 1 ? 's' : ''} · ${taking.key ? `let go of ${KEY}` : 'click Loop again'} to keep it going`;
+    }
     const key = [...keys.values()].at(-1);
     if (key) return tuning.spell(key.pitch);
     for (const h of hands.values()) {
-      if (h.has === 'strum') return forming(h) ? 'Let go, and it keeps strumming' : '';
       if (h.has === 'ground' && h.moved && lengthOf({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }) >= LEAST) return tuning.describe(snapped({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }).pitch).name;
       if (h.has === 'post' || h.has === 'wire') return tuning.describe(h.wire.pitch).name;
       if (h.has === 'magnet') return tuning.describe(h.magnet.wire.pitch + above(h.magnet.n)).name;
@@ -723,8 +764,10 @@ export function wire(shell: Shell): Program {
       syncButtons();
     },
     hint() {
-      const text = 'Sweep across the wires to play. Strum back and forth and let go, and it keeps going.';
-      return { mouse: text, touch: text };
+      return {
+        mouse: `Sweep across the wires to play. Hold ${KEY} while you strum, and let go: it keeps playing just as you did.`,
+        touch: 'Sweep across the wires to play. Tap Loop, strum, and tap Loop again: it keeps playing just as you did.',
+      };
     },
     reset() {
       Object.assign(settings, DEFAULTS);
@@ -859,11 +902,6 @@ export function wire(shell: Shell): Program {
           grown: clamp((now - its.born) / 0.45), u: shuttle(s, beat), tail: shuttle(s, beat - (0.04 * tempo.bpm) / 60), flash: heard ? Math.exp(-since * 9) : 0, seed: its.seed,
         };
       });
-      // What a hand strumming back and forth would keep, if let go of now: none once it has held still too long.
-      for (const h of hands.values()) {
-        const line = forming(h);
-        if (line) strummed.push({ ...line, kind: kindNow(), there: 0.5, hand: 0, grown: 1, u: -9, tail: -9, flash: 0, seed: 0.3 });
-      }
       const looked: MagnetLook[] = magnets.list.map((m) => {
         const h = [...hands.values()].find((h) => h.has === 'magnet' && h.magnet === m);
         const at = h?.has === 'magnet' && h.away ? { x: h.x, y: h.y } : placeOf(m);
@@ -938,6 +976,8 @@ export function wire(shell: Shell): Program {
       return text;
     },
     letGo() {
+      // Recording with the button goes on; with a key, the key coming up keeps it.
+      if (taking) taking.live.clear();
       for (const h of hands.values()) if (h.has === 'wire') send({ type: 'push', string: h.wire.slot, semitones: 0 });
       hands.clear();
       over = undefined;
