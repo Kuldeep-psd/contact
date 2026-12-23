@@ -5,8 +5,8 @@ import { WIRE_SOUND, type Kind } from './events';
 export interface Settings extends Common {
   octave: number;
   names: 'all' | 'none';
-  /** Whether the magnets sing. */
-  singOn: boolean;
+  /** Whether a ghost drifts over the wires, playing them softly. */
+  ghostOn: boolean;
   /** Whether strumming back and forth and letting go keeps it going, and whether a drag on open ground lays a wire. */
   loopsOn: boolean;
   layOn: boolean;
@@ -20,7 +20,7 @@ export interface Settings extends Common {
 
 export const STORE = 'contact-wire';
 const { bend: _, ...sound } = WIRE_SOUND;
-export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', singOn: true, loopsOn: true, layOn: true, strum: 'ring' };
+export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', ghostOn: true, loopsOn: true, layOn: true, strum: 'ring' };
 
 export const GROUPS: Group<Settings>[] = [
   ['Sound', [
