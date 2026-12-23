@@ -1171,6 +1171,9 @@ export function wire(shell: Shell): Program {
       send({ type: 'panic' });
     },
     keep: () => ({
+      // What it sounds like and how a hand strikes are not set in the panel, so they come along here.
+      instrument: settings.instrument,
+      strum: settings.strum,
       wires: wires.map(({ ax, ay, bx, by }) => ({ ax: short(ax, 2), ay: short(ay, 2), bx: short(bx, 2), by: short(by, 2) })),
       magnets: magnets.list.map(({ slot, mute, solo, wire, at, pulse, start, beats }) => ({ slot, mute, solo, wire: wires.indexOf(wire), at, pulse, start: phase(start, beats) })),
       // Where in two passes it begins, so that it goes the same way: from a on the beat it is kept at.
@@ -1180,8 +1183,14 @@ export function wire(shell: Shell): Program {
       })),
     }),
     open(kept) {
-      const { wires: saved, magnets: held, strums: going } = obj(kept);
+      const { wires: saved, magnets: held, strums: going, instrument, strum } = obj(kept);
       this.letGo();
+      settings.instrument = INSTRUMENTS.find((i) => i === instrument) ?? DEFAULTS.instrument;
+      settings.strum = KINDS.find((k) => k === strum) ?? DEFAULTS.strum;
+      ghostButton.dataset.who = settings.instrument;
+      save(STORE, settings);
+      pushSound();
+      syncButtons();
       empty();
       for (const w of [...wires]) remove(w);
       const [W, H] = [STAGE.width, STAGE.height];
