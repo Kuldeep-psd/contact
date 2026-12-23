@@ -191,8 +191,10 @@ body.drawn { background: var(--panel); }
 #wire canvas[data-cursor='push'], #wire canvas[data-cursor='hold'] { cursor: grabbing; }
 #wire canvas[data-cursor='strum'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' fill='none'%3E%3Ccircle cx='18' cy='18' r='14' stroke='%23eceef1' stroke-opacity='.5' stroke-width='2.5'/%3E%3Ccircle cx='18' cy='18' r='6.5' fill='%23ffb46a' stroke='%230b0d10' stroke-width='1.6'/%3E%3C/svg%3E") 18 18, crosshair; }
 #wire .names { position: absolute; inset: 0; pointer-events: none; }
-/* The ghost: a faint warm breath of light, gone at its edges. */
-#wire-ghost { position: absolute; left: 0; top: 0; width: 90px; height: 90px; margin: -45px 0 0 -45px; border-radius: 50%; pointer-events: none; opacity: 0; mix-blend-mode: screen; background: radial-gradient(closest-side, rgb(255 236 205 / 0.5), rgb(255 214 160 / 0.16) 45%, transparent); filter: blur(3px); }
+/* Holding still on open ground: a ring fills, and as it closes it springs open and the wire's first post is there. */
+#lay-ring { position: absolute; left: 0; top: 0; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; pointer-events: none; opacity: 0; scale: 0.7; transition: opacity 0.12s, scale 0.18s ease-out; background: conic-gradient(rgb(255 238 214 / 0.95) calc(var(--p, 0) * 1turn), rgb(255 255 255 / 0.14) 0); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); }
+#lay-ring.on { opacity: 1; scale: 1; }
+#lay-ring.done { opacity: 0; scale: 1.5; transition: opacity 0.25s ease-out, scale 0.25s ease-out; }
 #wire .names span { position: absolute; left: 0; top: 0; font-size: 15px; font-weight: 600; line-height: 1; color: #d9dde3; text-shadow: 0 0 4px #000, 0 0 10px #000; }
 #wire .names .tonic { font-weight: 700; color: #ffb46a; }
 #wire-off { padding: 0 8px; }

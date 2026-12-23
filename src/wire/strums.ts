@@ -183,6 +183,47 @@ export function strokesAlong(line: Ends, every: number, beats = 4): Move[] {
 }
 
 /** The wires a strum crosses, with where along it (`u`, from a) and where along each wire (`t`), from a to b. */
+/**
+ * How a ghost comps, two bars at a time, swung: each strike as its beat and how hard, 0..1, and the way the hand strikes.
+ * The Charleston; four to the bar, muted, as a rhythm guitar keeps time; pushes that come in ahead of the beat; and
+ * sparse chords left to ring.
+ */
+export const COMPING: { kind: number; hits: [number, number][] }[] = [
+  { kind: 0, hits: [[0, 1], [1.67, 0.6], [4, 0.9], [5.67, 0.6]] },
+  { kind: 1, hits: [[0, 0.8], [1, 0.45], [2, 0.7], [3, 0.45], [4, 0.8], [5, 0.45], [6, 0.7], [7, 0.45]] },
+  { kind: 0, hits: [[0, 1], [2.67, 0.7], [3.67, 0.6], [6, 0.8], [7.67, 0.6]] },
+  { kind: 0, hits: [[0, 0.9], [4.67, 0.7], [6.67, 0.5]] },
+];
+/** A ghost's strokes along a line: down on the beat and up off it, each a quick roll across, quicker for harder. */
+export function comping(line: Ends, hits: [number, number][]): Move[] {
+  const ends = [{ x: line.ax, y: line.ay }, { x: line.bx, y: line.by }];
+  const out: Move[] = [];
+  for (const [b, hard] of hits) {
+    const up = Math.abs(b - Math.round(b)) > 0.01 ? 1 : 0;
+    const roll = 0.06 + 0.22 * (1 - hard);
+    out.push({ ...ends[up], b, lift: true }, { ...ends[1 - up], b: b + roll });
+  }
+  return out;
+}
+/** A line for a ghost to strum: across three or four wires if it can, as a guitarist's chord, or as many as there are. */
+export function voicing<W extends Ends>(wires: W[], rand = Math.random): Ends | undefined {
+  let best: Ends | undefined;
+  let score = -Infinity;
+  for (let i = 0; i < 40 && wires.length; i++) {
+    const w = wires[Math.floor(rand() * wires.length)];
+    const t = 0.25 + 0.5 * rand();
+    const [x, y] = [w.ax + (w.bx - w.ax) * t, w.ay + (w.by - w.ay) * t];
+    const turn = Math.atan2(w.by - w.ay, w.bx - w.ax) + Math.PI / 2 + (rand() - 0.5) * 0.9;
+    const half = 110 + 130 * rand();
+    const [dx, dy] = [Math.cos(turn) * half, Math.sin(turn) * half];
+    const line = { ax: x - dx, ay: y - dy, bx: x + dx, by: y + dy };
+    const n = across(line, wires).length;
+    const it = n ? -Math.abs(n - 3.5) : -Infinity;
+    if (it > score) [best, score] = [line, it];
+  }
+  return best;
+}
+
 export function across<W extends Ends>(s: Ends, wires: W[]) {
   const out: { wire: W; u: number; t: number }[] = [];
   for (const w of wires) {

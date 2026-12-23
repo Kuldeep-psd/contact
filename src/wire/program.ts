@@ -12,7 +12,7 @@ import { KINDS, PULSES, STRINGS, WIRES, type WireEvent } from './events';
 import { MAGNET, Scene, type MagnetLook, type PostLook, type StrumLook, type WireLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { LEAST, ROOT, START, START_MAGNETS, START_STRUMS } from './start';
-import { along, keepable, MOST_BEATS, tightened, RATES, strokesAlong, Strums, type Dot, type Move, type Strum } from './strums';
+import { along, COMPING, comping, keepable, MOST_BEATS, tightened, voicing, RATES, strokesAlong, Strums, type Dot, type Move, type Strum } from './strums';
 import { above, crossing, harmonicAt, lengthOf, Magnets, nearest, snap, type Magnet, type Wire } from './wires';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#wire canvas')!;
@@ -42,6 +42,9 @@ const NEAR = { mouse: { magnet: 22, post: 18, wire: 12 }, touch: { magnet: 32, p
 const TAP = 9;
 /** Seconds held still on a wire before it lifts, to be moved. */
 const LIFT = 0.45;
+/** Seconds a hand holds still on open ground before the ring that says a wire is coming begins to fill, and until it lays one. */
+const LAY_WAIT = 0.15;
+const LAY = 0.8;
 /** How far a magnet can be pulled from its wire before it comes off, in stage units. */
 const AWAY = narrow ? 46 : 64;
 /** Pixels at the bottom of the stage that belong to buttons. */
@@ -123,9 +126,9 @@ export function wire(shell: Shell): Program {
   };
   /** Tells the engine a wire's note, and where it lies. */
   const say = (w: Wire) => send({ type: 'tune', string: w.slot, pitch: w.pitch, x: clamp((w.ax + w.bx) / 2 / STAGE.width) });
-  function pluck(w: Wire, at: number, force: number, kind = 0, source = 0) {
+  function pluck(w: Wire, at: number, force: number, kind = 0) {
     kick(w, force, kind);
-    if (!early()) send({ type: 'pluck', id: ++ids, string: w.slot, time: 0, force, at, kind, ...(source && { source }) });
+    if (!early()) send({ type: 'pluck', id: ++ids, string: w.slot, time: 0, force, at, kind });
     return ids;
   }
   /** Shows it struck. */
@@ -155,35 +158,48 @@ export function wire(shell: Shell): Program {
 
   // ---- The ghost ----
 
-  /** A hand nobody sees, drifting over the wires and brushing them softly as it passes: sometimes lingering, sometimes sweeping across several. */
-  const ghostEl = document.getElementById('wire-ghost')!;
-  const ghost = { g: Math.random() * 100, x: NaN, y: NaN, seen: 0 };
-  function wander(dt: number, now: number) {
-    const on = settings.ghostOn && wires.length > 0 && !early();
-    ghost.seen += ((on ? 1 : 0) - ghost.seen) * Math.min(1, dt * 2);
-    ghostEl.style.opacity = (ghost.seen * (gains[1] ? 1 : 0.35)).toFixed(3);
-    if (!on) return void (ghost.x = NaN);
-    // Over the wires, and a little past them.
-    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const w of wires) [x0, y0, x1, y1] = [Math.min(x0, w.ax, w.bx), Math.min(y0, w.ay, w.by), Math.max(x1, w.ax, w.bx), Math.max(y1, w.ay, w.by)];
-    const [cx, cy, rx, ry] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 + 60, (y1 - y0) / 2 + 60];
-    // How fast it goes: mostly slow, now and then a sweep.
-    const pace = 0.12 + 0.88 * Math.max(0, Math.sin(now * 0.11) * Math.sin(now * 0.067 + 1.3)) ** 2;
-    ghost.g += Math.min(dt, 0.1) * pace;
-    const g = ghost.g;
-    const x = cx + rx * (0.62 * Math.sin(g * 0.9) + 0.38 * Math.sin(g * 2.3 + 2));
-    const y = cy + ry * (0.6 * Math.sin(g * 0.7 + 1) + 0.4 * Math.sin(g * 1.9 + 4));
-    if (!Number.isNaN(ghost.x) && gains[1]) {
-      const speed = Math.hypot(x - ghost.x, y - ghost.y) / Math.max(dt, 0.004);
-      for (const w of wires) {
-        const t = crossing(w, ghost.x, ghost.y, x, y);
-        // Soft, and never twice alike.
-        if (t !== undefined) pluck(w, t, clamp(0.08 + 0.3 * clamp(speed / 900) * (0.75 + 0.5 * Math.random()), 0.06, 0.45), 0, 1);
-      }
+  /**
+   * A guitarist nobody sees, comping: a pale strum across three or four wires, struck in a swung rhythm, which moves to
+   * other wires every two bars, as to the next chord. Its own part, 1. It is not one of the eight, and cannot be pressed.
+   */
+  const ghosts = new Strums();
+  const layRing = document.getElementById('lay-ring')!;
+  let ghost: Strum | undefined;
+  /** Ghost strums gone by, still fading, and the beat each ended on. */
+  let faded: { s: Strum; end: number }[] = [];
+  const BARS2 = 8;
+  function haunt(start: number) {
+    const line = voicing(wires);
+    if (!line) return undefined;
+    const { kind, hits } = COMPING[Math.floor(Math.random() * COMPING.length)];
+    const s = ghosts.add(line, comping(line, hits), start, BARS2, kind, -1, start);
+    shown.set(s, { born: -9, struck: -Infinity, seed: Math.random(), near: -9 });
+    return s;
+  }
+  function retire() {
+    if (!ghost) return;
+    faded.push({ s: ghost, end: Math.min(ghost.start + BARS2, Math.max(ghost.start, beatNow())) });
+    ghosts.remove(ghost);
+    ghost = undefined;
+  }
+  function comp(until: number) {
+    if (!settings.ghostOn || !wires.length) return retire();
+    const play = (s: Strum, wire: Wire, t: number, beat: number, speed: number) => {
+      if (!gains[1]) return;
+      // Softer than a hand: behind you, not over you.
+      const strength = 0.55 * force((speed * tempo.bpm) / 60);
+      send({ type: 'pluck', id: ++ids, string: wire.slot, time: tempo.timeAt(beat), force: strength, at: t, source: 1, kind: s.kind });
+      coming.push({ s, wire, beat, force: strength });
+    };
+    ghost ??= haunt(Math.ceil(beatNow() / 4) * 4);
+    while (ghost && until > ghost.start + BARS2) {
+      const next = ghost.start + BARS2;
+      ghosts.due(next, wires, play);
+      faded.push({ s: ghost, end: next });
+      ghosts.remove(ghost);
+      ghost = haunt(next);
     }
-    [ghost.x, ghost.y] = [x, y];
-    const at = even.shown(x, y);
-    ghostEl.style.translate = `${at.x.toFixed(1)}px ${at.y.toFixed(1)}px`;
+    ghosts.due(until, wires, play);
   }
 
   // ---- Time ----
@@ -200,6 +216,7 @@ export function wire(shell: Shell): Program {
       send({ type: 'pulse', string: m.wire.slot, time: tempo.timeAt(beat), length: seconds });
       pulses.push({ m, beat });
     });
+    comp(tempo.beatAt(until));
     // Each kept strum strikes the wires its hand's moves cross now, when and as hard as the hand did.
     strums.due(tempo.beatAt(until), wires, (s, wire, t, beat, speed) => {
       if (!gains[s.slot + 2]) return;
@@ -840,14 +857,30 @@ export function wire(shell: Shell): Program {
         h.lifted = true;
         showCursor();
       }
-      // Held still a moment on open ground, a hand lays a wire instead of strumming.
-      for (const h of hands.values()) if (h.has === 'ground' && !h.moved && !h.across && now - h.trail[0].t > LIFT) {
-        h.across = true;
-        showCursor();
+      // Held still a moment on open ground, a hand lays a wire instead of strumming: a ring fills around it as it waits,
+      // shown only once it is plainly holding, so that a quick strum never flashes it.
+      let filling = -1;
+      let ringAt: Point | undefined;
+      for (const h of hands.values()) {
+        if (h.has !== 'ground' || h.moved || h.across) continue;
+        const held = now - h.trail[0].t;
+        if (held > LAY) {
+          h.across = true;
+          showCursor();
+          layRing.classList.add('done');
+          continue;
+        }
+        filling = clamp((held - LAY_WAIT) / (LAY - LAY_WAIT));
+        ringAt = h.from;
       }
+      if (ringAt && filling > 0) {
+        const at = even.shown(ringAt.x, ringAt.y);
+        layRing.style.translate = `${at.x.toFixed(1)}px ${at.y.toFixed(1)}px`;
+        layRing.style.setProperty('--p', filling.toFixed(3));
+        layRing.classList.remove('done');
+        layRing.classList.add('on');
+      } else layRing.classList.remove('on');
       if (now > chosenTill) chosen = undefined;
-
-      wander(dt, now);
 
       const { width: W, height: H } = STAGE;
       // The lamp drifts a little, so that glints slide slowly along the wires even when nothing moves.
@@ -899,7 +932,17 @@ export function wire(shell: Shell): Program {
         const its = shown.get(c.s);
         if (its) its.struck = Math.max(its.struck, c.beat);
       }
-      coming = coming.filter((c) => c.beat > beat && strums.list.includes(c.s));
+      coming = coming.filter((c) => c.beat > beat && (strums.list.includes(c.s) || c.s.slot < 0));
+      // The ghost's, pale: coming in as its two bars begin, and fading once they are over.
+      faded = faded.filter((f) => beat < f.end + 1.5);
+      const pale: StrumLook[] = [...faded, ...ghosts.list.map((s) => ({ s, end: Infinity }))].flatMap(({ s, end }) => {
+        const life = clamp(beat - s.start + 1) * clamp(1 - (beat - end) / 1.5);
+        if (life <= 0) return [];
+        const its = shown.get(s)!;
+        const since = ((beat - its.struck) * 60) / tempo.bpm;
+        const at = Math.min(beat, end - 0.01);
+        return [{ ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, kind: s.kind, there: 0.42 * life * (gains[1] ? 1 : 0.35), hand: 0, grown: 1, u: shuttle(s, at), tail: shuttle(s, at - (0.04 * tempo.bpm) / 60), flash: gains[1] ? 0.6 * Math.exp(-since * 9) : 0, seed: its.seed }];
+      });
       const strummed: StrumLook[] = strums.list.map((s) => {
         const its = shown.get(s) ?? { born: -9, struck: -Infinity, seed: 0.5, near: -9 };
         const heard = gains[s.slot + 2] > 0;
@@ -924,7 +967,7 @@ export function wire(shell: Shell): Program {
         const pull = PULSES[m.pulse] ? Math.exp(-since * 6) : clamp((heard?.[2 + w.slot * 2] ?? 0) * 14);
         return { ...at, turn: Math.atan2(w.by - w.ay, w.bx - w.ax), colour: TINTS[m.slot], there: seen(m), pull, hand: h ? 1 : 0 };
       });
-      scene.draw(dt, now, hot, lights, drawn, posts, looked, strummed);
+      scene.draw(dt, now, hot, lights, drawn, posts, looked, [...pale, ...strummed]);
 
       const { scale } = even.frame();
       for (const [m, sign] of signs) {

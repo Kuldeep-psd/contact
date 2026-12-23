@@ -5,7 +5,7 @@ import { Tempo } from '../src/tempo';
 import { Tuning } from '../src/tuning';
 import { WireEngine } from '../src/wire/engine';
 import type { WireEvent, WireParams } from '../src/wire/events';
-import { across, keepable, strokesAlong, Strums, tightened, turns, type Dot } from '../src/wire/strums';
+import { across, COMPING, comping, keepable, strokesAlong, Strums, tightened, turns, voicing, type Dot } from '../src/wire/strums';
 import { crossing, harmonicAt, Magnets, NODES, snap, type Wire } from '../src/wire/wires';
 import { db, mag, REVERB, rms, SR } from './helpers';
 
@@ -183,6 +183,34 @@ describe('kept strums', () => {
     const firsts = out.filter((_, i) => i % 3 === 0);
     expect(firsts.map((h) => h.beat)).toEqual([0, 1, 2, 3].map((b) => expect.closeTo(b, 6)));
     expect(firsts.map((h) => h.slot)).toEqual([0, 2, 0, 2]);
+  });
+  it('a ghost comps: each chord struck on its swung beat, down on the beat and up off it, harder ones quicker', () => {
+    const line = { ax: 40, ay: 200, bx: 360, by: 200 };
+    for (const { hits } of COMPING) {
+      const ss = new Strums();
+      ss.add(line, comping(line, hits), 0, 8, 0, -1, -0.001);
+      const out: { slot: number; beat: number }[] = [];
+      ss.due(7.99, wires, (_, w, __, beat) => out.push({ slot: w.slot, beat }));
+      out.sort((a, b) => a.beat - b.beat);
+      // Every wire of every chord, and nothing more.
+      expect(out.length).toBe(hits.length * 3);
+      hits.forEach(([b, hard], i) => {
+        const chord = out.slice(i * 3, i * 3 + 3);
+        const up = Math.abs(b - Math.round(b)) > 0.01;
+        expect(chord.map((c) => c.slot)).toEqual(up ? [2, 1, 0] : [0, 1, 2]);
+        // Within its roll of its beat: no later than a third of a beat.
+        for (const c of chord) expect(c.beat - b).toBeGreaterThan(0);
+        expect(chord[2].beat - b).toBeLessThanOrEqual(0.06 + 0.22 * (1 - hard) + 1e-9);
+      });
+    }
+  });
+  it('a ghost strums three or four wires where it can, and none when there are no wires', () => {
+    let seed = 1;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const many = [0, 1, 2, 3, 4, 5].map((k) => ({ ...wire(100 + 60 * k, 0, 100 + 60 * k, 400), slot: k }));
+    for (let i = 0; i < 20; i++) expect(across(voicing(many, rand)!, many).length).toBeGreaterThanOrEqual(3);
+    expect(across(voicing(wires.slice(0, 1), rand)!, wires).length).toBeGreaterThanOrEqual(1);
+    expect(voicing([], rand)).toBeUndefined();
   });
   it('makes quick strokes on the grid for a strum no hand played', () => {
     const moves = strokesAlong({ ax: 40, ay: 200, bx: 360, by: 200 }, 0.5);
