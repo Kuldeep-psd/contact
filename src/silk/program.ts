@@ -9,7 +9,7 @@ import { SOURCES } from '../synth/instrument';
 import { Timeline } from '../timeline';
 import { Tuning } from '../tuning';
 import { bands, chord, VOICINGS } from './chords';
-import { Camera } from './camera';
+import { Camera, sketch } from './camera';
 import { Cloth, type Hold } from './cloth';
 import { GROUPS as CHORDS, type SilkEvent } from './events';
 import { Gesture, pair, palm, type Mark } from './gesture';
@@ -363,10 +363,12 @@ export function silk(shell: Shell): Program {
     if (canvas.parentElement!.hidden) return setCamera(false);
     const before = [...seen];
     const palms = found.map(palm);
+    const closed: boolean[] = [];
     pair(before.map(([, s]) => s.palm), palms).forEach((was, i) => {
       const [id, s] = was >= 0 ? before[was] : [--unseen, { gesture: new Gesture(), palm: palms[i], x: 0, y: 0, at: 0, glow: Object.assign(document.createElement('div'), { className: 'glow' }) }] as const;
       const held = s.gesture.pinched;
       const { x, y, pinched } = s.gesture.read(found[i], time, STAGE, camera.wide);
+      closed[i] = pinched;
       const moved = s.at ? Math.hypot(x - s.x, y - s.y) : 0;
       if (!seen.has(id)) canvas.after(s.glow);
       seen.set(id, Object.assign(s, { palm: palms[i], x, y, at: time }));
@@ -381,6 +383,9 @@ export function silk(shell: Shell): Program {
         cloth.poke(u, v, Math.min(0.25, moved / (0.04 * STAGE.width)));
       }
     });
+    sketch(marked, found, closed);
+    const says = !found.length ? 'Show a hand' : closed.some(Boolean) ? 'Holding the silk' : 'Pinch to take hold';
+    if (caption.textContent !== says) caption.textContent = says;
   }
   function gone(id: number) {
     lift(id, false, true);
@@ -390,15 +395,20 @@ export function silk(shell: Shell): Program {
   }
   const camera = new Camera(follow);
   const handsButton = document.getElementById('hands')!;
+  const marked = document.querySelector<HTMLCanvasElement>('#hands-view canvas')!;
+  const caption = document.querySelector('#hands-view figcaption')!;
+  marked.before(camera.video);
   async function setCamera(on: boolean) {
     handsButton.setAttribute('aria-pressed', String(on));
     if (!on) {
       delete handsButton.dataset.waiting;
       camera.stop();
       for (const id of seen.keys()) gone(id);
+      sketch(marked, [], []);
       return;
     }
     handsButton.dataset.waiting = '';
+    caption.textContent = 'Starting the camera';
     try {
       await camera.start();
     } catch (e) {
