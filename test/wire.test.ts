@@ -332,8 +332,9 @@ describe('the wire engine', () => {
   }, 60000);
 
   it('the acoustic sounds as a plucked string in a box does, and the raga buzzes and rings, both steady in pitch', () => {
+    // The first wire is the scale's root, which a raga's drone sounds: a tritone off, so the drone is not on the note measured.
     const one = (instrument: number, pitch: number, seconds = 3) =>
-      render(seconds, [[0, tune(0, pitch)], [0.05, { ...pluck(0, 0.05, 0.7), at: 0.2 } as WireEvent]], { instrument, space: 0 }).L;
+      render(seconds, [[0, tune(0, pitch + 6)], [0, tune(1, pitch)], [0.05, { ...pluck(1, 0.05, 0.7), at: 0.2 } as WireEvent]], { instrument, space: 0 }).L;
     const at = (x: Float32Array, t: number, f: number) => mag(x, Math.round(t * SR), Math.round(0.06 * SR), f);
     // Where its note is, in cents, now and then over two seconds.
     const drift = (x: Float32Array, f0: number) => {
@@ -353,7 +354,8 @@ describe('the wire engine', () => {
       const h = Array.from({ length: 24 }, (_, k) => at(x, t, f0 * (k + 1)));
       return h.reduce((a, b, k) => a + b * (k + 1), 0) / h.reduce((a, b) => a + b, 0);
     };
-    const t60 = (x: Float32Array, f: number) => 36 / (db(at(x, 0.15, f)) - db(at(x, 0.75, f)));
+    // Measured after the first, quicker fall of the way it swings toward the body.
+    const t60 = (x: Float32Array, f: number) => 48 / (db(at(x, 0.6, f)) - db(at(x, 1.4, f)));
     // An acoustic: partials falling away above the note, as a real pluck's do; its highs gone long before it; and steady.
     const low = one(1, 40);
     expect(db(at(low, 0.1, hz(40) * 8))).toBeLessThan(db(at(low, 0.1, hz(40))) - 8);
