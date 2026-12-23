@@ -80,27 +80,30 @@
         <button id="hover" data-for="grass" class="switch" type="button" aria-pressed="true" title="On: moving over the grass plays it. Off: only pressing does.">Hover</button>
         <button id="trail" data-for="grass" class="switch" type="button" aria-pressed="true" title="On: dragging or holding leaves a trail that keeps playing. Off: nothing is left behind. Hold Shift for the other.">Trail</button>
         <button id="wind" data-for="grass" class="switch" type="button" aria-pressed="true" title="Let the wind play the field">Wind</button>
+        <button id="grass-clear" data-for="grass" class="clears" type="button" title="Take away every trail">Clear</button>
         <button id="keep" data-for="ice" hidden class="switch" type="button" aria-pressed="true" title="On: what you play on a sheet stays and comes round. Off: it is heard once. Hold Shift for the other.">Keep</button>
         <button id="tidy" data-for="ice" hidden type="button" title="Put the sheets back in order">Tidy</button>
+        <button id="ice-clear" data-for="ice" hidden class="clears" type="button" title="Take away everything kept on the sheets">Clear</button>
         <button id="pin" data-for="silk" hidden class="switch" type="button" aria-pressed="true" title="On: a fold you let go of stays and goes on sounding. Off: it falls back. Hold Shift for the other.">Pin</button>
         <button id="breeze" data-for="silk" hidden class="switch" type="button" aria-pressed="true" title="On: a breeze crosses the silk, drawing soft notes from it, and pinned chords swell as it passes. Off: they hold steady.">Breeze</button>
         <button id="hands" data-for="silk" hidden class="switch" type="button" aria-pressed="false" title="Experimental. On: the camera follows your hands. Pass an open hand over the silk to brush it, and pinch thumb and finger to take hold. What the camera sees stays on this device.">Hands</button>
+        <button id="silk-clear" data-for="silk" hidden class="clears" type="button" title="Let every pinned fold go">Clear</button>
         <button id="stream" data-for="beads" hidden class="switch" type="button" aria-pressed="true" title="On: a tap leaves a stream of beads that keeps falling in time. Off: it drops one. Hold Shift for the other.">Stream</button>
         <button id="material" data-for="beads" hidden type="button" title="What new beads are made of, which is their sound. Press to change it.">Glass<span> beads</span></button>
-        <button id="clear" data-for="beads" hidden type="button" title="Take away every line and stream">Clear</button>
+        <button id="clear" data-for="beads" hidden class="clears" type="button" title="Take away every line and stream">Clear</button>
         <button id="inking" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: a press leaves ink that goes on sounding. Off: it sounds only while you hold it. Hold Shift for the other.">Ink</button>
         <button id="drip" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: clear drops fall in time, each with a soft note, and push the ink aside.">Drip</button>
-        <button id="wash" data-for="ink" hidden type="button" title="Wash all the ink out">Wash</button>
+        <button id="wash" data-for="ink" hidden class="clears" type="button" title="Wash all the ink out">Clear</button>
         <button id="motor" data-for="gears" hidden class="switch" type="button" aria-pressed="true" title="On: the drive turns, and every gear with it. Off: it all stands still.">Turn</button>
-        <button id="strip" data-for="gears" hidden type="button" title="Take every gear off">Clear</button>
+        <button id="strip" data-for="gears" hidden class="clears" type="button" title="Take every gear off">Clear</button>
         <button id="mic" data-for="tape" hidden class="switch" type="button" aria-pressed="false" title="Record from your microphone onto the tape you last touched, or onto a new one. It starts on the next bar. Nothing you record leaves this device.">Mic</button>
         <button id="add-sound" data-for="tape" hidden type="button" title="Put a sound file on tape. It stays on this device.">File</button>
-        <button id="erase" data-for="tape" hidden type="button" title="Take every tape off">Clear</button>
+        <button id="erase" data-for="tape" hidden class="clears" type="button" title="Take every tape off">Clear</button>
         <button id="ghost" data-for="wire" hidden class="switch" type="button" aria-pressed="true" title="On: a ghost plays along over all your wires, in its own way for each sound: hard and driving on Electric, gentle on Acoustic, slowly building on Raga. Off: it rests."><span class="orb" aria-hidden="true"></span>Ghost</button>
         <button id="wire-loops" data-for="wire" hidden class="switch" type="button" aria-pressed="true" title="On: strum back and forth and let go, and it keeps going. Off: nothing is kept.">Loops</button>
         <button id="wire-instrument" data-for="wire" hidden type="button" data-instrument="electric" title="What the wires sound like: Electric, through a hot amp; Acoustic, ringing in a wooden body; or Raga, buzzing, with hidden strings ringing under it. Press to change it.">Electric</button>
         <button id="strum-kind" data-for="wire" hidden type="button" data-kind="ring" title="How your hand strikes the wires, and new kept strums will: open and ringing, palm-muted, dead, or with a glass slide. Press to change it.">Ring<span> strum</span></button>
-        <button id="unstring" data-for="wire" hidden type="button" title="Take down every wire, magnet and kept strum">Clear</button>
+        <button id="unstring" data-for="wire" hidden class="clears" type="button" title="Take down every wire, magnet and kept strum">Clear</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
     </header>
@@ -180,7 +183,7 @@
         <div data-for="ink" hidden>
           <p>Press on the water and ink goes in. It stays, and goes on sounding: low on the left, high on the right, brighter towards the top. Stay longer for more of it. Up to eight.</p>
           <p>Drag at once to stir. Fast is rough and slow is smooth, and the further an ink spreads, the wider it sounds. Where two inks mix, their tones make a new one.</p>
-          <p>With Ink off, a press sounds only while you hold it.<span class="mouse"> Hold <kbd>Shift</kbd> for the other one.</span> An ink's × washes it out, and Wash takes them all.</p>
+          <p>With Ink off, a press sounds only while you hold it.<span class="mouse"> Hold <kbd>Shift</kbd> for the other one.</span> An ink's × washes it out, and Clear takes them all.</p>
           <p>With Drip on, clear drops fall in time and push the ink aside.</p>
           <p class="mouse">The four rows of letter and number keys play notes over it, an octave apart, lowest at the bottom, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything, washes the ink out and turns Drip off.</p>
         </div>

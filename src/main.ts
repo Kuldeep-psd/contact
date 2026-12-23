@@ -74,7 +74,12 @@ const change = (which?: string) => {
 };
 
 /** Buttons that clear things away, and what to say then. */
-const CLEARING: Partial<Record<ProgramId, [string, string]>> = { ice: ['tidy', 'Sheets put back in order.'], beads: ['clear', 'Wall cleared.'], ink: ['wash', 'All the ink is washed out.'], gears: ['strip', 'Gears taken off.'], tape: ['erase', 'Every tape taken off.'], wire: ['unstring', 'Wires taken down.'] };
+const CLEARING: Partial<Record<ProgramId, [string, string][]>> = {
+  grass: [['grass-clear', 'Every trail taken away.']], ice: [['tidy', 'Sheets put back in order.'], ['ice-clear', 'Everything kept taken away.']], silk: [['silk-clear', 'Every fold let go.']],
+  beads: [['clear', 'Wall cleared.']], ink: [['wash', 'All the ink is washed out.']], gears: [['strip', 'Gears taken off.']], tape: [['erase', 'Every tape taken off.']], wire: [['unstring', 'Wires taken down.']],
+};
+// Where a program has no button of its own to clear with, opening nothing in it takes away all it keeps, and leaves its switches as they are.
+for (const button of ['grass-clear', 'ice-clear', 'silk-clear']) $(button).onclick = () => program.open({});
 /** Does something that takes away what was set up, and offers it back. Not while recording, as that would end it. */
 function undoable(text: string, act: () => void) {
   const was = arrangement();
@@ -105,10 +110,9 @@ async function choose(next: ProgramId) {
   if (back) Object.assign(program.settings, fit(back.settings, program.defaults, program.groups));
   if (!known) {
     watchKeys(program);
-    const [button, said] = CLEARING[next] ?? [];
-    if (button) {
+    for (const [button, said] of CLEARING[next] ?? []) {
       const act = $(button).onclick as () => void;
-      $(button).onclick = () => undoable(said!, act);
+      $(button).onclick = () => undoable(said, act);
     }
   }
   // Its hint is there until it is first played, though there is sound already.
