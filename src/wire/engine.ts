@@ -2,15 +2,15 @@ import { Master, Noise, softclip } from '../synth/effects';
 import { LAYERS, SOURCES, type Instrument, type Sounder } from '../synth/instrument';
 import { Reverb } from '../synth/reverb';
 import { CHUNK } from '../synth/voice';
-import { STRINGS, WIRE_SOUND, WIRES, type WireEvent, type WireParams } from './events';
+import { STRINGS, WIRE_SOUND, type WireEvent, type WireParams } from './events';
 
 type Pluck = Extract<WireEvent, { type: 'pluck' }>;
-type Damp = Extract<WireEvent, { type: 'damp' }> & { time: number };
+type Pulse = Extract<WireEvent, { type: 'pulse' }>;
 
 /** Samples a string can hold: enough for the lowest note there is, bent down. */
 const SIZE = 4096;
 const MASK = SIZE - 1;
-/** Plucks and damps that can be on their way. */
+/** Plucks and pulses that can be on their way. */
 const QUEUE = 256;
 const QUIET = 1e-5;
 /** Times faster the amp is worked out than it is heard, so that what breaking up adds above hearing never folds back down. */
@@ -107,12 +107,11 @@ class Biquad {
   }
 }
 
-/** What one chunk of sound is gathered in: the two sides going into the amps, then what you plucked, what loops plucked and what was sung, in mono. */
+/** What one chunk of sound is gathered in: the two sides going into the amps, then what was plucked and what was sung, in mono. */
 class Bus {
   readonly l = new Float64Array(CHUNK);
   readonly r = new Float64Array(CHUNK);
   readonly plucked = new Float64Array(CHUNK);
-  readonly looped = new Float64Array(CHUNK);
   readonly sung = new Float64Array(CHUNK);
   /** The amps' sound a moment ago, as it reaches the wires. */
   readonly air = new Float64Array(CHUNK);
@@ -120,7 +119,6 @@ class Bus {
     this.l.fill(0);
     this.r.fill(0);
     this.plucked.fill(0);
-    this.looped.fill(0);
     this.sung.fill(0);
   }
 }
@@ -140,11 +138,18 @@ class Str implements Sounder {
   pitch = 60;
   /** Its own note: 0 while there is no string. */
   base = 0;
+  /** Semitones a hand is pushing it up by. */
+  push = 0;
+  toPush = 0;
   damped = false;
-  /** How hard a palm lies on it since it was last plucked: past 1 it is deader than a hand alone would make it. */
-  hush = 0;
   /** The harmonic a magnet holds it on, or 0. */
   harmonic = 0;
+  magnetId = -1;
+  magnetSource = 0;
+  pulsed = false;
+  /** How much of the time the magnet is let sing now, and samples until the pulse it is in ends. */
+  gate = 0;
+  gateLeft = 0;
   /** How far it swings, and how much of that is the harmonic a magnet holds. */
   ring = 0;
   sing = 0;
@@ -170,6 +175,7 @@ class Str implements Sounder {
   private pick = 12;
   /** 0 ringing freely to 1 held still. */
   private damp = 0;
+  private bent = 0;
   private gain = 0;
   private fade = 1;
   /** Swells in when a magnet is put on. */
@@ -186,15 +192,13 @@ class Str implements Sounder {
   private exGap = 0;
   private exAmp = 0;
   private exFrom = -1;
-  /** How much of the pick is a dead scrape of noise rather than a push. */
-  private exGrit = 0;
 
   private readonly band = new Biquad();
   private readonly first = new Biquad();
   private readonly bloom = new Biquad();
   private bloomed = 0;
 
-  constructor(private readonly sr: number, private readonly looping: boolean) {}
+  constructor(private readonly sr: number) {}
 
   place(x: number) {
     this.x = clamp(x);
@@ -205,31 +209,33 @@ class Str implements Sounder {
 
   pluck(e: Pluck, from: number, noise: Noise) {
     const { sr } = this;
+    if (e.pitch) {
+      this.base = e.pitch;
+      this.stale = true;
+    }
     if (!this.base) return;
-    // A palm on it lies there before the pick comes, and lifts as an open stroke comes: it changes at once.
-    const mute = clamp(e.mute ?? 0);
-    // A singing wire is held by its magnet, not a palm.
-    this.hush = this.harmonic ? 0 : 1.3 * mute;
-    this.damped = false;
-    if (this.hush !== this.damp) [this.damp, this.stale] = [this.hush, true];
     if (this.stale) this.tune(0);
     const force = clamp(e.force);
     const hard = 0.3 + 0.7 * force;
-    const dead = clamp((mute - 0.85) / 0.15);
-    // Against a palm the pick sinks in and is dull; a dead scratch is short and nearly all scrape.
-    const soft = (1 + 1.6 * mute * (1 - dead)) * (1 - 0.5 * dead);
-    this.exLen = Math.max(4, Math.min(this.period / 3, sr * (0.0021 - 0.0017 * hard) * soft * (1 + 0.1 * noise.next())));
-    this.exGrit = 0.12 + 1.4 * dead;
+    this.exLen = Math.max(4, Math.min(this.period / 3, sr * (0.0021 - 0.0017 * hard) * (1 + 0.1 * noise.next())));
     // Plucked near the middle it is round; near the end, thin and bright.
     const at = clamp(Math.min(e.at, 1 - e.at), 0.04, 0.5);
     this.exGap = Math.max(1, Math.round(at * this.period));
-    this.exAmp = 0.5 * force ** 1.25 * (1 + 1.5 * dead);
+    this.exAmp = 0.5 * force ** 1.25;
     this.exAt = 0;
     this.exFrom = from;
     this.id = e.id;
     if (!this.harmonic) this.source = e.source ?? 0;
+    this.damped = false;
     this.age = 0;
     this.wake();
+  }
+
+  /** A pulse begins: the magnet sings, with a little pick to start it. */
+  beat(length: number, from: number, id: number, noise: Noise) {
+    this.gate = 1;
+    this.gateLeft = length * this.sr + from;
+    this.pluck({ type: 'pluck', id, string: 0, time: 0, force: 0.42, at: 0.18 }, from, noise);
   }
 
   wake() {
@@ -243,13 +249,13 @@ class Str implements Sounder {
   /** Works out its delay and loss for the pitch it is at now. */
   private tune(bend: number) {
     const { sr } = this;
-    const pitch = this.base + bend;
+    const pitch = this.base + this.push + bend;
     const f0 = hz(pitch);
     const w = (2 * Math.PI * f0) / sr;
     // Low strings ring for longer, and lose their highs sooner.
     const free = clamp(7 * 2 ** ((40 - this.base) / 24), 1.6, 9);
     const t60 = Math.exp(Math.log(free) + (Math.log(0.09) - Math.log(free)) * this.damp);
-    const p = clamp(0.33 * (100 / f0) ** 0.6, 0.04, 0.5) * (1 - Math.min(1, this.damp)) + 0.6 * Math.min(1, this.damp);
+    const p = clamp(0.33 * (100 / f0) ** 0.6, 0.04, 0.5) * (1 - this.damp) + 0.6 * this.damp;
     const at = (1 - p) / Math.sqrt(1 - 2 * p * Math.cos(w) + p * p);
     this.g = Math.min(0.99995, 10 ** (-3 / (f0 * t60)) / at);
     this.p = p;
@@ -277,15 +283,21 @@ class Str implements Sounder {
   render(bus: Bus, own: Float64Array, level: number, bend: number, bending: boolean, fed: number, noise: Noise) {
     const { sr, buf } = this;
     const quick = ease(0.012, sr);
-    const hold = Math.max(+this.damped, this.hush);
-    const damp = near(this.damp, hold, hold > this.damp ? quick : ease(0.04, sr));
-    if (this.stale || damp !== this.damp || bending) {
+    this.push = near(this.push, this.toPush, ease(0.03, sr));
+    const holding = this.damped || (this.pulsed && this.harmonic > 0 && this.gate === 0);
+    const damp = near(this.damp, +holding, holding ? quick : ease(0.04, sr));
+    if (this.stale || damp !== this.damp || this.push !== this.bent || bending) {
       this.damp = damp;
+      this.bent = this.push;
       this.tune(bend);
     }
-    const singing = this.harmonic > 0;
-    this.swell = singing ? near(this.swell, 1, ease(1.6, sr)) : 0;
+    const singing = this.harmonic > 0 && (!this.pulsed || this.gate > 0);
+    this.swell = singing ? near(this.swell, 1, this.pulsed ? 1 : ease(1.6, sr)) : 0;
     this.open = near(this.open, singing ? 1 : 0, ease(0.004, sr));
+    if (this.pulsed && this.gate) {
+      this.gateLeft -= CHUNK;
+      if (this.gateLeft <= 0) this.gate = 0;
+    }
     this.age += CHUNK / sr;
 
     // A magnet holds it at a set swing, however long or short it is. The note itself is held down when it sings a harmonic.
@@ -293,7 +305,7 @@ class Str implements Sounder {
     const toward = SING * this.swell ** 2 * this.open * level;
     // In one turn round the string, a push of k each sample adds only k of what there was, so these are large.
     const push = 1.2 / this.period;
-    const under = this.harmonic > 1 ? 0.3 : 0;
+    const hold = this.harmonic > 1 ? 0.3 : 0;
     // Feedback lets a ringing string bloom into its octave for a while, more the longer it may.
     const life = this.harmonic ? 1 : Math.exp(-this.age / (0.6 + 5 * fed));
     const blooming = fed > 0.01 && life > 0.02;
@@ -305,7 +317,7 @@ class Str implements Sounder {
     this.gain = Math.abs(to - g) < 1e-5 ? to : g + (to - g) * quick;
     const dg = (this.gain - g) / CHUNK;
     const { l, r, plucked } = bus;
-    const kind = this.harmonic ? bus.sung : this.looping ? bus.looped : plucked;
+    const kind = this.harmonic ? bus.sung : plucked;
     const exEnd = this.exLen + this.exGap;
     let ring = this.ring;
     let sing = this.sing;
@@ -314,9 +326,9 @@ class Str implements Sounder {
       let e = 0;
       if (this.exFrom >= 0 && i >= this.exFrom) {
         const k = this.exAt++;
-        const { exLen, exGap, exAmp, exGrit } = this;
-        // A pick: one push, the same pulled back from where its reflection comes, and a scrape of noise.
-        e = exAmp * ((1 - 0.4 * exGrit) * (hann(k, exLen) - hann(k - exGap, exLen)) + exGrit * noise.next() * Math.exp(-k / exLen));
+        const { exLen, exGap, exAmp } = this;
+        // A pick: one push, the same pulled back from where its reflection comes, and a little scrape of noise.
+        e = exAmp * (hann(k, exLen) - hann(k - exGap, exLen) + 0.12 * noise.next() * Math.exp(-k / exLen));
         if (k >= exEnd) this.exFrom = -1;
       }
       const read = buf[(this.w - this.whole) & MASK];
@@ -335,7 +347,7 @@ class Str implements Sounder {
         const b = this.band.run(this.last + noise.next() * 1e-5);
         sing += (Math.abs(b) - sing) * follow;
         s += push * clamp((toward - sing * 1.57) / (0.25 * SING)) * softclip(b * 2e4);
-        if (under) s -= under * this.first.run(this.last);
+        if (hold) s -= hold * this.first.run(this.last);
       }
       if (blooming) {
         // Mostly its own sound, so that it knows how far it has bloomed; a little of the amp's, so that wires stir each other.
@@ -360,7 +372,8 @@ class Str implements Sounder {
     this.bloomed = blooming ? bloomed : 0;
     this.level = ring * this.gain;
     if (this.ending) this.fade = Math.max(0, this.fade - CHUNK / (sr * CLOSE));
-    if ((!this.fade && this.ending) || (ring < QUIET && this.exFrom < 0 && !singing)) this.sleep();
+    const waiting = this.harmonic > 0 && singing;
+    if ((!this.fade && this.ending) || (ring < QUIET && this.exFrom < 0 && !waiting)) this.sleep();
   }
 
   sleep() {
@@ -478,9 +491,8 @@ class Amp {
 
 /** What the engine is doing right now, for display. */
 export interface WireInside {
-  /** Wires that can be heard, from your pick and from the loops. */
+  /** Wires that can be heard. */
   ringing: number;
-  looping: number;
   /** Magnets singing. */
   singing: number;
   /** 0 clean, up to 1 as hot as the amp gets. */
@@ -495,7 +507,7 @@ export class WireEngine implements Instrument<WireEvent> {
   /** How hot the amp is, then for each string how far it swings, and how much of that a magnet holds. */
   readonly detail = new Float32Array(1 + STRINGS * 2);
   private readonly p: WireParams = { ...WIRE_SOUND };
-  private readonly queue = new Array<Pluck | Damp | undefined>(QUEUE).fill(undefined);
+  private readonly queue = new Array<Pluck | Pulse | undefined>(QUEUE).fill(undefined);
   private waiting = 0;
   private readonly bus = new Bus();
   private readonly owns = Array.from({ length: SOURCES }, () => new Float64Array(CHUNK));
@@ -526,7 +538,7 @@ export class WireEngine implements Instrument<WireEvent> {
   private cutting = false;
 
   constructor(readonly sampleRate: number, reverb: BufferSource) {
-    this.voices = Array.from({ length: STRINGS }, (_, i) => new Str(sampleRate, i >= WIRES));
+    this.voices = Array.from({ length: STRINGS }, () => new Str(sampleRate));
     this.amps = [new Amp(sampleRate, 0), new Amp(sampleRate, 1)];
     this.reverb = new Reverb(reverb, sampleRate, CHUNK);
     this.master = new Master(sampleRate);
@@ -556,6 +568,8 @@ export class WireEngine implements Instrument<WireEvent> {
           s!.harmonic = 0;
           s!.ending = s!.active;
           s!.base = 0;
+          // The next wire on this string is not pushed by a hand that held this one.
+          s!.toPush = 0;
           return;
         }
         if (e.pitch !== s!.base) s!.stale = true;
@@ -563,32 +577,37 @@ export class WireEngine implements Instrument<WireEvent> {
         s!.place(e.x);
         return;
       case 'pluck':
+      case 'pulse':
         // shortcut: past 256 on their way, further ones are lost. Raise QUEUE if a page ever plans that far ahead.
         if (this.waiting < QUEUE) this.queue[this.waiting++] = e;
         return;
+      case 'push':
+        s!.toPush = e.semitones;
+        return;
       case 'magnet':
         s!.harmonic = Math.max(0, Math.min(8, Math.round(e.harmonic)));
+        s!.pulsed = e.pulsed;
+        s!.magnetId = e.id;
+        s!.magnetSource = e.source;
         s!.stale = true;
         if (!s!.harmonic) {
+          s!.gate = 0;
           s!.source = 0;
+          this.drop(e.string);
           return;
         }
         s!.source = e.source;
         s!.id = e.id;
-        // A palm or a key let go of may have left it held still: a magnet frees it.
+        // A key let go of may have left it held still: a magnet frees it.
         s!.damped = false;
-        s!.hush = 0;
+        if (!e.pulsed) s!.gate = 1;
         if (s!.base) s!.wake();
         return;
       case 'cancel':
-        for (let i = this.waiting - 1; i >= 0; i--) {
-          const q = this.queue[i]!;
-          if ((q.source ?? 0) === e.source && !(q.time <= (e.after ?? -Infinity))) this.drop(i);
-        }
+        this.drop(e.string);
         return;
       case 'damp':
-        if (e.time === undefined) s!.damped = e.on;
-        else if (this.waiting < QUEUE) this.queue[this.waiting++] = e as Damp;
+        s!.damped = e.on;
         return;
       case 'level':
         this.toLevels[e.source] = e.level;
@@ -602,6 +621,7 @@ export class WireEngine implements Instrument<WireEvent> {
         this.queue.fill(undefined);
         for (const v of this.voices) {
           v.harmonic = 0;
+          v.gate = 0;
           v.damped = false;
           v.ending = v.active;
         }
@@ -609,20 +629,23 @@ export class WireEngine implements Instrument<WireEvent> {
     }
   }
 
-  private drop(i: number) {
-    this.queue[i] = this.queue[--this.waiting];
-    this.queue[this.waiting] = undefined;
+  /** Forgets what a string has been told to play and has not yet. */
+  private drop(string: number) {
+    for (let i = this.waiting - 1; i >= 0; i--)
+      if (this.queue[i]!.string === string) {
+        this.queue[i] = this.queue[--this.waiting];
+        this.queue[this.waiting] = undefined;
+      }
   }
 
   get inside(): WireInside {
-    let [ringing, looping, singing] = [0, 0, 0];
-    this.voices.forEach((v, i) => {
-      if (!v.active || v.level <= 1e-3) return;
-      if (v.harmonic) singing++;
-      else if (i >= WIRES) looping++;
-      else ringing++;
-    });
-    return { ringing, looping, singing, heat: this.heat, reverb: decay(this.p.space) };
+    let [ringing, singing] = [0, 0];
+    for (const v of this.voices)
+      if (v.active && v.level > 1e-3) {
+        if (v.harmonic) singing++;
+        else ringing++;
+      }
+    return { ringing, singing, heat: this.heat, reverb: decay(this.p.space) };
   }
 
   process(outL: Float32Array, outR: Float32Array, layers?: Float32Array[]) {
@@ -646,9 +669,9 @@ export class WireEngine implements Instrument<WireEvent> {
       }
       const s = this.voices[e.string];
       if (e.type === 'pluck') s.pluck(e, Math.max(0, from), this.noise);
-      // A magnet keeps its wire singing whatever lies on it.
-      else if (!s.harmonic) s.damped = e.on;
-      this.drop(i);
+      else if (s.harmonic && s.base) s.beat(e.length, Math.max(0, from), s.magnetId, this.noise);
+      this.queue[i] = this.queue[--this.waiting];
+      this.queue[this.waiting] = undefined;
     }
 
     this.space += (p.space - this.space) * this.slow;
@@ -709,10 +732,10 @@ export class WireEngine implements Instrument<WireEvent> {
       if (layers) {
         const mono = g * 0.5;
         layers[0][at + i] = bus.plucked[i] * mono;
-        layers[1][at + i] = bus.looped[i] * mono;
-        layers[2][at + i] = bus.sung[i] * mono;
-        layers[3][at + i] = (bus.l[i] + bus.r[i]) * mono;
-        layers[4][at + i] = (wetL + wetR) * mono;
+        layers[1][at + i] = bus.sung[i] * mono;
+        layers[2][at + i] = (bus.l[i] + bus.r[i]) * mono;
+        layers[3][at + i] = (wetL + wetR) * mono;
+        layers[4][at + i] = 0;
         for (let k = 0; k < SOURCES; k++) layers[LAYERS + k][at + i] = this.heard[k] ? this.owns[k][i] * mono : 0;
       }
     }

@@ -45,13 +45,9 @@
     </main>
 
     <main id="wire" data-for="wire" hidden>
-      <canvas role="application" aria-label="Four chords of steel wire fanned out from a felt arc on dark slate. Your pointer is a pick that keeps swinging in time: hold the button to let it hit the wires. On the felt it chugs, on the steel it rings, and the right button scratches. The loop pedal, or the space bar, keeps what you just played as a loop. The letter and number keys on your keyboard hold the pick down on the chord nearest their note." tabindex="0"></canvas>
+      <canvas role="application" aria-label="Steel wires on dark slate. Drag on open ground to draw a wire: long is low and short is high. Sweep across wires to pluck them, and press one to put a magnet on it, which makes it sing by itself. The letter and number keys on your keyboard pluck notes, and the space bar sustains." tabindex="0"></canvas>
       <div class="names" aria-hidden="true"></div>
-      <button id="wire-pace" type="button" title="How fast your pick goes. Click or scroll to change it." aria-label="Pace: eighths"></button>
-      <button id="wire-pedal" type="button" title="Keep what you just played as a loop. The space bar does the same." aria-label="Loop pedal"></button>
-      <div id="wire-preview" aria-hidden="true" hidden></div>
-      <div id="wire-parts" role="group" aria-label="Loops and magnets kept"></div>
-      <div class="kept"><button id="wire-off" type="button" title="Take this chord down" aria-label="Take this chord down" hidden><span>×</span></button></div>
+      <div id="magnet-signs" class="kept"><button id="wire-off" type="button" title="Take this wire down" aria-label="Take this wire down" hidden><span>×</span></button></div>
     </main>
 
     <main id="ink" data-for="ink" hidden>
@@ -99,7 +95,8 @@
         <button id="mic" data-for="tape" hidden class="switch" type="button" aria-pressed="false" title="Record from your microphone onto the tape you last touched, or onto a new one. It starts on the next bar. Nothing you record leaves this device.">Mic</button>
         <button id="add-sound" data-for="tape" hidden type="button" title="Put a sound file on tape. It stays on this device.">File</button>
         <button id="erase" data-for="tape" hidden type="button" title="Take every tape off">Clear</button>
-        <button id="unstring" data-for="wire" hidden type="button" title="Take away every loop and magnet. The chords stay.">Clear</button>
+        <button id="sing" data-for="wire" hidden class="switch" type="button" aria-pressed="true" title="On: magnets make their wires sing by themselves. Off: they rest.">Magnets</button>
+        <button id="unstring" data-for="wire" hidden type="button" title="Take down every wire and magnet">Clear</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
     </header>
@@ -199,12 +196,11 @@
           <p class="mouse">The four rows of letter and number keys play an electric piano, an octave apart, lowest at the bottom, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything and takes the tapes off.</p>
         </div>
         <div data-for="wire" hidden>
-          <p>Your pointer is a pick, and it never stops: it swings down on every beat and up between, in time. Hold the button and it hits the wires; let go and it lifts, and they ring on. The first stroke after a press hits hardest, so a press between beats is an accent there.</p>
-          <p>Where it hits is what it plays. On the felt it chugs, muted by a palm. Past the felt it rings the whole chord; further out, where the shortest wire has ended, the root and fifth; further still, the root alone. Over bare slate it rests.<span class="mouse"> Hold the right button to scratch: dead strokes, for funk.</span></p>
-          <p>Each chord is three wires from one brass plate: its root, its fifth and its octave, a power chord. Their length is their note. Drag a chord's brass peg along it to change it, and its × to take it down; drag out from an empty plate to string one there.</p>
-          <p>Tap the loop pedal<span class="mouse">, or <kbd>Space</kbd>,</span> to keep the last whole bars you played as a loop: one, two or four. It plays through its own ghost pick, on the chords as they are now, so changing a chord changes it in every loop. Play over it and tap again to add another. The dial beside it sets your pace: eighths, sixteenths or tremolo<span class="mouse">, or scroll</span>.</p>
-          <p>Drag a magnet from the dock onto a wire and it sings that wire for ever: near an end its own note, halfway its octave, a third of the way the fifth above that. Slide it to change the note, and pull it off to put it back. Drive pushes the amp until it breaks up, and a chord left ringing under it blooms into feedback.</p>
-          <p class="mouse">The four rows of letter and number keys hold the pick down on the chord whose root is nearest their note, for as long as they are held. With this panel closed, <kbd>Esc</kbd> stops everything and takes the loops and magnets away, but leaves your chords.</p>
+          <p>Drag on open ground to draw a wire between two posts. Its length is its note: long is low and short is high, and it settles at the length of the nearest note in the scale. Up to twelve.</p>
+          <p>Sweep across wires to pluck them: faster is harder, and one sweep over several is a chord. Press a wire and push it aside to bend it up; let go and it rings. Hold still on one to lift it and move it. Drag a post to tune it. Its × takes it down.<span class="mouse"> Hold <kbd>Shift</kbd> to draw across wires without playing them.</span></p>
+          <p>Press a wire to put a magnet on it, and it sings by itself. Where it sits is the note: near an end the wire's own, halfway its octave, a third of the way the fifth above that, then two octaves, then the third above. Slide it along to change it, or pull it off. Tap it to make it pulse with the beat, in quarters, eighths or sixteenths. Up to eight.</p>
+          <p>Drive pushes the amp until it breaks up, and the wires glow with it. Feedback lets the amp's sound make ringing wires bloom into their harmonics.</p>
+          <p class="mouse">The four rows of letter and number keys pluck notes, an octave apart, lowest at the bottom, and the arrows move them. A wire with that note is the one that is played. Letting go of a key stills it, as a palm would. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything and takes the magnets off, but leaves your wires.</p>
         </div>
         <button id="midi" type="button">Connect MIDI keyboard</button>
         <p id="midi-status" role="status"></p>

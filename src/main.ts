@@ -74,7 +74,7 @@ const change = (which?: string) => {
 };
 
 /** Buttons that clear things away, and what to say then. */
-const CLEARING: Partial<Record<ProgramId, [string, string]>> = { ice: ['tidy', 'Sheets put back in order.'], beads: ['clear', 'Wall cleared.'], ink: ['wash', 'All the ink is washed out.'], gears: ['strip', 'Gears taken off.'], tape: ['erase', 'Every tape taken off.'], wire: ['unstring', 'Loops and magnets taken away.'] };
+const CLEARING: Partial<Record<ProgramId, [string, string]>> = { ice: ['tidy', 'Sheets put back in order.'], beads: ['clear', 'Wall cleared.'], ink: ['wash', 'All the ink is washed out.'], gears: ['strip', 'Gears taken off.'], tape: ['erase', 'Every tape taken off.'], wire: ['unstring', 'Wires taken down.'] };
 /** Does something that takes away what was set up, and offers it back. Not while recording, as that would end it. */
 function undoable(text: string, act: () => void) {
   const was = arrangement();

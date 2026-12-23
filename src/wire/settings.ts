@@ -5,8 +5,8 @@ import { WIRE_SOUND } from './events';
 export interface Settings extends Common {
   octave: number;
   names: 'all' | 'none';
-  /** How fast your pick goes: a place in PACES. */
-  pace: number;
+  /** Whether the magnets sing. */
+  singOn: boolean;
   drive: number;
   tone: number;
   feedback: number;
@@ -15,7 +15,7 @@ export interface Settings extends Common {
 
 export const STORE = 'contact-wire';
 const { bend: _, ...sound } = WIRE_SOUND;
-export const DEFAULTS: Settings = { ...COMMON, ...sound, key: 'E', scale: 'minor', bpm: 96, octave: 2, names: 'none', pace: 0 };
+export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', singOn: true };
 
 export const GROUPS: Group<Settings>[] = [
   ['Sound', [
