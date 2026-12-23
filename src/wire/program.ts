@@ -67,6 +67,9 @@ function stringOf(pitch: number, look: number[]) {
   return { thick, wound, metal };
 }
 
+/** How many sympathetic strings a sitar shows under its wires. */
+const SYMPATHETIC = 9;
+
 /** What each instrument is called, on its button. */
 const NAMES = ['Electric', 'Acoustic', 'Raga'];
 /** How near counts as on it, in pixels. Fingers need more. */
@@ -948,6 +951,7 @@ export function wire(shell: Shell): Program {
       ];
       const drawn: WireLook[] = [];
       const hidden: WireLook[] = [];
+      let stirred = 0;
       /** How much the stage is each sound's, under a name a wire's own look does not hide. */
       const sounds = look;
       const posts: PostLook[] = [];
@@ -966,12 +970,7 @@ export function wire(shell: Shell): Program {
         const heat = Math.min(1, clamp((hot - 0.25) / 0.65) ** 1.2 * clamp(level * 10) ** 0.6);
         const string = stringOf(w.pitch, sounds);
         drawn.push({ ax, ay, bx, by, hand: h ? (h.has === 'wire' && h.lifted ? 2 : 1) : w === chosen ? 0.5 : 0, at: pushed?.t ?? 0.5, aside: pushed?.aside ?? 0, swing, n: s?.n ?? 1, sing: s ? held : 0, heat, ...string });
-        // Under a sitar's strings run its sympathetic ones, hair-thin, stirring as the one above them rings.
-        if (sounds[2] > 0.01) {
-          const len = Math.hypot(bx - ax, by - ay) || 1;
-          const [ox, oy] = [(-(by - ay) / len) * 8, ((bx - ax) / len) * 8];
-          hidden.push({ ax: ax + ox, ay: ay + oy, bx: bx + ox, by: by + oy, hand: 0, at: 0.5, aside: 0, swing: 0.2 * swing, n: 1, sing: 0, heat: 0, thick: 0.24 * sounds[2], metal: [1.12, 0.95, 0.66], wound: 0 });
-        }
+        stirred += swing;
         const end = h?.has === 'post' ? h.end : undefined;
         posts.push({ x: ax, y: ay, hand: end === 'a' ? 1 : 0 }, { x: bx, y: by, hand: end === 'b' ? 1 : 0 });
       }
@@ -1045,6 +1044,16 @@ export function wire(shell: Shell): Program {
         const k = Math.min(1, dt / 0.6);
         look.forEach((w, i) => (look[i] = i === playing() ? Math.min(1, w + k) : Math.max(0, w - k)));
         scene.look(look);
+      }
+      // A sitar's sympathetic strings: a fan of hair-thin ones of their own, under the whole stage, from pegs past its left edge to
+      // a low bridge past its right. Nobody plays them; they stir as the wires above ring.
+      if (sounds[2] > 0.01) {
+        const { width: W, height: H } = STAGE;
+        for (let i = 0; i < SYMPATHETIC; i++) {
+          const k = i / (SYMPATHETIC - 1);
+          const stir = Math.min(4, 0.12 * stirred) * (0.6 + 0.4 * Math.sin(now * 1.7 + i * 2.1));
+          hidden.push({ ax: -40, ay: H * (0.2 + 0.56 * k), bx: W + 40, by: H * (0.1 + 0.8 * k), hand: 0, at: 0.5, aside: 0, swing: stir, n: 1, sing: 0, heat: 0, thick: 0.2 * sounds[2], metal: [0.42, 0.35, 0.25], wound: 0 });
+        }
       }
       scene.draw(dt, now, hot, lights, [...hidden, ...drawn], posts, looked, [...strummed, ...pale]);
 
