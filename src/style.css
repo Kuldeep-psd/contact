@@ -184,17 +184,43 @@ body.drawn { background: var(--panel); }
 #material[data-material='wood']::before { background: radial-gradient(circle at 35% 30%, #c08a58, #6d4325 70%); }
 #material[data-material='metal']::before { background: radial-gradient(circle at 35% 30%, #fff, #b9c0cc 40%, #4b5468 85%); }
 
-#wire canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: crosshair; }
+#wire canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: default; }
 #wire canvas:focus-visible { outline: 3px solid #ffb46a; outline-offset: -3px; }
-#wire canvas[data-cursor='wire'], #wire canvas[data-cursor='magnet'] { cursor: grab; }
-#wire canvas[data-cursor='end'] { cursor: move; }
-#wire canvas[data-cursor='push'], #wire canvas[data-cursor='hold'] { cursor: grabbing; }
-#wire canvas[data-cursor='strum'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' fill='none'%3E%3Ccircle cx='18' cy='18' r='14' stroke='%23eceef1' stroke-opacity='.5' stroke-width='2.5'/%3E%3Ccircle cx='18' cy='18' r='6.5' fill='%23ffb46a' stroke='%230b0d10' stroke-width='1.6'/%3E%3C/svg%3E") 18 18, crosshair; }
+/* Over a chord the pick is drawn, so the pointer is only a small dot. */
+#wire canvas[data-cursor='pick'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Ccircle cx='6' cy='6' r='2.6' fill='%23eceef1' stroke='%230b0d10' stroke-width='1.4'/%3E%3C/svg%3E") 6 6, default; }
+#wire canvas[data-cursor='socket'] { cursor: crosshair; }
+#wire canvas[data-cursor='grab'] { cursor: grab; }
+#wire canvas[data-cursor='held'] { cursor: grabbing; }
+#wire canvas[data-cursor='ew'] { cursor: ew-resize; }
+#wire canvas[data-cursor='ns'] { cursor: ns-resize; }
+#wire canvas[data-cursor='nesw'] { cursor: nesw-resize; }
+#wire canvas[data-cursor='nwse'] { cursor: nwse-resize; }
 #wire .names { position: absolute; inset: 0; pointer-events: none; }
 #wire .names span { position: absolute; left: 0; top: 0; font-size: 15px; font-weight: 600; line-height: 1; color: #d9dde3; text-shadow: 0 0 4px #000, 0 0 10px #000; }
-#wire .names .tonic { font-weight: 700; color: #ffb46a; }
 #wire-off { padding: 0 8px; }
 #wire-off::before { display: none; }
+/* The pedal and the dial are drawn on the slate; these are what is pressed, and what the keyboard reaches. */
+#wire-pedal, #wire-pace { position: absolute; left: 0; top: 0; padding: 0; border-radius: 12px; background: none; }
+#wire-pace { border-radius: 50%; }
+#wire-pedal:focus-visible, #wire-pace:focus-visible { outline: 2px solid #ffb46a; outline-offset: 2px; box-shadow: none; }
+#wire-preview { position: absolute; left: 0; top: 0; display: flex; gap: 9px; transform: translate(-50%, -100%); pointer-events: none; }
+#wire-preview span { display: flex; gap: 3px; padding: 5px 6px; border-radius: 8px; background: #0b0d10cc; }
+#wire-preview b, #wire-preview i { width: 6px; height: 6px; border-radius: 50%; background: #ffb46a; }
+#wire-preview i { background: #ffffff26; }
+/* Loops and magnets kept, in a row from the right, above the pedal. */
+#wire-parts { position: absolute; left: 0; top: 0; display: flex; gap: 6px; transform: translate(-100%, -50%); pointer-events: none; }
+#wire-parts button {
+  display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px 0 8px; pointer-events: auto;
+  border-radius: 14px; background: var(--haze); font-size: 15px; font-weight: 600; line-height: 1; box-shadow: 0 1px 6px #0006;
+}
+#wire-parts button::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--trail); }
+#wire-parts button.magnet::before { border-radius: 2px; }
+#wire-parts button span { font-size: 17px; font-weight: 500; color: var(--ink-soft); }
+#wire-parts button:hover span { color: var(--ink); }
+#wire-parts button.off { opacity: 0.4; }
+#wire-parts i { display: flex; gap: 3px; }
+#wire-parts b { width: 5px; height: 5px; border-radius: 50%; background: #ffffff30; }
+#wire-parts b.on { background: var(--trail); }
 #ink canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: crosshair; }
 #ink canvas:focus-visible { outline: 3px solid #2b5f9e; outline-offset: -3px; }
 #ink canvas[data-cursor='stir'] { cursor: grabbing; }
@@ -225,8 +251,8 @@ body.drawn { background: var(--panel); }
 #gear-tray button[aria-pressed='true'] span { padding: 2px 9px; border-radius: 9px; background: #e3b86a; }
 #gear-tray button.carried { cursor: grabbing; }
 /* The readout teaching what is next is quieter than one saying what the hand does. */
-body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-soft); }
-@media (max-width: 700px) { body[data-program='gears'] #readout.coach { font-size: 14px; } }
+body:is([data-program='gears'], [data-program='wire']) #readout.coach { font-size: 18px; color: var(--ink-soft); }
+@media (max-width: 700px) { body:is([data-program='gears'], [data-program='wire']) #readout.coach { font-size: 14px; } }
 /* Above the tray. */
 @media (min-width: 701px) { body[data-program='gears'] #notices { bottom: calc(var(--drawer, 0px) + 150px); } }
 #gear-tray button:focus-visible { outline: 2px solid #e3b86a; outline-offset: -2px; }
@@ -295,7 +321,7 @@ body:not(.watching) #trails i { display: none; }
 #streams button::after { inset: -12px -8px 0; }
 #streams button.under::after { inset: 0 -8px -12px; }
 /* These float with what they belong to. */
-#parts button, #pins button, #streams button, #inks button, #wheels button, #tapes button, #magnet-signs button { left: 0; top: 0; box-shadow: 0 1px 6px #0006; }
+#parts button, #pins button, #streams button, #inks button, #wheels button, #tapes button, #wire .kept button { left: 0; top: 0; box-shadow: 0 1px 6px #0006; }
 #wheels button { transform: translate(-50%, 0); height: 24px; padding: 0 8px 0 7px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-soft); background: color-mix(in srgb, var(--haze) 72%, transparent); box-shadow: none; }
 #wheels button::before { width: 8px; height: 8px; }
 #wheels button:hover { color: var(--ink); }

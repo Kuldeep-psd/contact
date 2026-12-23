@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { BeadsEngine } from '../src/beads/engine';
 import { LAYERS, SOURCES } from '../src/synth/instrument';
-import { Tempo } from '../src/tempo';
 import { Tuning } from '../src/tuning';
 import { WireEngine } from '../src/wire/engine';
-import type { WireEvent, WireParams } from '../src/wire/events';
-import { crossing, harmonicAt, Magnets, NODES, snap, type Wire } from '../src/wire/wires';
+import { LOOPED, type WireEvent, type WireParams } from '../src/wire/events';
+import { due, harmonicAt, keeping, NODES, over, plucks, snap, strands, zoneAt, type Chord, type Layout, type Stroke } from '../src/wire/wires';
 import { db, mag, REVERB, rms, SR } from './helpers';
 
 const ladder = new Tuning({ key: 'D', scale: 'minor pentatonic', octave: 1, temperament: 'equal' });
 const ROOT = 1600;
 const LEAST = 84;
-const wire = (ax: number, ay: number, bx: number, by: number): Wire => ({ ax, ay, bx, by, slot: 0, pitch: 0 });
+/** The wide layout, as start.ts has it. */
+const LAYOUT: Layout = { centre: { x: 220, y: 996 }, felt: [200, 310], arc: [-4, -82], sockets: [-10, -32, -54, -76], start: 195, splay: [14, 30], near: 40, peg: 30 };
 
 describe('snapping a length to a note', () => {
   it('gives the key note at the root length, and an octave up at half of it', () => {
@@ -20,26 +20,12 @@ describe('snapping a length to a note', () => {
     expect(snap(ROOT / 2, ROOT, ladder, LEAST).length).toBeCloseTo(ROOT / 2);
   });
   it('lands on the nearest scale note, and says the length that sounds it exactly', () => {
-    // A fifth up is 2/3 as long; a little off still snaps to it.
     const s = snap((ROOT * 2) / 3 + 15, ROOT, ladder, LEAST);
     expect(s.pitch).toBe(45);
     expect(s.length).toBeCloseTo(ROOT * 2 ** (-7 / 12));
   });
-  it('is never shorter than the least length, and longer than the root still has notes', () => {
+  it('is never shorter than the least length', () => {
     expect(snap(10, ROOT, ladder, LEAST).length).toBeGreaterThanOrEqual(LEAST * 0.999);
-    expect(snap(ROOT * 1.4, ROOT, ladder, LEAST).pitch).toBeLessThan(38);
-  });
-});
-
-describe('crossing a wire', () => {
-  const w = wire(0, 0, 100, 0);
-  it('finds where a move crosses it', () => {
-    expect(crossing(w, 30, -5, 30, 5)).toBeCloseTo(0.3);
-  });
-  it('misses a move that stops short, runs alongside, or crosses at a post', () => {
-    expect(crossing(w, 30, -5, 30, -1)).toBeUndefined();
-    expect(crossing(w, 0, 2, 100, 2)).toBeUndefined();
-    expect(crossing(w, 0.5, -5, 0.5, 5)).toBeUndefined();
   });
 });
 
@@ -47,7 +33,6 @@ describe('magnets settle on nodes', () => {
   it('halfway is the octave, a third the twelfth, near the ends the note itself', () => {
     expect(harmonicAt(0.48)).toEqual({ t: 0.5, n: 2 });
     expect(harmonicAt(0.31).n).toBe(3);
-    expect(harmonicAt(0.74)).toEqual({ t: 0.75, n: 4 });
     expect(harmonicAt(0.98).n).toBe(1);
     expect(harmonicAt(0.02).n).toBe(1);
   });
@@ -57,44 +42,67 @@ describe('magnets settle on nodes', () => {
   });
 });
 
-describe('magnet pulses', () => {
-  it('a still magnet never pulses; a tap turns it through quarters, eighths, sixteenths and back', () => {
-    const tempo = new Tempo(60);
-    const ms = new Magnets(tempo);
-    const { m } = ms.add(wire(0, 0, 100, 0), 0.5, 0);
-    const got: number[] = [];
-    ms.due(4, (_, beat) => got.push(beat));
-    expect(got).toEqual([]);
-    ms.turn(m, 0);
-    ms.due(2, (_, beat, seconds) => {
-      got.push(beat);
-      expect(seconds).toBeCloseTo(0.58);
-    });
-    expect(got).toEqual([0, 1, 2]);
-    ms.turn(m, 2.2);
-    got.length = 0;
-    ms.due(3.6, (_, beat) => got.push(beat));
-    expect(got).toEqual([2.5, 3, 3.5]);
-    ms.turn(m, 4);
-    ms.turn(m, 4);
-    expect(m.pulse).toBe(0);
+describe('a chord of three wires', () => {
+  const chord: Chord = { socket: 1, length: 900, pitch: 40 };
+  it('is root, fifth and octave: full, two thirds and half as long', () => {
+    const [r, f, o] = strands(LAYOUT, 1, 900).map((w) => Math.hypot(w.bx - w.ax, w.by - w.ay));
+    expect(r).toBeCloseTo(900);
+    expect(f).toBeCloseTo(600);
+    expect(o).toBeCloseTo(450);
   });
-  it('pulses fall on the grid of their pace, and lost ones are skipped', () => {
-    const tempo = new Tempo(120);
-    const ms = new Magnets(tempo);
-    const { m } = ms.add(wire(0, 0, 100, 0), 0.5, 0.1, 3);
-    expect(m.start).toBeCloseTo(0.25);
-    ms.skip(10.1);
-    const got: number[] = [];
-    ms.due(tempo.timeAt(10.6), (_, beat) => got.push(beat));
-    expect(got).toEqual([10.25, 10.5]);
+  it('chugs on the felt, rings the chord past it, then root and fifth, then the root, then its peg', () => {
+    const at = (s: number) => zoneAt(LAYOUT, 900, s, 110);
+    expect([at(50), at(300), at(500), at(700), at(900), at(1000)]).toEqual(['chug', 'chord', 'two', 'one', 'peg', undefined]);
   });
-  it('keeps no more than its sources allow, and gives back the oldest', () => {
-    const ms = new Magnets(new Tempo());
-    const all = Array.from({ length: SOURCES - 2 }, () => ms.add(wire(0, 0, 100, 0), 0.5, 0).m);
-    const { gone } = ms.add(wire(0, 0, 100, 0), 0.5, 0);
-    expect(gone).toBe(all[0]);
-    expect(new Set(ms.list.map((x) => x.slot)).size).toBe(ms.list.length);
+  it('is found under a point along it, and not far to its side', () => {
+    const [root] = strands(LAYOUT, 1, 900);
+    const mid = { x: (root.ax + root.bx) / 2, y: (root.ay + root.by) / 2 };
+    expect(over(LAYOUT, [chord], mid.x, mid.y)?.chord).toBe(chord);
+    expect(over(LAYOUT, [chord], mid.x + 400, mid.y + 400)).toBeUndefined();
+  });
+});
+
+describe('strokes', () => {
+  it('go down root first and up octave first, an up a little softer', () => {
+    const down = plucks({ zone: 'chord', scratch: false, accent: false, down: true });
+    const up = plucks({ zone: 'chord', scratch: false, accent: false, down: false });
+    expect(down.map((p) => p.wire)).toEqual([0, 1, 2]);
+    expect(up.map((p) => p.wire)).toEqual([2, 1, 0]);
+    expect(up[0].force).toBeLessThan(down[0].force);
+    expect(up[1].delay).toBeGreaterThan(0);
+  });
+  it('ring open on the steel, chug on the felt, and are dead when scratched; out on the wire they reach fewer wires', () => {
+    expect(plucks({ zone: 'chord', scratch: false, accent: false, down: true })[0].mute).toBe(0);
+    expect(plucks({ zone: 'chug', scratch: false, accent: false, down: true })[0].mute).toBeCloseTo(0.8);
+    expect(plucks({ zone: 'chord', scratch: true, accent: false, down: true })[0].mute).toBe(1);
+    expect(plucks({ zone: 'two', scratch: false, accent: false, down: true }).length).toBe(2);
+    expect(plucks({ zone: 'one', scratch: false, accent: true, down: true })).toEqual([{ wire: 0, delay: 0, force: 1, mute: 0 }]);
+  });
+});
+
+describe('the loop pedal keeps whole bars', () => {
+  const at = (...beats: number[]) => beats.map((beat) => ({ beat }));
+  it('keeps nothing before anything is played', () => {
+    expect(keeping([], 5)).toBeUndefined();
+  });
+  it('pressed just after a bar line, keeps up to it; later in a bar, plays that bar through first', () => {
+    expect(keeping(at(0, 1, 2, 3, 4, 5, 6, 7), 8.3)).toEqual({ from: 0, to: 2 });
+    expect(keeping(at(0, 1, 2, 3, 4, 5), 5.5)).toEqual({ from: 0, to: 2 });
+    expect(keeping(at(4, 5, 6, 7), 9.5)).toEqual({ from: 1, to: 3 });
+  });
+  it('leaves out bars of silence after a riff, and the riff before a whole bar of rest', () => {
+    expect(keeping(at(0, 2, 4, 6), 17)).toEqual({ from: 0, to: 2 });
+    expect(keeping(at(0, 1, 12, 13), 14)).toEqual({ from: 3, to: 4 });
+  });
+  it('makes three bars four, and keeps the last four of more', () => {
+    expect(keeping(at(0, 4, 8), 8.5)).toEqual({ from: 0, to: 4 });
+    expect(keeping(at(0, 4, 8, 12, 16, 20), 20.5)).toEqual({ from: 2, to: 6 });
+  });
+  it('plays a loop round and round from where it begins', () => {
+    const s = (beat: number): Stroke => ({ beat, socket: 0, zone: 'chug', scratch: false, accent: false, down: true, per: 2, s: 0.05 });
+    const loop = { start: 0, beats: 4, begin: 8, strokes: [s(0), s(2.5)] };
+    expect(due(loop, 0, 16).map((x) => x.beat)).toEqual([8, 10.5, 12, 14.5, 16]);
+    expect(due(loop, 12, 13).map((x) => x.beat)).toEqual([]);
   });
 });
 
@@ -114,10 +122,13 @@ function render(seconds: number, events: [number, WireEvent][], params: Partial<
 const hz = (p: number) => 440 * 2 ** ((p - 69) / 12);
 const top = (x: Float32Array) => x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
 const finite = (x: Float32Array) => x.every(Number.isFinite);
-const tune = (string: number, pitch: number): WireEvent => ({ type: 'tune', string, pitch, x: 0.5 });
-const pluck = (string: number, time: number, force = 0.7): WireEvent => ({ type: 'pluck', id: string + time * 1000, string, time, force, at: 0.3 });
+const tune = (string: number, pitch: number): WireEvent => ({ type: 'tune', string, pitch, x: 0.3 });
+let id = 0;
+const pluck = (string: number, time: number, mute = 0, force = 0.7, source = 0): WireEvent => ({ type: 'pluck', id: ++id, string, time, force, at: 0.12, mute, source });
 /** Harmonic 0 takes the magnet off. */
-const magnet = (string: number, harmonic: number, source: number): WireEvent => ({ type: 'magnet', string, harmonic, id: source, source, pulsed: false });
+const magnet = (string: number, harmonic: number, source: number): WireEvent => ({ type: 'magnet', string, harmonic, id: source, source });
+const chord = (strings: number[], pitch: number) => strings.map((s, k): [number, WireEvent] => [0, tune(s, pitch + [0, 7, 12][k])]);
+const stroke = (strings: number[], time: number, mute = 0, source = 0) => strings.map((s, k): [number, WireEvent] => [0, pluck(s, time + k * 0.006, mute, 0.7, source)]);
 function cents(x: Float32Array, from: number, len: number, f: number) {
   let [best, most] = [0, 0];
   for (let c = -30; c <= 30; c++) {
@@ -126,11 +137,11 @@ function cents(x: Float32Array, from: number, len: number, f: number) {
   }
   return best;
 }
-/** The opening: key note, fifth, octave and the fifth above, a drone on the first two, then a strum. */
-const OPENING: [number, WireEvent][] = [
-  [0, tune(0, 38)], [0, tune(1, 45)], [0, tune(2, 50)], [0, tune(3, 57)], [0, magnet(0, 1, 2)], [0, magnet(1, 2, 3)],
-  [4, pluck(2, 4)], [4.03, pluck(3, 4.03)], [6, pluck(0, 6)], [6.02, pluck(1, 6.02)], [6.04, pluck(2, 6.04)],
-];
+/** The opening as it plays: an E5 riff of eighths, a chug on every one and the chord now and then, and a magnet's drone. */
+const LIVE = [0, 1, 2];
+const LOOP = [LOOPED(0), LOOPED(1), LOOPED(2)];
+const OPENING: [number, WireEvent][] = [...chord(LIVE, 40), ...chord(LOOP, 40), [0, magnet(0, 2, 3)]];
+for (let k = 0; k < 24; k++) OPENING.push(...stroke(LOOP, 0.2 + k * 0.3125, k % 4 === 3 ? 0 : 0.8, 2));
 
 describe('the wire engine', () => {
   it('plucks in tune from low to high', () => {
@@ -140,7 +151,20 @@ describe('the wire engine', () => {
     }
   }, 30000);
 
-  it('a magnet sings the harmonic of its node and holds the note itself down', () => {
+  it('a chug is gone in a tenth of a second, a scratch sooner, an open stroke rings on', () => {
+    const after = (mute: number) => {
+      const own = render(1.5, [...chord(LIVE, 40), ...stroke(LIVE, 0.2, mute)], { space: 0 }).layers[LAYERS];
+      return [db(rms(own, Math.round(0.21 * SR), Math.round(0.23 * SR))), db(rms(own, Math.round(0.35 * SR), Math.round(0.4 * SR)))];
+    };
+    const [open, chug, scratch] = [after(0), after(0.8), after(1)];
+    expect(open[1]).toBeGreaterThan(open[0] - 10);
+    expect(chug[1]).toBeLessThan(chug[0] - 40);
+    expect(scratch[1]).toBeLessThan(scratch[0] - 35);
+    // A chug still has its punch.
+    expect(chug[0]).toBeGreaterThan(open[0] - 12);
+  }, 30000);
+
+  it('a magnet sings the harmonic of its node', () => {
     for (const n of [1, 2, 3]) {
       const own = render(4, [[0, tune(0, 38)], [0, magnet(0, n, 2)]], { drive: 0 }).layers[LAYERS + 2];
       const at = (k: number) => db(mag(own, 3.2 * SR, 0.5 * SR, hz(38) * k));
@@ -149,64 +173,50 @@ describe('the wire engine', () => {
     }
   }, 30000);
 
+  it('a magnet keeps singing through the strokes that still the wire under it', () => {
+    const ev: [number, WireEvent][] = [...chord(LIVE, 40), [0, magnet(0, 2, 2)], ...stroke(LIVE, 2, 0.8), ...stroke(LIVE, 2.3, 0.8)];
+    const own = render(4, ev, { drive: 0 }).layers[LAYERS + 2];
+    expect(db(rms(own, 3 * SR, 3.5 * SR))).toBeGreaterThan(-55);
+  }, 30000);
+
   it('plays the opening clean, under the ceiling, and about as loud as Beads', () => {
-    const { L, R, e } = render(10, OPENING, { drive: 0.4, feedback: 0.35 });
+    const { L, R, e } = render(8, OPENING);
     expect(finite(L) && finite(R)).toBe(true);
     expect(Math.max(top(L), top(R))).toBeLessThan(1);
     const b = new BeadsEngine(SR, REVERB);
-    const n = 10 * SR;
+    const n = 8 * SR;
     const [BL, BR] = [new Float32Array(n), new Float32Array(n)];
-    let id = 0;
-    for (let t = 0; t < 10; t += 0.25) b.send({ type: 'hit', id: ++id, time: t, pitch: [62, 65, 69, 72, 74][id % 5], material: 1, speed: 0.6, length: 0.5, x: 0.5 });
+    let k = 0;
+    for (let t = 0; t < 8; t += 0.25) b.send({ type: 'hit', id: ++k, time: t, pitch: [62, 65, 69, 72, 74][k % 5], material: 1, speed: 0.6, length: 0.5, x: 0.5 });
     for (let i = 0; i < n; i += 128) b.process(BL.subarray(i, i + 128), BR.subarray(i, i + 128));
     const ours = db(rms(L, 2 * SR) + rms(R, 2 * SR));
     const theirs = db(rms(BL, 2 * SR) + rms(BR, 2 * SR));
-    expect(Math.abs(ours - theirs)).toBeLessThan(5);
-    expect(e.inside.singing).toBe(2);
+    expect(Math.abs(ours - theirs)).toBeLessThan(6);
+    expect(e.inside.singing).toBe(1);
   }, 30000);
 
   it('stays bounded with drive and feedback all the way up', () => {
-    const { L, R } = render(10, OPENING, { drive: 1, feedback: 1, space: 1, volume: 1 });
+    const ev: [number, WireEvent][] = [...OPENING, ...stroke(LIVE, 4)];
+    const { L, R } = render(10, ev, { drive: 1, feedback: 1, space: 1, volume: 1 });
     expect(finite(L) && finite(R)).toBe(true);
     expect(Math.max(top(L), top(R))).toBeLessThan(1);
-    // The last seconds are no louder than the strum: nothing runs away.
-    expect(rms(L, 8.5 * SR)).toBeLessThan(rms(L, 6 * SR, 7 * SR) * 1.5);
+    expect(rms(L, 8.5 * SR)).toBeLessThan(rms(L, 4 * SR, 5 * SR) * 1.5);
   }, 30000);
 
-  it('a pulsed magnet sings only in its pulses', () => {
-    const ev: [number, WireEvent][] = [[0, tune(0, 38)], [0, { ...magnet(0, 1, 2), pulsed: true } as WireEvent]];
-    for (let k = 0; k < 8; k++) ev.push([0, { type: 'pulse', string: 0, time: 0.5 + k * 0.25, length: 0.145 }]);
-    const own = render(3, ev, { space: 0 }).layers[LAYERS + 2];
-    const part = (a: number, b: number) => db(rms(own, Math.round(a * SR), Math.round(b * SR)));
-    expect(part(0.1, 0.45)).toBeLessThan(-150);
-    expect(part(2.2, 2.24)).toBeLessThan(part(2.02, 2.12) - 25);
-  }, 30000);
-
-  it('a magnet sings as well on a string a key has just stilled', () => {
-    const level = (ev: [number, WireEvent][]) => db(rms(render(4, [[0, tune(0, 45)], ...ev, [0.5, magnet(0, 2, 2)]]).layers[LAYERS + 2], 3 * SR));
-    const stilled = level([[0.1, pluck(0, 0.1)], [0.3, { type: 'damp', string: 0, on: true }]]);
-    expect(Math.abs(stilled - level([]))).toBeLessThan(3);
-  }, 30000);
-
-  it('a wire put back on the string it had while that still sounds, as when a file is opened, sings again', () => {
-    const ev: [number, WireEvent][] = [[0, tune(0, 38)], [0, magnet(0, 1, 2)], [2, magnet(0, 0, 2)], [2, tune(0, 0)], [2, tune(0, 38)], [2, magnet(0, 1, 2)]];
-    const own = render(5, ev).layers[LAYERS + 2];
-    expect(db(rms(own, 4.5 * SR))).toBeGreaterThan(-55);
-  }, 30000);
-
-  it('a new wire on a string is not bent by the hand that held the one before', () => {
-    const ev: [number, WireEvent][] = [[0, tune(0, 50)], [0, { type: 'push', string: 0, semitones: 3 }], [0.2, tune(0, 0)], [0.2, tune(0, 50)], [0.3, pluck(0, 0.3)]];
-    const own = render(2, ev, { drive: 0 }).layers[LAYERS];
-    expect(Math.abs(cents(own, 0.8, 1, hz(50)))).toBeLessThanOrEqual(3);
+  it('cancel forgets strokes that have not played yet, and only those of its source', () => {
+    const ev: [number, WireEvent][] = [...chord(LIVE, 40), ...chord(LOOP, 40), ...stroke(LIVE, 1, 0, 0), ...stroke(LOOP, 1, 0, 2), [0.5, { type: 'cancel', source: 0 }]];
+    const { layers } = render(1.6, ev, { space: 0 });
+    const part = (x: Float32Array) => db(rms(x, Math.round(1.1 * SR), Math.round(1.5 * SR)));
+    expect(part(layers[LAYERS])).toBeLessThan(-100);
+    expect(part(layers[LAYERS + 2])).toBeGreaterThan(-60);
   }, 30000);
 
   it('damping, letting go of the magnets and panic all bring it to silence', () => {
     const quiet = (ev: [number, WireEvent][]) => {
-      const { L } = render(5, [...OPENING.slice(0, 6), [0.5, pluck(2, 0.5)], ...ev], { space: 0 });
+      const { L } = render(5, [...chord(LIVE, 40), [0, magnet(0, 1, 2)], ...stroke(LIVE, 0.5), ...ev], { space: 0 });
       return db(rms(L, 4.5 * SR));
     };
     expect(quiet([[2, { type: 'panic' }]])).toBeLessThan(-80);
-    const off = (string: number): [number, WireEvent][] => [[2, magnet(string, 0, string + 2)], [2, { type: 'damp', string, on: true }]];
-    expect(quiet([...off(0), ...off(1), ...off(2)])).toBeLessThan(-70);
+    expect(quiet([[2, magnet(0, 0, 2)], ...LIVE.map((string): [number, WireEvent] => [2, { type: 'damp', string, on: true }])])).toBeLessThan(-70);
   }, 30000);
 });

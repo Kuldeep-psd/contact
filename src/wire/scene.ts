@@ -3,21 +3,28 @@ import { narrow } from '../device';
 import { Pace } from '../pace';
 import { even, view } from '../stage';
 import { WIRES } from './events';
-import { FULL_VERT, GROUND_FRAG, MAGNET_FRAG, MAGNET_VERT, POST_FRAG, POST_VERT, SHOW_FRAG, WIRE_FRAG, WIRE_VERT } from './shaders';
+import { FULL_VERT, GROUND_FRAG, SHOW_FRAG, THING_FRAG, THING_VERT, WIRE_FRAG, WIRE_VERT } from './shaders';
+import { U } from './start';
+import type { Layout } from './wires';
 
-/** A wire as it is drawn, in stage units. `hand` is 1 when pointed at, 2 when held up. `swing` how far it swings as plucked, `sing` as a magnet holds it on harmonic `n`. */
-export interface WireLook { ax: number; ay: number; bx: number; by: number; hand: number; at: number; aside: number; swing: number; n: number; sing: number; heat: number }
-export interface PostLook { x: number; y: number; hand: number }
-/** `turn` is the way its wire runs, `pull` how strongly it pulls now. */
-export interface MagnetLook { x: number; y: number; turn: number; colour: [number, number, number]; there: number; pull: number; hand: number }
+/**
+ * A wire as it is drawn, in stage units. `hint` is how much it shines as the pick hovers by, `wound` whether it is a coil,
+ * `there` how much of it shows. `swing` how far it swings as plucked, `sing` as a magnet holds it on harmonic `n`.
+ * The kick is the pick's last: where along it, how far, how long ago, and its glint.
+ */
+export interface WireLook {
+  ax: number; ay: number; bx: number; by: number; thick: number; hint: number; wound: number; there: number;
+  swing: number; n: number; sing: number; heat: number; at: number; kick: number; age: number; flash: number;
+}
+/** A solid thing: see KIND. `turn` in radians, `size` half its width. `more` is what its kind needs. */
+export interface ThingLook {
+  x: number; y: number; turn: number; size: number; kind: number; hand: number; lift: number; there: number;
+  tint: [number, number, number, number]; more: [number, number, number, number];
+}
 
-const POSTS = WIRES * 2 + 2;
-const MAGNETS = 10;
-export const THICK = narrow ? 3.4 : 4.2;
-export const POST = narrow ? 8.5 : 10.5;
-export const MAGNET = narrow ? 17 : 21;
+const THINGS = 64;
 
-/** Draws the slate, and the wires, posts and magnets on it. Holds no musical state. */
+/** Draws the slate and the felt, and the wires and things on it. Holds no musical state. */
 export class Scene {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -26,15 +33,16 @@ export class Scene {
   private readonly pace = new Pace(narrow);
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
   private readonly uniforms = {
-    uRes: { value: new THREE.Vector2(1, 1) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uTime: { value: 0 }, uHot: { value: 0 },
+    uRes: { value: new THREE.Vector2(1, 1) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uTime: { value: 0 }, uHot: { value: 0 }, uUnit: { value: U },
     uLamp: { value: new THREE.Vector3() }, uFill: { value: new THREE.Vector3() }, uAmp: { value: new THREE.Vector3() }, uGround: { value: this.target.texture },
     uWires: { value: Array.from({ length: WIRES }, () => new THREE.Vector4()) }, uHeat: { value: new Float32Array(WIRES) },
+    uCentre: { value: new THREE.Vector2() }, uFelt: { value: new THREE.Vector2() }, uArc: { value: new THREE.Vector2() }, uSockets: { value: new THREE.Vector4() }, uShake: { value: new THREE.Vector4() },
   };
-  private readonly wires = this.instances({ aEnds: 4, aShape: 4, aWave: 4 }, WIRES + 1);
-  private readonly posts = this.instances({ aPost: 4 }, POSTS);
-  private readonly magnets = this.instances({ aMagnet: 4, aMark: 4, aPull: 4 }, MAGNETS);
+  private readonly wires = this.instances({ aEnds: 4, aShape: 4, aWave: 4, aKick: 4 }, WIRES + 3);
+  private readonly under = this.instances({ aPlace: 4, aKind: 4, aTint: 4, aMore: 4 }, THINGS);
+  private readonly over = this.instances({ aPlace: 4, aKind: 4, aTint: 4, aMore: 4 }, THINGS);
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, layout: Layout) {
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // Colours in the shaders are already display values.
     const look = (vertexShader: string, fragmentShader: string, shadow = 0) =>
@@ -48,12 +56,18 @@ export class Scene {
     };
     add(this.ground, full, look(FULL_VERT, GROUND_FRAG));
     add(this.scene, full, look(FULL_VERT, SHOW_FRAG));
+    add(this.scene, this.under.quads, look(THING_VERT, THING_FRAG, 1));
+    add(this.scene, this.under.quads, look(THING_VERT, THING_FRAG));
     add(this.scene, this.wires.quads, look(WIRE_VERT, WIRE_FRAG, 1));
-    add(this.scene, this.posts.quads, look(POST_VERT, POST_FRAG, 1));
-    add(this.scene, this.magnets.quads, look(MAGNET_VERT, MAGNET_FRAG, 1));
+    add(this.scene, this.over.quads, look(THING_VERT, THING_FRAG, 1));
     add(this.scene, this.wires.quads, look(WIRE_VERT, WIRE_FRAG));
-    add(this.scene, this.posts.quads, look(POST_VERT, POST_FRAG));
-    add(this.scene, this.magnets.quads, look(MAGNET_VERT, MAGNET_FRAG));
+    add(this.scene, this.over.quads, look(THING_VERT, THING_FRAG));
+    const u = this.uniforms;
+    const rad = (deg: number) => (deg * Math.PI) / 180;
+    u.uCentre.value.set(layout.centre.x, layout.centre.y);
+    u.uFelt.value.set(...layout.felt);
+    u.uArc.value.set(rad(layout.arc[0]), rad(layout.arc[1]));
+    u.uSockets.value.set(...(layout.sockets.map(rad) as [number, number, number, number]));
   }
 
   private instances(names: Record<string, number>, most: number) {
@@ -81,8 +95,11 @@ export class Scene {
     this.renderer.setRenderTarget(null);
   }
 
-  /** `lights` are where the lamp, the fill and the amp are, in stage units, with their heights. */
-  draw(dt: number, time: number, hot: number, lights: [number, number, number][], wires: WireLook[], posts: PostLook[], magnets: MagnetLook[]) {
+  /**
+   * `lights` are where the lamp, the fill and the amp are, in stage units, with their heights. `shake` is how hard each
+   * socket's felt is shaking. `under` lie below the wires, `over` above them.
+   */
+  draw(dt: number, time: number, hot: number, lights: [number, number, number][], shake: number[], wires: WireLook[], under: ThingLook[], over: ThingLook[]) {
     const { uniforms } = this;
     uniforms.uTime.value = time % 1000;
     uniforms.uHot.value = hot;
@@ -90,26 +107,29 @@ export class Scene {
     uniforms.uLamp.value.set(...lamp);
     uniforms.uFill.value.set(...side);
     uniforms.uAmp.value.set(...amp);
+    uniforms.uShake.value.set(shake[0] ?? 0, shake[1] ?? 0, shake[2] ?? 0, shake[3] ?? 0);
     uniforms.uWires.value.forEach((v, i) => {
       const w = wires[i];
       if (w) v.set(w.ax, w.ay, w.bx, w.by);
       uniforms.uHeat.value[i] = w?.heat ?? 0;
     });
-    const fill = ({ quads, rows, most }: typeof this.wires, some: unknown[], put: (i: number) => number[][]) => {
-      const count = Math.min(most, some.length);
+    const fill = ({ quads, rows, most }: typeof this.wires, count: number, put: (i: number) => number[][]) => {
+      count = Math.min(most, count);
       for (let i = 0; i < count; i++) put(i).forEach((v, k) => rows[k].array.set(v, i * rows[k].itemSize));
       for (const row of rows) row.needsUpdate = true;
       quads.instanceCount = count;
     };
-    fill(this.wires, wires, (i) => {
+    fill(this.wires, wires.length, (i) => {
       const w = wires[i];
-      return [[w.ax, w.ay, w.bx, w.by], [THICK, w.hand, w.at, w.aside], [w.swing, w.n, w.sing, w.heat]];
+      return [[w.ax, w.ay, w.bx, w.by], [w.thick, w.hint, w.wound, w.there], [w.swing, w.n, w.sing, w.heat], [w.at, w.kick, w.age, w.flash]];
     });
-    fill(this.posts, posts, (i) => [[posts[i].x, posts[i].y, POST, posts[i].hand]]);
-    fill(this.magnets, magnets, (i) => {
-      const m = magnets[i];
-      return [[m.x, m.y, m.turn, MAGNET], [...m.colour, m.there], [m.pull, m.hand, 0, 0]];
-    });
+    const things = (set: typeof this.under, list: ThingLook[]) =>
+      fill(set, list.length, (i) => {
+        const t = list[i];
+        return [[t.x, t.y, t.turn, t.size], [t.kind, t.hand, t.lift, t.there], t.tint, t.more];
+      });
+    things(this.under, under);
+    things(this.over, over);
     // Before drawing, since it wipes the canvas.
     if (this.pace.step(dt)) this.resize();
     this.renderer.render(this.scene, this.camera);

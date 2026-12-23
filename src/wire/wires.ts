@@ -1,20 +1,8 @@
-import { SOURCES } from '../synth/instrument';
-import type { Tempo } from '../tempo';
 import type { Kept } from '../timeline';
 import type { Tuning } from '../tuning';
-import { PULSES } from './events';
 
-/** A wire between two posts, in stage units. `slot` is the string that sounds it, and `pitch` its note. */
-export interface Wire {
-  ax: number;
-  ay: number;
-  bx: number;
-  by: number;
-  slot: number;
-  pitch: number;
-}
-
-export const lengthOf = (w: { ax: number; ay: number; bx: number; by: number }) => Math.hypot(w.bx - w.ax, w.by - w.ay);
+type Ends = { ax: number; ay: number; bx: number; by: number };
+export const lengthOf = (w: Ends) => Math.hypot(w.bx - w.ax, w.by - w.ay);
 
 /**
  * The note a length is nearest, as real strings have it: half as long is an octave higher. `root` is the length of the
@@ -35,23 +23,11 @@ export function snap(length: number, root: number, ladder: Tuning, least: number
   return { step: best, pitch, length: lengthFor(pitch) };
 }
 
-/** Where a move from p to q crosses the wire, as a part of its length from a, or undefined if it does not. */
-export function crossing(w: { ax: number; ay: number; bx: number; by: number }, px: number, py: number, qx: number, qy: number) {
-  const [ux, uy, vx, vy] = [w.bx - w.ax, w.by - w.ay, qx - px, qy - py];
-  const d = ux * vy - uy * vx;
-  if (Math.abs(d) < 1e-9) return undefined;
-  const [wx, wy] = [px - w.ax, py - w.ay];
-  const t = (wx * vy - wy * vx) / d;
-  const u = (wx * uy - wy * ux) / d;
-  // Not on the posts themselves.
-  return t > 0.01 && t < 0.99 && u >= 0 && u <= 1 ? t : undefined;
-}
-
-/** How far a point is from the wire, and where along it the nearest point is. */
-export function nearest(w: { ax: number; ay: number; bx: number; by: number }, x: number, y: number) {
+/** How far a point is from a wire, and where along it the nearest point is. */
+export function nearest(w: Ends, x: number, y: number) {
   const [dx, dy] = [w.bx - w.ax, w.by - w.ay];
   const t = Math.max(0, Math.min(1, ((x - w.ax) * dx + (y - w.ay) * dy) / (dx * dx + dy * dy || 1)));
-  return { t, far: Math.hypot(w.ax + dx * t - x, w.ay + dy * t - y), side: (dx * (y - w.ay) - dy * (x - w.ax)) / (Math.hypot(dx, dy) || 1) };
+  return { t, far: Math.hypot(w.ax + dx * t - x, w.ay + dy * t - y) };
 }
 
 /**
@@ -71,74 +47,168 @@ export const harmonicAt = (t: number) => NODES.reduce((a, b) => (Math.abs(b.t - 
 /** Semitones a harmonic is above the note itself. */
 export const above = (n: number) => 12 * Math.log2(n);
 
-/** A magnet on a wire, which makes it sing by itself. `at` is where along it. */
-export interface Magnet extends Kept {
-  wire: Wire;
-  at: number;
-  n: number;
-  /** A place in PULSES. */
-  pulse: number;
-  /** Pulses let go of, counting from its start. */
-  count: number;
+// ---- Chords ----
+
+/** A chord's wires as parts of its root's length: root, fifth and octave, a power chord. */
+export const PARTS = [1, 2 / 3, 1 / 2];
+/** Semitones each is above the root: what those lengths sound. */
+export const RISE = PARTS.map((p) => -12 * Math.log2(p));
+/** Where along a chord the pick is, and so which of its wires it meets. */
+export type Zone = 'chug' | 'chord' | 'two' | 'one';
+/** Which wires each zone reaches: 0 is the root, 1 the fifth, 2 the octave. */
+export const REACH: Record<Zone, number[]> = { chug: [0, 1, 2], chord: [0, 1, 2], two: [0, 1], one: [0] };
+
+/** Where the chords hang from, in stage units and degrees. */
+export interface Layout {
+  centre: { x: number; y: number };
+  /** The felt's inner and outer radius, and the angles it runs between. */
+  felt: [number, number];
+  arc: [number, number];
+  sockets: number[];
+  /** The radius a chord's wires begin at, on its plate. */
+  start: number;
+  /** Wires apart at the plate, and at the tip of the octave. */
+  splay: [number, number];
+  /** How far from a chord still counts as over it, and how near the root's tip is its peg. */
+  near: number;
+  peg: number;
 }
 
-const MOST = SOURCES - 2;
-/** A still magnet comes round once a bar, for the Sound panel. */
-const BAR = 4;
-/** How much of its time a pulse sings for: enough to be a note, short enough to be a chug. */
-export const SHARE = 0.58;
-
-export class Magnets {
-  readonly list: Magnet[] = [];
-  constructor(private readonly tempo: Tempo) {}
-
-  /** Puts one on, on the next sixteenth, and returns the oldest if there was no room for both. */
-  add(wire: Wire, at: number, beat: number, pulse = 0) {
-    const gone = this.list.length === MOST ? this.list.shift() : undefined;
-    let slot = 0;
-    while (this.list.some((m) => m.slot === slot)) slot++;
-    const node = harmonicAt(at);
-    const m: Magnet = { slot, wire, at: node.t, n: node.n, pulse, start: 0, beats: BAR, count: 0, mute: false, solo: false };
-    this.time(m, beat);
-    this.list.push(m);
-    return { m, gone };
-  }
-  remove(m: Magnet) {
-    const at = this.list.indexOf(m);
-    if (at >= 0) this.list.splice(at, 1);
-  }
-
-  /** Starts it again on the grid of its pulse, from this beat. */
-  time(m: Magnet, beat: number) {
-    const every = PULSES[m.pulse] || 0.25;
-    m.beats = PULSES[m.pulse] || BAR;
-    m.start = Math.ceil(beat / every - 1e-9) * every;
-    m.count = 0;
-  }
-  /** Goes on to its next pace. */
-  turn(m: Magnet, beat: number) {
-    m.pulse = (m.pulse + 1) % PULSES.length;
-    this.time(m, beat);
-  }
-  /** The beat its next pulse comes on. */
-  next(m: Magnet) {
-    return m.start + m.count * m.beats;
-  }
-  /** Skips the pulses that should have come before this beat, while nobody was here to hear them. */
-  skip(beat: number) {
-    for (const m of this.list) {
-      m.start -= Math.max(0, Math.ceil((m.start - beat) / m.beats)) * m.beats;
-      m.count = Math.max(0, Math.ceil((beat - m.start) / m.beats));
-    }
-  }
-  /** Calls back for every pulse due by this time, with its beat and how many seconds it sings for. Still ones have none. */
-  due(until: number, pulse: (m: Magnet, beat: number, seconds: number) => void) {
-    for (const m of this.list) {
-      if (!PULSES[m.pulse]) continue;
-      for (; this.tempo.timeAt(this.next(m)) <= until; m.count++) {
-        const beat = this.next(m);
-        pulse(m, beat, this.tempo.timeAt(beat + m.beats * SHARE) - this.tempo.timeAt(beat));
-      }
-    }
-  }
+/** One chord: three wires from one plate. `length` is its root's, `pitch` its root's note. */
+export interface Chord {
+  socket: number;
+  length: number;
+  pitch: number;
 }
+
+/** The way a socket's chord runs, the way across it towards its root's side, and where its wires begin. */
+export function frame(l: Layout, socket: number) {
+  const a = (l.sockets[socket] * Math.PI) / 180;
+  const d = { x: Math.cos(a), y: Math.sin(a) };
+  const n = { x: -d.y, y: d.x };
+  return { d, n, o: { x: l.centre.x + d.x * l.start, y: l.centre.y + d.y * l.start } };
+}
+
+/** How far to the side of the chord's middle each wire lies, `s` along it. */
+export const aside = (l: Layout, length: number, s: number) => l.splay[0] + ((l.splay[1] - l.splay[0]) * s) / (length / 2);
+
+/** The three wires of a chord of this length, as stage ends: root, fifth, octave. */
+export function strands(l: Layout, socket: number, length: number): Ends[] {
+  const { d, n, o } = frame(l, socket);
+  const rate = (l.splay[1] - l.splay[0]) / (length / 2);
+  return PARTS.map((part, k) => {
+    const side = 1 - k;
+    const [ux, uy] = [d.x + side * rate * n.x, d.y + side * rate * n.y];
+    const u = Math.hypot(ux, uy);
+    const [ax, ay] = [o.x + side * l.splay[0] * n.x, o.y + side * l.splay[0] * n.y];
+    return { ax, ay, bx: ax + (ux / u) * length * part, by: ay + (uy / u) * length * part };
+  });
+}
+
+/** What is `s` along a chord: its felt, one of its zones, its peg, or past it. */
+export function zoneAt(l: Layout, length: number, s: number, felt: number): Zone | 'peg' | undefined {
+  if (s < felt) return 'chug';
+  if (s < length * PARTS[2]) return 'chord';
+  if (s < length * PARTS[1]) return 'two';
+  if (s < length - l.peg) return 'one';
+  if (s < length + l.peg) return 'peg';
+  return undefined;
+}
+
+/** The chord a point is over, if any, how far along it, and how far from its wires. */
+export function over(l: Layout, chords: Chord[], x: number, y: number) {
+  let best: { chord: Chord; s: number; off: number; side: number } | undefined;
+  for (const c of chords) {
+    const { d, n, o } = frame(l, c.socket);
+    const [px, py] = [x - o.x, y - o.y];
+    const s = px * d.x + py * d.y;
+    const side = px * n.x + py * n.y;
+    if (s < -l.near || s > c.length + l.near) continue;
+    // The band its wires cover here: the root's side always, the octave's only as far as it reaches.
+    const w = aside(l, c.length, Math.max(0, s));
+    const top = s < c.length * PARTS[2] ? -w : s < c.length * PARTS[1] ? 0 : w;
+    const off = Math.max(0, side - w, top - side, -s, s - c.length);
+    if (off < l.near && (!best || off < best.off)) best = { chord: c, s, off, side };
+  }
+  return best;
+}
+
+// ---- Strokes ----
+
+/** Strokes a beat at each pace: eighths, sixteenths and tremolo. */
+export const PACES = [2, 4, 8];
+export const PACE_NAMES = ['Eighths', 'Sixteenths', 'Tremolo'];
+export const BAR = 4;
+/** Seconds between one wire of a stroke and the next. */
+export const SPREAD = 0.006;
+
+/** One stroke that met the wires, as data: which chord and where, and how it was played. `s` is a part of the chord's length. */
+export interface Stroke {
+  beat: number;
+  socket: number;
+  zone: Zone;
+  scratch: boolean;
+  accent: boolean;
+  down: boolean;
+  /** Strokes a beat it was played at. */
+  per: number;
+  s: number;
+}
+
+/** Down on the beat and the "and", up between: every second stroke of the grid. */
+export const downAt = (k: number) => k % 2 === 0;
+
+/** Plucks a stroke makes: which wires, in order, how hard, and how muted. Downstrokes go root first. */
+export function plucks(st: Pick<Stroke, 'zone' | 'scratch' | 'accent' | 'down'>, force = 0.62) {
+  const wires = REACH[st.zone];
+  const order = st.down ? wires : [...wires].reverse();
+  const hard = (st.accent ? 1 : force) * (st.down ? 1 : 0.85);
+  const mute = st.scratch ? 1 : st.zone === 'chug' ? 0.8 : 0;
+  return order.map((wire, i) => ({ wire, delay: i * SPREAD, force: hard, mute }));
+}
+
+/**
+ * What the pedal keeps, pressed at `beat` after these strokes: whole bars, from the first stroke after the last full bar of
+ * silence, and up to now. Pressed in the first beat of a bar that has nothing in it yet, it keeps up to the bar line just
+ * passed; otherwise the bar it is in, which is played through first. One, two or four bars: three become four, and more
+ * than four the last four. `to` is the bar line it ends on, which may be still to come.
+ */
+export function keeping(strokes: { beat: number }[], beat: number) {
+  const before = strokes.filter((s) => s.beat <= beat + 1e-9);
+  if (!before.length) return undefined;
+  const bars = new Set(before.map((s) => Math.floor(s.beat / BAR + 1e-9)));
+  const bar = Math.floor(beat / BAR + 1e-9);
+  // A riff played and then left is kept as well: whole bars of silence at its end are not.
+  let last = bar;
+  while (!bars.has(last)) last--;
+  let from = last;
+  while (bars.has(from - 1)) from--;
+  let to = last + 1;
+  // Played up to the bar line just passed, and pressed after the first beat of this one: this bar is part of it too.
+  if (last === bar - 1 && beat - bar * BAR >= 1) to = bar + 1;
+  if (to - from > 4) from = to - 4;
+  if (to - from === 3) to++;
+  return { from, to };
+}
+
+/** A loop the pedal kept: its strokes, from `start`, come round every `beats`, played from `begin` on. */
+export interface Loop extends Kept {
+  strokes: Stroke[];
+  begin: number;
+}
+
+/** The strokes of a loop that fall after beat `from` and up to `to`, at the beats they play on. */
+export function due(loop: Pick<Loop, 'start' | 'beats' | 'begin' | 'strokes'>, from: number, to: number) {
+  const out: Stroke[] = [];
+  const low = Math.max(from, loop.begin - 1e-9);
+  if (to <= low) return out;
+  for (let k = Math.floor((low - loop.start) / loop.beats); loop.start + k * loop.beats <= to; k++)
+    for (const s of loop.strokes) {
+      const beat = loop.start + k * loop.beats + (s.beat - loop.start);
+      if (beat > low && beat <= to) out.push({ ...s, beat });
+    }
+  return out.sort((a, b) => a.beat - b.beat);
+}
+
+/** Where in its round a loop is at a beat, as a beat of its own first time round. */
+export const within = (loop: Pick<Loop, 'start' | 'beats'>, beat: number) => loop.start + ((((beat - loop.start) % loop.beats) + loop.beats) % loop.beats);
