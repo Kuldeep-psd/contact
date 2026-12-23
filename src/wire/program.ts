@@ -26,7 +26,7 @@ type Ends = { ax: number; ay: number; bx: number; by: number };
 /** What a hand has hold of. `down` is where it came down in the window, `last` where it was a moment ago, on the stage. */
 type Hand = { from: Point; down: Point; last: Point; at: number; x: number; y: number; moved: boolean; trail: Dot[] } & (
   | { has: 'ground'; across: boolean }
-  | { has: 'strum'; forming?: Ends }
+  | { has: 'strum' }
   | { has: 'line'; strum: Strum }
   | { has: 'wire'; wire: Wire; t: number; aside: number; lifted: boolean; was: Ends }
   | { has: 'post'; wire: Wire; end: 'a' | 'b'; was: Ends }
@@ -378,6 +378,8 @@ export function wire(shell: Shell): Program {
       ? h.has === 'ground' ? 'draw' : h.has === 'strum' ? 'strum' : h.has === 'line' ? 'line' : h.has === 'wire' && !h.lifted ? 'push' : 'hold'
       : !over ? 'draw' : 'magnet' in over ? 'magnet' : 'strum' in over ? 'line' : 'end' in over ? 'end' : 'wire';
   };
+  /** The strum a hand would keep if let go of now. */
+  const forming = (h: Hand) => (h.has === 'strum' ? keepable(h.trail, wires, 60 / tempo.bpm, clock()) : undefined);
   /** How hard a sweep plucks: by how fast it crosses, in stage units a second. */
   const force = (speed: number) => clamp((speed / 2600) ** 0.7, 0.12, 1);
   /** Plucks every wire the move from `a` to `b` crosses. */
@@ -445,8 +447,6 @@ export function wire(shell: Shell): Program {
     // A hand cannot pass through a wire without playing it. Shift draws across them.
     if (h.has === 'strum' || (h.has === 'ground' && !h.across)) {
       if (strum(last, p, seconds) && h.has === 'ground') hands.set(e.pointerId, (h = { ...h, has: 'strum' }));
-      // Gone back and forth enough, it shows the strum it would keep.
-      if (h.has === 'strum') h.forming = keepable(h.trail, wires, 60 / tempo.bpm, now);
       return showCursor();
     }
     if (!h.moved) return;
@@ -505,7 +505,7 @@ export function wire(shell: Shell): Program {
       }
       case 'strum': {
         // Strummed back and forth and let go of, it keeps going.
-        const kept = up && keepable(h.trail, wires, 60 / tempo.bpm, clock());
+        const kept = up && forming(h);
         if (!kept) break;
         const s = hold(kept, kept.rate, kindNow(), beatNow());
         told = { text: `${cap(KINDS[s.kind])} strum kept, ${RATE_NAMES[s.rate]}`, till: clock() + 1.8 };
@@ -559,6 +559,8 @@ export function wire(shell: Shell): Program {
         }
       }
     }
+    // What is under it now, so that what it says and how it looks is right before it moves again.
+    if (e.pointerType !== 'touch') over = under(e);
     showCursor();
   };
   canvas.onpointerup = letGoOf;
@@ -684,7 +686,7 @@ export function wire(shell: Shell): Program {
     const key = [...keys.values()].at(-1);
     if (key) return tuning.spell(key.pitch);
     for (const h of hands.values()) {
-      if (h.has === 'strum') return h.forming ? 'Let go, and it keeps strumming' : '';
+      if (h.has === 'strum') return forming(h) ? 'Let go, and it keeps strumming' : '';
       if (h.has === 'ground' && h.moved && lengthOf({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }) >= LEAST) return tuning.describe(snapped({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }).pitch).name;
       if (h.has === 'post' || h.has === 'wire') return tuning.describe(h.wire.pitch).name;
       if (h.has === 'magnet') return tuning.describe(h.magnet.wire.pitch + above(h.magnet.n)).name;
@@ -692,7 +694,9 @@ export function wire(shell: Shell): Program {
     const strum = pointed && !('wire' in pointed) ? pointed : over && 'strum' in over ? over.strum : undefined;
     if (strum) {
       const is = `${cap(KINDS[strum.kind])} strum, ${RATE_NAMES[strum.rate]}.`;
-      return pointed === strum ? `${is} Its round mark changes how it strikes` : `${is} Click to ${strum.mute ? 'bring it back' : 'silence it'}, scroll for its pace`;
+      return pointed === strum
+        ? `${is} Its round mark makes it ${KINDS[(strum.kind + 1) % KINDS.length]}, its × takes it away`
+        : `${is} Click to ${strum.mute ? 'bring it back' : 'silence it'}, scroll for its pace`;
     }
     if (over && 'magnet' in over) {
       const m = over.magnet;
@@ -878,9 +882,11 @@ export function wire(shell: Shell): Program {
           grown: clamp((now - its.born) / 0.45), u: shuttle(s, hit, beat), tail: shuttle(s, hit, beat - (0.04 * tempo.bpm) / 60), flash: heard && hit.length ? Math.exp(-since * 9) : 0, seed: its.seed,
         };
       });
-      // What a hand strumming back and forth would keep, if let go of now.
-      for (const h of hands.values())
-        if (h.has === 'strum' && h.forming) strummed.push({ ...h.forming, kind: kindNow(), there: 0.5, hand: 0, grown: 1, u: -9, tail: -9, flash: 0, seed: 0.3 });
+      // What a hand strumming back and forth would keep, if let go of now: none once it has held still too long.
+      for (const h of hands.values()) {
+        const line = forming(h);
+        if (line) strummed.push({ ...line, kind: kindNow(), there: 0.5, hand: 0, grown: 1, u: -9, tail: -9, flash: 0, seed: 0.3 });
+      }
       const looked: MagnetLook[] = magnets.list.map((m) => {
         const h = [...hands.values()].find((h) => h.has === 'magnet' && h.magnet === m);
         const at = h?.has === 'magnet' && h.away ? { x: h.x, y: h.y } : placeOf(m);
@@ -894,9 +900,15 @@ export function wire(shell: Shell): Program {
       const { scale } = even.frame();
       for (const [m, sign] of signs) {
         const { x, y } = even.shown(placeOf(m).x, placeOf(m).y);
-        // Clear of the magnet, which is to be pressed as well: above it if there is room, otherwise below.
-        const room = y > 90;
-        sign.style.translate = `${x.toFixed(1)}px ${(y + (room ? -MAGNET * scale - 44 : MAGNET * scale + 10)).toFixed(1)}px`;
+        // Clear of the magnet and of its wire, which are to be pressed as well: off the wire's upper side if there is room, otherwise its lower.
+        const w = m.wire;
+        const long = Math.hypot(w.bx - w.ax, w.by - w.ay) || 1;
+        let [nx, ny] = [(w.by - w.ay) / long, (w.ax - w.bx) / long];
+        if (ny > 0) [nx, ny] = [-nx, -ny];
+        const far = MAGNET * scale + 2 + 26 * Math.abs(nx) + 14 * Math.abs(ny);
+        const room = y + ny * far > 60;
+        if (!room) [nx, ny] = [-nx, -ny];
+        sign.style.translate = `${(x + nx * far).toFixed(1)}px ${(y + ny * far - 28).toFixed(1)}px`;
         sign.classList.toggle('under', !room);
         sign.classList.toggle('off', !gains[m.slot + 2]);
       }

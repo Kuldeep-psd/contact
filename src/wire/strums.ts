@@ -16,6 +16,8 @@ const WINDOW_BEATS = 4;
 /** How much harder a pass from where it began is than one back: down strokes lead. */
 export const DOWN = 0.8;
 export const UP = 0.56;
+/** Seconds a hand may hold still after its last pass and, let go, still keep the strum. */
+export const STILL = 1.2;
 
 /**
  * A strum that keeps going by itself: a line across the wires, gone over from end to end and back in time. It plays the
@@ -87,7 +89,7 @@ export function keepable(trail: Dot[], wires: Ends[], beatSeconds: number, now =
     }
     used.unshift(p);
   }
-  if (used.length < PASSES || now - trail[used.at(-1)!.to].t > 1.2) return undefined;
+  if (used.length < PASSES || now - trail[used.at(-1)!.to].t > STILL) return undefined;
   const dots = trail.slice(used[0].from, used.at(-1)!.to + 1);
   // The way they mostly went, and how far each way.
   const n = dots.length;

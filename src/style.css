@@ -206,7 +206,7 @@ body[data-program='wire'] #readout.coach { font-size: 18px; color: var(--ink-sof
 #magnet-signs .quiet { opacity: 0.45; }
 #magnet-signs .quiet.off { opacity: 0.3; }
 :is(#strum-kind, #magnet-signs .mark)[data-kind='ring']::before { box-sizing: border-box; background: radial-gradient(circle, #fff6e6 0 26%, transparent 34%); border: 2px solid #ffdcae; box-shadow: 0 0 5px #ffb46a99; }
-:is(#strum-kind, #magnet-signs .mark)[data-kind='chug']::before { background: radial-gradient(circle at 40% 35%, #9a8371, #5a483a 60%, #3a2e25); box-shadow: 0 0 2px 1px #6b564688; }
+:is(#strum-kind, #magnet-signs .mark)[data-kind='chug']::before { background: radial-gradient(circle at 40% 35%, #c4ab95, #85705e 60%, #5a483a); box-shadow: 0 0 2px 1px #8a725e88; }
 :is(#strum-kind, #magnet-signs .mark)[data-kind='scratch']::before { background: repeating-linear-gradient(135deg, #b4b8bd 0 1.5px, #4c5057 1.5px 3.5px); }
 :is(#strum-kind, #magnet-signs .mark)[data-kind='slide']::before { background: radial-gradient(circle at 35% 30%, #fff, #c9ecff 30%, #6aa3c8 75%, #2e5a78); box-shadow: -1px 0 0 #ff7d9a77, 1px 0 0 #6fd8ff77; }
 #ink canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: crosshair; }

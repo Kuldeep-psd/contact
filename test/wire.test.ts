@@ -281,6 +281,9 @@ describe('the wire engine', () => {
     const level = (ev: [number, WireEvent][]) => db(rms(render(4, [[0, tune(0, 45)], ...ev, [0.5, magnet(0, 2, 2)]]).layers[LAYERS + 2], 3 * SR));
     const stilled = level([[0.1, pluck(0, 0.1)], [0.3, { type: 'damp', string: 0, on: true }]]);
     expect(Math.abs(stilled - level([]))).toBeLessThan(3);
+    // Or one a palm-muted chug has just struck.
+    const muted = level([[0.1, { ...pluck(0, 0.1), kind: 1 } as WireEvent]]);
+    expect(Math.abs(muted - level([]))).toBeLessThan(3);
   }, 30000);
 
   it('a wire put back on the string it had while that still sounds, as when a file is opened, sings again', () => {

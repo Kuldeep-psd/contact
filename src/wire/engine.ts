@@ -181,7 +181,7 @@ class Str implements Sounder {
   /** 0 ringing freely to 1 held still. */
   private damp = 0;
   /** How still the way it was last struck holds it: a palm on it, or a hand across it. */
-  private mute = 0;
+  mute = 0;
   /** Semitones it is still below its note, gliding up from where a slide struck it. */
   private glide = 0;
   private slid = 0;
@@ -630,8 +630,9 @@ export class WireEngine implements Instrument<WireEvent> {
         }
         s!.source = e.source;
         s!.id = e.id;
-        // A key let go of may have left it held still: a magnet frees it.
+        // A key let go of, or a palm, may have left it held still: a magnet frees it.
         s!.damped = false;
+        if (!e.pulsed) s!.mute = 0;
         if (!e.pulsed) s!.gate = 1;
         if (s!.base) s!.wake();
         return;
