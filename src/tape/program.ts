@@ -233,8 +233,9 @@ export function tape(shell: Shell): Program {
     }
     return best;
   }
-  /** The loop whose far roller is at a point on the stage. */
-  const endAt = (x: number, y: number) => tapes.find((t) => Math.hypot(x - DECK.head - run(t.beats), y - laneY(t.slot)) < DECK.r);
+  /** The loop whose far roller is at a point on the stage: on it, on the tape round it, or just beyond, within its own lane. */
+  const endAt = (x: number, y: number) =>
+    tapes.find((t) => Math.abs(y - laneY(t.slot)) < DECK.pitch / 2 && Math.hypot(x - DECK.head - run(t.beats), y - laneY(t.slot)) < DECK.r + DECK.tape * 1.5);
   let overEnd = false;
   const showCursor = () => {
     const h = [...hands.values()].at(-1);
