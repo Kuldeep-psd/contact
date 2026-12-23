@@ -7,6 +7,7 @@ import type { Program, Shell } from './program';
 import { silk } from './silk/program';
 import { tape } from './tape/program';
 import type { ProgramId } from './synth/worklet';
+import { wire } from './wire/program';
 
 /** Every program there is. Each is made the first time it is chosen. */
 export const PROGRAMS: Record<ProgramId, { name: string; about: string; sky: string; make: (shell: Shell) => Program }> = {
@@ -17,4 +18,5 @@ export const PROGRAMS: Record<ProgramId, { name: string; about: string; sky: str
   ink: { name: 'Ink', about: 'Drop it and stir. Tones that blend', sky: '#dfe6ea', make: ink },
   gears: { name: 'Gears', about: 'Turn it. Beats from teeth', sky: '#101012', make: gears },
   tape: { name: 'Tape', about: 'Cut it. Loops that drift', sky: '#1c130e', make: tape },
+  wire: { name: 'Wire', about: 'Draw it. Steel that sings', sky: '#0e1013', make: wire },
 };

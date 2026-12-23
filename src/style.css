@@ -115,6 +115,22 @@ body[data-program='tape'] {
   color: var(--ink);
   color-scheme: dark;
 }
+body[data-program='wire'] {
+  --ink: #eceef1;
+  --ink-soft: #a9b0ba;
+  --haze: #1b1f25;
+  --haze-deep: #2a3039;
+  --seed: #ffb46a;
+  --line: #4a515c;
+  --panel: #0b0d10;
+  --panel-up: #191d23;
+  --panel-ink: #eceef1;
+  --panel-soft: #9aa2ad;
+  --chip: #1b1f25;
+  --chip-up: #2c323b;
+  color: var(--ink);
+  color-scheme: dark;
+}
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #0a1c22; }
 body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
@@ -163,6 +179,17 @@ body.drawn { background: var(--panel); }
 #material[data-material='wood']::before { background: radial-gradient(circle at 35% 30%, #c08a58, #6d4325 70%); }
 #material[data-material='metal']::before { background: radial-gradient(circle at 35% 30%, #fff, #b9c0cc 40%, #4b5468 85%); }
 
+#wire canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: crosshair; }
+#wire canvas:focus-visible { outline: 3px solid #ffb46a; outline-offset: -3px; }
+#wire canvas[data-cursor='wire'], #wire canvas[data-cursor='magnet'] { cursor: grab; }
+#wire canvas[data-cursor='end'] { cursor: move; }
+#wire canvas[data-cursor='push'], #wire canvas[data-cursor='hold'] { cursor: grabbing; }
+#wire canvas[data-cursor='strum'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' fill='none'%3E%3Ccircle cx='18' cy='18' r='14' stroke='%23eceef1' stroke-opacity='.5' stroke-width='2.5'/%3E%3Ccircle cx='18' cy='18' r='6.5' fill='%23ffb46a' stroke='%230b0d10' stroke-width='1.6'/%3E%3C/svg%3E") 18 18, crosshair; }
+#wire .names { position: absolute; inset: 0; pointer-events: none; }
+#wire .names span { position: absolute; left: 0; top: 0; font-size: 15px; font-weight: 600; line-height: 1; color: #d9dde3; text-shadow: 0 0 4px #000, 0 0 10px #000; }
+#wire .names .tonic { font-weight: 700; color: #ffb46a; }
+#wire-off { padding: 0 8px; }
+#wire-off::before { display: none; }
 #ink canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: crosshair; }
 #ink canvas:focus-visible { outline: 3px solid #2b5f9e; outline-offset: -3px; }
 #ink canvas[data-cursor='stir'] { cursor: grabbing; }
@@ -248,7 +275,7 @@ body:not(.watching) #trails i { display: none; }
 #streams button::after { inset: -12px -8px 0; }
 #streams button.under::after { inset: 0 -8px -12px; }
 /* These float with what they belong to. */
-#parts button, #pins button, #streams button, #inks button, #wheels button, #tapes button { left: 0; top: 0; box-shadow: 0 1px 6px #0006; }
+#parts button, #pins button, #streams button, #inks button, #wheels button, #tapes button, #magnet-signs button { left: 0; top: 0; box-shadow: 0 1px 6px #0006; }
 #wheels button { transform: translate(-50%, 0); }
 #rod-off { padding: 0 8px; }
 #rod-off::before { display: none; }
