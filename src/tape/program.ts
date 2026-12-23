@@ -15,7 +15,7 @@ import { MADE, own, SAMPLES, type By, type Made, type Sample } from './samples';
 import { Scene, type LaneLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { FIRST, START } from './start';
-import { cut, insert, kept, lay, LONGEST, lift, opened, pieceAt, print, sound, splices, tape as loop, type Piece, type Tape } from './tapes';
+import { cut, insert, kept, lay, LONGEST, lift, opened, pieceAt, print, resized, sound, splices, tape as loop, type Piece, type Tape } from './tapes';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#tape canvas')!;
 const badges = document.getElementById('tapes')!;
@@ -40,6 +40,8 @@ type Hand = { down: { x: number; y: number }; from: { x: number; y: number }; x:
   | { has: 'ground'; does: 'new' | 'cut'; lane: number; beats: number }
   | { has: 'tape'; tape: Tape; does: 'hold' | 'drag'; speed: number; pace: number }
   | { has: 'piece'; tape: Tape; piece: Piece; index: number }
+  /** The far roller of a loop, dragged to make it longer or shorter: its pieces as they were, and how far the hand is from the roller. */
+  | { has: 'end'; tape: Tape; pieces: Piece[]; dx: number }
 );
 
 /** Loops of tape that you put sounds on, cut and hold. Each goes round by itself, as long as it is. */
@@ -231,9 +233,12 @@ export function tape(shell: Shell): Program {
     }
     return best;
   }
+  /** The loop whose far roller is at a point on the stage. */
+  const endAt = (x: number, y: number) => tapes.find((t) => Math.hypot(x - DECK.head - run(t.beats), y - laneY(t.slot)) < DECK.r);
+  let overEnd = false;
   const showCursor = () => {
     const h = [...hands.values()].at(-1);
-    canvas.dataset.cursor = h ? (h.has === 'ground' ? (h.does === 'cut' ? 'cut' : 'make') : 'hold') : hover && hover !== 'ground' ? 'tape' : 'make';
+    canvas.dataset.cursor = h ? (h.has === 'ground' ? (h.does === 'cut' ? 'cut' : 'make') : h.has === 'end' ? 'end' : 'hold') : overEnd ? 'end' : hover && hover !== 'ground' ? 'tape' : 'make';
   };
   /** Cuts every tape the stroke from one point to the next goes across. */
   function slash(a: { x: number; y: number }, b: { x: number; y: number }) {
@@ -258,7 +263,11 @@ export function tape(shell: Shell): Program {
     const { x, y } = even.at(e);
     const base = { down: { x: e.clientX, y: e.clientY }, from: { x, y }, x, y, moved: false, last: { x, y, t: clock() } };
     const on = under(x, y, e.pointerType === 'touch');
-    if (on) {
+    const end = endAt(x, y);
+    if (end) {
+      hands.set(e.pointerId, { ...base, has: 'end', tape: end, pieces: end.pieces, dx: DECK.head + run(end.beats) - x });
+      say(`Tape ${end.slot + 1}: ${end.beats} beats`);
+    } else if (on) {
       hands.set(e.pointerId, { ...base, has: 'tape', tape: on.tape, does: 'hold', speed: 0, pace: 0 });
       // A finger on a tape brakes it.
       hold(on.tape, 0);
@@ -278,6 +287,7 @@ export function tape(shell: Shell): Program {
       if (e.pointerType === 'touch') return;
       const on = under(x, y);
       hover = on ? { tape: on.tape, u: on.u } : 'ground';
+      overEnd = !!endAt(x, y);
       return showCursor();
     }
     const now = clock();
@@ -307,7 +317,17 @@ export function tape(shell: Shell): Program {
       }
     }
     const hand = hands.get(e.pointerId)!;
-    if (hand.has === 'ground' && hand.moved) {
+    if (hand.has === 'end') {
+      // Whole beats, from the pieces it had when it was taken hold of, so making it shorter and then longer loses nothing.
+      const t = hand.tape;
+      const beats = reach(x + hand.dx);
+      if (hand.moved && beats !== t.beats) {
+        t.pieces = resized(hand.pieces, beats);
+        t.beats = beats;
+        refresh(t);
+        say(`Tape ${t.slot + 1}: ${beats} beats`);
+      }
+    } else if (hand.has === 'ground' && hand.moved) {
       if (hand.does === 'cut') {
         slash(last, { x, y });
         blade = { ax: hand.from.x, ay: hand.from.y, bx: x, by: y, at: now };
@@ -349,7 +369,7 @@ export function tape(shell: Shell): Program {
         refresh(from);
         if (onto) say(`That loop is as long as it can be`);
       } else say(`Tape ${from.slot + 1}: ${from.beats} beats`);
-    } else if (!gone && (h.does === 'new' || !h.moved)) {
+    } else if (h.has === 'ground' && !gone && (h.does === 'new' || !h.moved)) {
       make(h.lane, h.moved ? h.beats : reach(h.x), current);
       say(`${named(current)}, ${tapes.at(-1)!.beats} beats`);
     }
@@ -364,6 +384,7 @@ export function tape(shell: Shell): Program {
   canvas.onpointercancel = lift_;
   canvas.onpointerleave = () => {
     hover = undefined;
+    overEnd = false;
   };
   canvas.oncontextmenu = (e) => e.preventDefault();
 

@@ -83,6 +83,19 @@ export function insert(t: Tape, piece: Piece, u: number) {
   return true;
 }
 
+/** The pieces of a loop made `beats` long: longer, its last piece runs on; shorter, its end is trimmed off. */
+export function resized(pieces: Piece[], beats: number) {
+  let left = Math.max(LEAST, Math.min(LONGEST, beats));
+  const out: Piece[] = [];
+  for (const p of pieces) {
+    if (left <= 0) break;
+    out.push({ ...p, beats: Math.min(p.beats, left) });
+    left -= p.beats;
+  }
+  if (left > 0) out[out.length - 1].beats += left;
+  return out;
+}
+
 /** Puts a sample on a piece, from its start. A shorter one comes round again; of a longer one, the tape takes the first part. */
 export function lay(t: Tape, index: number, sample: string) {
   Object.assign(t.pieces[index], { sample, from: 0, lost: undefined });
