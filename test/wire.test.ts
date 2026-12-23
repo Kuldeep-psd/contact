@@ -129,28 +129,6 @@ describe('kept strums', () => {
     expect(Math.abs(kept.ay - 200)).toBeLessThan(5);
     expect(across(kept, wires).map((h) => h.wire.slot)).toEqual([0, 1, 2]);
   });
-  it('keeps the path the hand went along, bends and all, not a straight line', () => {
-    // An arc: down in the middle, up at the ends, gone over back and forth four times.
-    const dots: Dot[] = [];
-    for (let p = 0; p < 4; p++)
-      for (let i = 0; i <= 20; i++) {
-        const k = p % 2 ? 1 - i / 20 : i / 20;
-        dots.push({ x: 40 + 320 * k, y: 120 + 160 * Math.sin(Math.PI * k), t: (p + i / 20) * 0.25 });
-      }
-    const kept = keepable(dots, wires, 0.5)!;
-    expect(kept.path.length).toBeGreaterThan(5);
-    expect(kept.path[0].x).toBeCloseTo(40, 0);
-    // Its middle is where the hand's was, far off the line between its ends.
-    const middle = kept.path.reduce((a, b) => (Math.abs(b.x - 200) < Math.abs(a.x - 200) ? b : a));
-    expect(middle.y).toBeGreaterThan(270);
-    // It strikes each wire where the arc crossed it.
-    const hit = across(kept, wires);
-    expect(hit.map((h) => h.wire.slot)).toEqual([0, 1, 2]);
-    expect(hit[1].t * 400).toBeGreaterThan(270);
-    expect(hit[0].t * 400).toBeLessThan(hit[1].t * 400);
-    // A path that crosses a wire twice strikes it once, where it first did.
-    expect(across({ path: [{ x: 50, y: 100 }, { x: 150, y: 100 }, { x: 50, y: 300 }] }, wires).length).toBe(1);
-  });
   it('does not keep back and forth that crosses no wire, or that stopped long before it was let go', () => {
     expect(keepable(strumming(5, 0.2, 400, 600), wires, 0.5)).toBeUndefined();
     expect(keepable(strumming(5, 0.2), wires, 0.5, 5)).toBeUndefined();
@@ -170,7 +148,7 @@ describe('kept strums', () => {
   it('lands each pass on the grid of its pace, going down and up in turn', () => {
     const tempo = new Tempo(120);
     const ss = new Strums(tempo);
-    const s = ss.add([{ x: 40, y: 200 }, { x: 360, y: 200 }], 1, 0, 3.1, 0);
+    const s = ss.add({ ax: 40, ay: 200, bx: 360, by: 200 }, 1, 0, 3.1, 0);
     expect(s.start).toBe(3.5);
     const got: [number, boolean][] = [];
     ss.due(tempo.timeAt(5), (_, beat, down) => got.push([beat, down]));
@@ -209,7 +187,7 @@ describe('kept strums', () => {
     const tempo = new Tempo();
     const ss = new Strums(tempo);
     const ms = new Magnets(tempo, () => ss.list);
-    for (let k = 0; k < 3; k++) ss.add([{ x: 0, y: 0 }, { x: 1, y: 1 }], 0, 0, 0, k);
+    for (let k = 0; k < 3; k++) ss.add({ ax: 0, ay: 0, bx: 1, by: 1 }, 0, 0, 0, k);
     const { m } = ms.add(wire(0, 0, 100, 0), 0.5, 0);
     expect(m.slot).toBe(3);
   });

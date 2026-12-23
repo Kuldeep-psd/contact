@@ -10,13 +10,12 @@ export interface WireLook { ax: number; ay: number; bx: number; by: number; hand
 export interface PostLook { x: number; y: number; hand: number }
 /** `turn` is the way its wire runs, `pull` how strongly it pulls now. */
 export interface MagnetLook { x: number; y: number; turn: number; colour: [number, number, number]; there: number; pull: number; hand: number }
-/** A kept strum along its path: `u` is where along it the shuttle is, 0 at a, and `tail` where it was a moment ago; `flash` how lately it struck. */
-export interface StrumLook { path: { x: number; y: number }[]; kind: number; there: number; hand: number; grown: number; u: number; tail: number; flash: number; seed: number }
+/** A kept strum: `u` is where along it the shuttle is, 0 at a, and `tail` where it was a moment ago; `flash` how lately it struck. */
+export interface StrumLook { ax: number; ay: number; bx: number; by: number; kind: number; there: number; hand: number; grown: number; u: number; tail: number; flash: number; seed: number }
 
 const POSTS = WIRES * 2 + 2;
 const MAGNETS = 10;
-/** Pieces of kept strums' paths: nine strums of up to forty points. */
-const STRUMS = 9 * 40;
+const STRUMS = 9;
 export const THICK = narrow ? 3.4 : 4.2;
 export const POST = narrow ? 8.5 : 10.5;
 export const MAGNET = narrow ? 17 : 21;
@@ -37,7 +36,7 @@ export class Scene {
   private readonly wires = this.instances({ aEnds: 4, aShape: 4, aWave: 4 }, WIRES + 1);
   private readonly posts = this.instances({ aPost: 4 }, POSTS);
   private readonly magnets = this.instances({ aMagnet: 4, aMark: 4, aPull: 4 }, MAGNETS);
-  private readonly strums = this.instances({ aEnds: 4, aLook: 4, aMove: 4, aPath: 4 }, STRUMS);
+  private readonly strums = this.instances({ aEnds: 4, aLook: 4, aMove: 4 }, STRUMS);
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
@@ -116,20 +115,9 @@ export class Scene {
       const m = magnets[i];
       return [[m.x, m.y, m.turn, MAGNET], [...m.colour, m.there], [m.pull, m.hand, 0, 0]];
     });
-    // Each strum drawn a piece of its path at a time, every piece knowing how far along the whole it lies.
-    const pieces = strums.flatMap((s) => {
-      const out: { s: StrumLook; a: { x: number; y: number }; b: { x: number; y: number }; off: number }[] = [];
-      let off = 0;
-      for (let i = 1; i < s.path.length; i++) {
-        const [a, b] = [s.path[i - 1], s.path[i]];
-        out.push({ s, a, b, off });
-        off += Math.hypot(b.x - a.x, b.y - a.y);
-      }
-      return out.map((p) => ({ ...p, total: off }));
-    });
-    fill(this.strums, pieces, (i) => {
-      const { s, a, b, off, total } = pieces[i];
-      return [[a.x, a.y, b.x, b.y], [s.kind, s.there, s.hand, s.grown], [s.u, s.tail, s.flash, s.seed], [off, total, 0, 0]];
+    fill(this.strums, strums, (i) => {
+      const s = strums[i];
+      return [[s.ax, s.ay, s.bx, s.by], [s.kind, s.there, s.hand, s.grown], [s.u, s.tail, s.flash, s.seed]];
     });
     // Before drawing, since it wipes the canvas.
     if (this.pace.step(dt)) this.resize();

@@ -1,13 +1,10 @@
 import type { Tempo } from '../tempo';
 import type { Kept } from '../timeline';
-import { crossing, nearest } from './wires';
+import { crossing } from './wires';
 
 type Ends = { ax: number; ay: number; bx: number; by: number };
 /** A point a hand passed through, in stage units, and when, in seconds. */
 export type Dot = { x: number; y: number; t: number };
-export type P = { x: number; y: number };
-/** The most points a kept strum's path has. */
-export const POINTS = 40;
 
 /** Beats one pass across takes, at each pace: once a beat, eighths, sixteenths. */
 export const RATES = [1, 0.5, 0.25] as const;
@@ -23,12 +20,10 @@ export const UP = 0.56;
 export const STILL = 1.2;
 
 /**
- * A strum that keeps going by itself: the path a hand strummed along, gone over from end to end and back in time. It
- * plays the wires it crosses, whatever they are now. Passes count from `start`; even ones go from a to b, unless `flip`.
- * a and b are the ends of its path.
+ * A strum that keeps going by itself: a line across the wires, gone over from end to end and back in time. It plays the
+ * wires it crosses, whatever they are now. Passes count from `start`; even ones go from a to b, unless `flip`.
  */
 export interface Strum extends Kept, Ends {
-  path: P[];
   /** A place in KINDS. */
   kind: number;
   /** A place in RATES. */
@@ -40,47 +35,41 @@ export interface Strum extends Kept, Ends {
   was?: { start: number; beats: number; flip: number };
 }
 
-/**
- * Where a hand's path turned back: each pass, as the first and last of its dots. A turn is where the way it goes, over
- * `least` units either side, reverses; a path that only bends, however far, is one pass.
- */
+/** Where a hand's path turned back: each pass, as the first and last of its dots. Moves shorter than `least` do not count. */
 export function turns(trail: Dot[], least = 16) {
-  if (!trail.length) return [];
-  // Points about half of `least` apart, as places in the trail.
-  const at = [0];
-  for (let i = 1; i < trail.length; i++) if (Math.hypot(trail[i].x - trail[at.at(-1)!].x, trail[i].y - trail[at.at(-1)!].y) >= least / 2) at.push(i);
-  if (at.at(-1) !== trail.length - 1) at.push(trail.length - 1);
-  const way = (i: number, j: number) => {
-    const [a, b] = [trail[at[i]], trail[at[j]]];
-    const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    return { x: (b.x - a.x) / d, y: (b.y - a.y) / d };
-  };
-  const cut: number[] = [];
-  let best = { i: -1, cos: -0.5 };
-  for (let i = 2; i < at.length - 2; i++) {
-    const [u, v] = [way(i - 2, i), way(i, i + 2)];
-    const cos = u.x * v.x + u.y * v.y;
-    // The sharpest point of each run of reversing ones.
-    if (cos < best.cos) best = { i, cos };
-    else if (cos >= -0.5 && best.i >= 0) {
-      cut.push(at[best.i]);
-      best = { i: -1, cos: -0.5 };
+  const out: { from: number; to: number }[] = [];
+  if (!trail.length) return out;
+  let from = 0;
+  let far = 0;
+  let dir: { x: number; y: number } | undefined;
+  for (let i = 1; i < trail.length; i++) {
+    const [s, f, p] = [trail[from], trail[far], trail[i]];
+    if (!dir) {
+      const d = Math.hypot(p.x - s.x, p.y - s.y);
+      if (d > least) dir = { x: (p.x - s.x) / d, y: (p.y - s.y) / d };
+      far = i;
+      continue;
+    }
+    const along = (q: Dot) => (q.x - s.x) * dir!.x + (q.y - s.y) * dir!.y;
+    if (along(p) >= along(f)) far = i;
+    else if (along(f) - along(p) > least) {
+      out.push({ from, to: far });
+      from = far;
+      far = i;
+      const d = Math.hypot(p.x - f.x, p.y - f.y);
+      dir = { x: (p.x - f.x) / d, y: (p.y - f.y) / d };
     }
   }
-  if (best.i >= 0) cut.push(at[best.i]);
-  const ends = [0, ...cut, trail.length - 1];
-  const out: { from: number; to: number }[] = [];
-  for (let k = 1; k < ends.length; k++) if (ends[k] > ends[k - 1]) out.push({ from: ends[k - 1], to: ends[k] });
-  const first = trail[0];
-  return out.length === 1 && !trail.some((d) => Math.hypot(d.x - first.x, d.y - first.y) > least) ? [] : out;
+  if (dir) out.push({ from, to: far });
+  return out;
 }
 
 const crosses = (w: Ends, a: { x: number; y: number }, b: { x: number; y: number }) => crossing(w, a.x, a.y, b.x, b.y) !== undefined;
 
 /**
  * Whether a hand that strummed back and forth, and has just let go, made a strum to keep: at least PASSES passes over the
- * wires, turning back each time, in the last WINDOW seconds. If so, the path of the pass that went over most of them, as
- * the hand went it, turned to go the way the hand first went, and the pace nearest theirs.
+ * wires, turning back each time, in the last WINDOW seconds. If so, the straight line they went along, from the end the
+ * hand started from, and the pace nearest theirs.
  */
 export function keepable(trail: Dot[], wires: Ends[], beatSeconds: number, now = trail.at(-1)?.t ?? 0) {
   const all = turns(trail);
@@ -101,72 +90,38 @@ export function keepable(trail: Dot[], wires: Ends[], beatSeconds: number, now =
     used.unshift(p);
   }
   if (used.length < PASSES || now - trail[used.at(-1)!.to].t > STILL) return undefined;
-  // The pass that went over most wires, or the longest of those, as the hand went, turned to go the way it first did.
-  const passes = used.map((p, i) => {
-    const dots = trail.slice(p.from, p.to + 1);
-    const path = tidy(i % 2 ? dots.reverse() : dots);
-    return { path, over: across({ path }, wires).length, long: lengths(path).at(-1)! };
-  });
-  const best = passes.reduce((a, b) => (b.over > a.over || (b.over === a.over && b.long > a.long) ? b : a));
-  if (!best.over) return undefined;
+  const dots = trail.slice(used[0].from, used.at(-1)!.to + 1);
+  // The way they mostly went, and how far each way.
+  const n = dots.length;
+  const mx = dots.reduce((a, d) => a + d.x, 0) / n;
+  const my = dots.reduce((a, d) => a + d.y, 0) / n;
+  let [xx, yy, xy] = [0, 0, 0];
+  for (const d of dots) [xx, yy, xy] = [xx + (d.x - mx) ** 2, yy + (d.y - my) ** 2, xy + (d.x - mx) * (d.y - my)];
+  const turn = 0.5 * Math.atan2(2 * xy, xx - yy);
+  const [ux, uy] = [Math.cos(turn), Math.sin(turn)];
+  const along = (d: { x: number; y: number }) => (d.x - mx) * ux + (d.y - my) * uy;
+  let [lo, hi] = [Infinity, -Infinity];
+  for (const d of dots) [lo, hi] = [Math.min(lo, along(d)), Math.max(hi, along(d))];
+  let line = { ax: mx + ux * lo, ay: my + uy * lo, bx: mx + ux * hi, by: my + uy * hi };
+  // Down is away from where the hand came down.
+  if (Math.abs(along(trail[0]) - lo) > Math.abs(along(trail[0]) - hi)) line = { ax: line.bx, ay: line.by, bx: line.ax, by: line.ay };
+  if (!wires.some((w) => crosses(w, { x: line.ax, y: line.ay }, { x: line.bx, y: line.by }))) return undefined;
   const each = (trail[used.at(-1)!.to].t - trail[used[0].from].t) / used.length;
-  return { path: best.path, ...endsOf(best.path), rate: paceOf(beatSeconds / Math.max(each, 1e-3)) };
-}
-
-/** The ends of a path, as a and b. */
-export const endsOf = (path: P[]): Ends => ({ ax: path[0].x, ay: path[0].y, bx: path.at(-1)!.x, by: path.at(-1)!.y });
-/** How far along a path each of its points is. */
-export function lengths(path: P[]) {
-  const out = [0];
-  for (let i = 1; i < path.length; i++) out.push(out[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
-  return out;
-}
-/** The shape a hand made, without its jitter: points no nearer than a few units, and at most POINTS of them. */
-export function tidy(dots: P[], least = 5) {
-  const out: P[] = [{ x: dots[0].x, y: dots[0].y }];
-  for (const d of dots.slice(1, -1)) if (Math.hypot(d.x - out.at(-1)!.x, d.y - out.at(-1)!.y) >= least) out.push({ x: d.x, y: d.y });
-  const last = dots.at(-1)!;
-  if (dots.length > 1) out.push({ x: last.x, y: last.y });
-  if (out.length <= POINTS) return out;
-  return Array.from({ length: POINTS }, (_, i) => out[Math.round((i * (out.length - 1)) / (POINTS - 1))]);
-}
-/** A path's points: its own, or a line's two ends. */
-const pointsOf = (s: { path: P[] } | Ends): P[] => ('path' in s ? s.path : [{ x: s.ax, y: s.ay }, { x: s.bx, y: s.by }]);
-/** Where two segments meet, as how far along each, or nothing if they are parallel. */
-function meet(a: P, b: P, c: P, d: P) {
-  const [ux, uy, vx, vy] = [b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y];
-  const den = ux * vy - uy * vx;
-  if (Math.abs(den) < 1e-9) return undefined;
-  const [wx, wy] = [c.x - a.x, c.y - a.y];
-  return { s: (wx * vy - wy * vx) / den, t: (wx * uy - wy * ux) / den };
-}
-/** How far a point is from a path. */
-export function farFrom(s: { path: P[] } | Ends, x: number, y: number) {
-  const path = pointsOf(s);
-  let least = Infinity;
-  for (let i = 1; i < path.length; i++) least = Math.min(least, nearest({ ax: path[i - 1].x, ay: path[i - 1].y, bx: path[i].x, by: path[i].y }, x, y).far);
-  return least;
+  return { ...line, rate: paceOf(beatSeconds / Math.max(each, 1e-3)) };
 }
 
 /** The place in RATES nearest so many passes a beat. */
 export const paceOf = (perBeat: number) =>
   RATES.reduce((best, r, i) => (Math.abs(Math.log2(perBeat * r)) < Math.abs(Math.log2(perBeat * RATES[best])) ? i : best), 0);
 
-/** The wires a strum crosses, the first time it does, with where along it (`u`, from a, 0..1) and where along each wire (`t`). */
-export function across<W extends Ends>(s: { path: P[] } | Ends, wires: W[]) {
-  const path = pointsOf(s);
-  const at = lengths(path);
-  const total = at.at(-1)! || 1;
+/** The wires a strum crosses, with where along it (`u`, from a) and where along each wire (`t`), from a to b. */
+export function across<W extends Ends>(s: Ends, wires: W[]) {
   const out: { wire: W; u: number; t: number }[] = [];
   for (const w of wires) {
-    const [wa, wb] = [{ x: w.ax, y: w.ay }, { x: w.bx, y: w.by }];
-    for (let i = 1; i < path.length; i++) {
-      const m = meet(wa, wb, path[i - 1], path[i]);
-      // Not on the posts themselves.
-      if (!m || m.s <= 0.01 || m.s >= 0.99 || m.t < 0 || m.t > 1) continue;
-      out.push({ wire: w, u: (at[i - 1] + (at[i] - at[i - 1]) * m.t) / total, t: m.s });
-      break;
-    }
+    const t = crossing(w, s.ax, s.ay, s.bx, s.by);
+    if (t === undefined) continue;
+    const u = crossing({ ax: s.ax, ay: s.ay, bx: s.bx, by: s.by }, w.ax, w.ay, w.bx, w.by) ?? 0.5;
+    out.push({ wire: w, u, t });
   }
   return out.sort((a, b) => a.u - b.u);
 }
@@ -189,10 +144,10 @@ export class Strums {
   readonly list: Strum[] = [];
   constructor(private readonly tempo: Tempo) {}
 
-  /** Begins one on the next step of its pace, along the path given. */
-  add(path: P[], rate: number, kind: number, beat: number, slot: number) {
+  /** Begins one on the next step of its pace, in the place given. */
+  add(line: Ends, rate: number, kind: number, beat: number, slot: number) {
     const beats = RATES[rate];
-    const s: Strum = { path, ...endsOf(path), slot, kind, rate, flip: 0, start: Math.ceil(beat / beats - 1e-9) * beats, beats, count: 0, mute: false, solo: false };
+    const s: Strum = { ...line, slot, kind, rate, flip: 0, start: Math.ceil(beat / beats - 1e-9) * beats, beats, count: 0, mute: false, solo: false };
     this.list.push(s);
     return s;
   }
