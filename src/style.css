@@ -217,12 +217,18 @@ body.drawn { background: var(--panel); }
 #gear-tray { position: absolute; inset: 0; pointer-events: none; }
 #gear-tray button {
   position: absolute; left: 0; top: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px; pointer-events: auto; touch-action: none; cursor: grab;
-  border-radius: 14px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-soft); transition: color 0.15s, background 0.15s;
+  border-radius: 14px; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: color-mix(in srgb, var(--ink) 45%, transparent); text-shadow: 0 -1px 0 #0009, 0 1px 0 #ffffff14; transition: color 0.15s;
 }
-#gear-tray button:hover { color: var(--ink); background: #ffffff08; }
+/* Being over one lifts and lights the gear itself, which is drawn. */
+#gear-tray button:hover { color: var(--ink-soft); }
 #gear-tray button[aria-pressed='true'] { color: #1a140c; }
 #gear-tray button[aria-pressed='true'] span { padding: 2px 9px; border-radius: 9px; background: #e3b86a; }
 #gear-tray button.carried { cursor: grabbing; }
+/* The readout teaching what is next is quieter than one saying what the hand does. */
+body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-soft); }
+@media (max-width: 700px) { body[data-program='gears'] #readout.coach { font-size: 14px; } }
+/* Above the tray. */
+@media (min-width: 701px) { body[data-program='gears'] #notices { bottom: calc(var(--drawer, 0px) + 150px); } }
 #gear-tray button:focus-visible { outline: 2px solid #e3b86a; outline-offset: -2px; }
 @media (max-width: 700px) { #gear-tray button { font-size: 11px; padding-bottom: 6px; } }
 #tape canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: copy; }

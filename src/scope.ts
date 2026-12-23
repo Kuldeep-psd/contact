@@ -55,13 +55,21 @@ class Track {
   private readonly canvas = el('canvas', { ariaHidden: 'true' }) as HTMLCanvasElement;
   private level = 0;
 
-  constructor(name: string, private readonly source: number, mixable: boolean, private readonly look: Look, private readonly colour = look.wave) {
+  constructor(public name: string, private readonly source: number, mixable: boolean, private readonly look: Look, private readonly colour = look.wave) {
     this.el = el('section', {}, el('h3', { textContent: name }));
     if (mixable) {
-      const button = (textContent: string, what: string) => el('button', { type: 'button', textContent, title: `${what} ${name.toLowerCase()}`, ariaLabel: `${what} ${name.toLowerCase()}`, className: what.toLowerCase() }) as HTMLButtonElement;
+      const button = (textContent: string, what: string) => el('button', { type: 'button', textContent, className: what.toLowerCase() }) as HTMLButtonElement;
       this.el.append((this.mute = button('M', 'Mute')), (this.solo = button('S', 'Solo')));
+      this.rename(name);
     }
     this.el.append(this.canvas);
+  }
+
+  /** Calls it something else, as a thing that has moved may now be. */
+  rename(name: string) {
+    this.name = name;
+    say(this.el.firstElementChild as HTMLElement, name);
+    for (const [b, what] of [[this.mute, 'Mute'], [this.solo, 'Solo']] as const) if (b) b.title = b.ariaLabel = `${what} ${name.toLowerCase()}`;
   }
 
   show(mute: boolean, solo: boolean, heard: boolean) {
@@ -194,8 +202,11 @@ export class Scope<K extends Kept = Kept> {
     if (track.solo) track.solo.onclick = () => this.onMix('solo', trail);
   }
 
-  /** Matches the tracks to the trails there are and to whether the wind is on, and the buttons to what is muted. `gains` is how loud each source is let through. */
-  show(list: K[], wind: { mute: boolean; solo: boolean } | null, gains: number[]) {
+  /**
+   * Matches the tracks to the trails there are and to whether the wind is on, and the buttons to what is muted. `gains` is how
+   * loud each source is let through, and `names` what each is called, if not by its number.
+   */
+  show(list: K[], wind: { mute: boolean; solo: boolean } | null, gains: number[], names?: (trail: K) => string) {
     for (const [trail, track] of this.trails)
       if (!list.includes(trail)) {
         track.el.remove();
@@ -215,6 +226,8 @@ export class Scope<K extends Kept = Kept> {
         const next = [...this.trails].filter(([t]) => t.slot > trail.slot).sort(([a], [b]) => a.slot - b.slot)[0];
         this.tracks.insertBefore(track.el, next?.[1].el ?? null);
       }
+      const name = names?.(trail) ?? `${this.look.kept} ${trail.slot + 1}`;
+      if (name !== track.name) track.rename(name);
       track.show(trail.mute, trail.solo, gains[trail.slot + 2] > 0);
     }
     this.wind.el.hidden = !wind;

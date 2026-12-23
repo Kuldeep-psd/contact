@@ -6,6 +6,7 @@ uniform vec2 uRes;
 uniform vec2 uFrom;
 uniform float uRatio;
 uniform float uSwing;
+uniform vec2 uStage;
 // How big the parts are drawn: 1 on a wide stage, less on a phone's.
 uniform float uUnit;
 // Not pow(x, 2.), which is undefined below 0.
@@ -26,6 +27,13 @@ const vec3 LAMP = vec3(1., .91, .78);
 float meet(float a, float b, float k) { vec2 v = max(vec2(a, b) + k, 0.); return length(v) + min(max(a, b) + k, 0.) - k; }
 // Two shapes joined, with a fillet of k where they meet.
 float join(float a, float b, float k) { float h = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, h) - k * h * (1. - h); }
+float box(vec2 p, vec2 h, float r) { vec2 d = abs(p) - h + r; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r; }
+// How much of the lamp falls on a place: a pool above the middle of the stage, and the view darkening towards its edges.
+float lamp(vec2 p) {
+  float pool = exp(-sq(length((p / uStage - vec2(.42, .34)) * vec2(.78, 1.05))) * 1.7);
+  float edge = 1. - .62 * smoothstep(.35, 1.15, length(((p - uFrom) / uRes - .5) * vec2(1.05, 1.25)));
+  return pool * edge;
+}
 `;
 
 export const FULL_VERT = /* glsl */ `
@@ -33,43 +41,73 @@ void main() { gl_Position = vec4(position.xy, 0., 1.); }
 `;
 
 /**
- * The plate everything stands on: dark blued steel, finely frosted, under a warm lamp at the top left. Along the bottom a
- * pocket is milled into it, which holds the gears still to be put on. It stands still, so it is drawn once.
+ * The plate everything stands on: blued steel grained with perlage, the overlapping circles a watchmaker brushes into a
+ * movement's plate, under a warm lamp. Along the bottom a pocket is milled into it, which holds the gears still to be put on.
+ * It stands still, so it is drawn once.
  */
 export const PLATE_FRAG = /* glsl */ `
 ${SHARED}
-// The pocket, as its corners, and the radius of its own.
+// The pocket, as its corners.
 uniform vec4 uTray;
 out vec4 colour;
 float pocket(vec2 p) {
   vec2 c = (uTray.xy + uTray.zw) * .5, h = (uTray.zw - uTray.xy) * .5;
-  float r = min(h.y, 40. * uUnit);
-  vec2 d = abs(p - c) - h + r;
-  return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r;
+  return box(p - c, h, min(h.y, 40. * uUnit));
+}
+// Circles laid row by row, each over those before it, and each brushed round its middle: the brushing catches the lamp in a bow.
+float perlage(vec2 p, float size) {
+  vec2 g = vec2(.62, .54) * size;
+  vec2 cell = floor(p / g);
+  float best = -1e9;
+  vec2 at = vec2(size);
+  for (int j = -1; j <= 1; j++)
+    for (int i = -1; i <= 1; i++) {
+      vec2 c = cell + vec2(float(i), float(j));
+      vec2 d = p - (c + vec2(.5 + .5 * mod(c.y, 2.), .5)) * g - (vec2(hash(c), hash(c + 7.1)) - .5) * size * .08;
+      float order = c.y * 4096. + c.x;
+      if (dot(d, d) < sq(size * .5) && order > best) { best = order; at = d; }
+    }
+  float r = length(at) / (size * .5);
+  float bow = sq(dot(at / max(length(at), 1e-4), LIGHT));
+  // Its edge, where it lies over the one before, is a fine bright line on the lit side.
+  float rim = smoothstep(.86, 1., r) * max(0., dot(at / max(length(at), 1e-4), -LIGHT));
+  return pow(bow, 3.) * (.3 + .7 * r) + rim * .25 + .1 * hash(floor(at * 3.) + best);
 }
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y * uRatio - gl_FragCoord.y) / uRatio + uFrom;
-  vec2 u = (p - uFrom) / uRes;
-  // Frosted: a fine grain, and a slow cloud in how it was blued.
+  float light = lamp(p);
   float grain = hash(floor(p * 1.4)) - .5;
   float cloud = noise(p / 260.) * .6 + noise(p / 90. + 7.) * .4;
-  vec3 base = mix(vec3(.062, .078, .096), vec3(.084, .100, .122), cloud);
-  // A lamp above the top left, and the plate falling away into the dark.
-  float pool = exp(-sq(length((p / vec2(1920., 1012.) - vec2(.4, .3)) * vec2(.8, 1.1))) * 1.8);
-  vec3 c = base * (.62 + 1.05 * pool) + LAMP * .045 * pool + grain * .016;
+  vec3 base = mix(vec3(.060, .074, .094), vec3(.080, .094, .118), cloud);
+  float pearl = perlage(p, 34. * uUnit);
+  vec3 c = base * (.48 + 1.5 * light) * (.97 + .07 * pearl) + LAMP * .025 * light * pearl + LAMP * .045 * sq(light) + grain * .012;
   if (uTray.z > uTray.x) {
     float d = pocket(p);
-    // Its floor is lower and darker; its top edge throws a shadow on it, and its bottom edge catches the lamp.
-    float inside = 1. - smoothstep(-.6, .6, d);
-    float shade = smoothstep(-22. * uUnit, 0., d) * smoothstep(0., -.3, d);
     vec2 e = vec2(1., 0.);
     vec2 grad = normalize(vec2(pocket(p + e.xy) - d, pocket(p + e.yx) - d) + 1e-6);
-    float lip = exp(-sq(d / (1.6 * uUnit)));
-    c = mix(c, c * .74 * (1. - .5 * shade * max(0., -dot(grad, LIGHT) * .7 + .5)), inside);
-    c += LAMP * .05 * lip * max(0., dot(grad, -LIGHT)) * smoothstep(1.5, -1.5, d);
-    c *= 1. - .35 * lip * max(0., dot(grad, LIGHT));
+    float inside = 1. - smoothstep(-.6, .6, d);
+    // Its floor is lower and darker, in the shadow of the wall the lamp is behind.
+    float wall = smoothstep(-16. * uUnit, 0., d) * max(0., -dot(grad, LIGHT) * .8 + .3);
+    vec3 floor_ = base * (.36 + .6 * light) * (.97 + .06 * perlage(p + 9., 22. * uUnit)) * (1. - .6 * wall);
+    c = mix(c, floor_, inside);
+    // The wall it was cut down with: the edge facing the lamp is lit, the one turned away dark.
+    float lip = exp(-sq(d / (1.8 * uUnit)));
+    c += LAMP * .16 * lip * max(0., dot(grad, -LIGHT)) * light * smoothstep(2., -1., d);
+    c *= 1. - .45 * lip * max(0., dot(grad, LIGHT));
   }
-  c *= 1. - .5 * smoothstep(.35, 1.15, length((u - .5) * vec2(1.05, 1.25)));
+  // Four blued screws hold the plate down at its corners, each in a polished countersink.
+  for (int i = 0; i < 4; i++) {
+    vec2 o = p - vec2(i % 2 == 0 ? 56. * uUnit : uStage.x - 56. * uUnit, i < 2 ? 96. * uUnit : uStage.y - 56. * uUnit);
+    float r = length(o) / uUnit;
+    if (r > 16.) continue;
+    vec2 n2 = o / max(length(o), 1e-4);
+    float sink = smoothstep(16., 14.5, r);
+    c = mix(c, base * .45 + LAMP * .3 * max(0., dot(n2, LIGHT)) * light, sink * smoothstep(11., 12., r));
+    vec3 sn = normalize(vec3(o / (11.5 * uUnit), .75));
+    vec3 screw = vec3(.09, .14, .34) * (.3 + .8 * max(0., dot(sn, KEY))) * (.6 + .6 * light) + LAMP * pow(max(0., dot(reflect(vec3(0., 0., -1.), sn), KEY)), 30.) * .7 * light;
+    screw *= 1. - .85 * smoothstep(1.5, .8, abs(dot(o / uUnit, normalize(vec2(1., float(i) - 1.5)))));
+    c = mix(c, screw, smoothstep(12., 11., r));
+  }
   colour = vec4(c + (hash(gl_FragCoord.xy) - .5) / 255., 1.);
 }
 `;
@@ -86,16 +124,18 @@ const GEAR = /* glsl */ `
 in vec4 aA;
 // How far it has turned, in turns; how many teeth it has; how far the striker's tip is pushed aside; how much of it is there.
 in vec4 aB;
-// The teeth snapped off, as bits; the tooth a hand is over, or -1; the radius of a ring a hand is sizing it to, or 0; what a hand has of it.
+// The teeth snapped off, as bits; the tooth a hand is over, or -1; the radius of the collar a hand is sizing it by, or 0; what a hand has of it.
 in vec4 aC;
 // Its colour among the eight, and how brightly the tooth that last struck shines.
 in vec4 aD;
 // That tooth; a tooth growing back, and for how long it has; the size of its teeth.
 in vec4 aE;
-// 0 a gear on the plate, 1 one in the pocket, 2 one being carried; how far it is lifted.
+// 0 a gear on the plate, 1 one in the pocket, 2 one being carried, 3 where a click would put one; how far it is lifted; a tooth just changed, and how long ago.
 in vec4 aF;
+// Whether it is held still; the radii of the sizes either side, or 0; whether it stands over another.
+in vec4 aG;
 out vec2 vOn;
-flat out vec4 vA, vB, vC, vD, vE, vF;
+flat out vec4 vA, vB, vC, vD, vE, vF, vG;
 `;
 
 /** How far the quad of a gear reaches past its teeth, in units, for its striker and its shadow. */
@@ -105,9 +145,9 @@ export const GEAR_VERT = /* glsl */ `
 ${SHARED}
 ${GEAR}
 void main() {
-  float reach = aA.z + ${REACH.toFixed(1)} * aE.w;
+  float reach = max(aA.z, max(aC.z, aG.y)) + ${REACH.toFixed(1)} * aE.w;
   vOn = position.xy * reach;
-  vA = aA; vB = aB; vC = aC; vD = aD; vE = aE; vF = aF;
+  vA = aA; vB = aB; vC = aC; vD = aD; vE = aE; vF = aF; vG = aG;
   gl_Position = place(aA.xy + vOn);
 }
 `;
@@ -116,13 +156,14 @@ export const GEAR_FRAG = /* glsl */ `
 ${SHARED}
 uniform float uShadow;
 in vec2 vOn;
-flat in vec4 vA, vB, vC, vD, vE, vF;
+flat in vec4 vA, vB, vC, vD, vE, vF, vG;
 out vec4 colour;
 
-// Sizes of the parts, in units before uUnit: the depth of a tooth, its half width at the root and at the tip, and the rim under them.
-const float DEPTH = 30., ROOT_W = 23., TIP_W = 15., RIM = 16.;
-// The striker: its block, how far above the tips it is, and its felt tip.
-const float BLOCK = 64., FELT = 9.;
+// Sizes of the parts, in units before uUnit: the depth of a tooth, its half width at the root, and the rim under the teeth.
+const float DEPTH = 32., ROOT_W = 18., RIM = 14.;
+// The striker: where its block is, up and to the left of the tips, and half its hammer's width and height.
+const vec2 BLOCK = vec2(-44., -46.);
+const float HEAD_W = 11., HEAD_H = 7.;
 
 float R, U, N;
 bool tray;
@@ -139,8 +180,8 @@ float slot(float n, float u) {
 bool gone(float k) { return mod(floor(vC.x / exp2(k)), 2.) > .5; }
 float bossR() { return max(19. * U, .2 * R); }
 // The web between the boss and the rim, which is turned lower than both: from where to where.
-vec2 web(float R) { return vec2(bossR() + 7. * U, R - DEPTH * U - max(RIM * U, .14 * R)); }
-float sunk(float r) { vec2 w = web(R); return w.y - w.x < 12. * U ? 1. : max(r - w.y, w.x - r); }
+vec2 web() { return vec2(bossR() + 6. * U, R - DEPTH * U - max(RIM * U, .12 * R)); }
+float sunk(float r) { vec2 w = web(); return w.y - w.x < 12. * U ? 1. : max(r - w.y, w.x - r); }
 
 // The gear's own shape, in units from its axle: below 0 inside. k is the tooth nearest. All teeth there if whole.
 float gear(vec2 q, out float k, bool whole) {
@@ -149,59 +190,60 @@ float gear(vec2 q, out float k, bool whole) {
   k = slot(N, u);
   float depth = DEPTH * U, root = R - depth;
   float d = (fract(u - pos(N, k) + .5) - .5) * TAU * r;
+  // A clock's tooth: full at its root, rounding in to its tip.
   float t = clamp((r - root) / depth, 0., 1.);
-  float w = mix(ROOT_W, TIP_W, pow(t, .8)) * U;
+  float w = ROOT_W * U * sqrt(max(0., 1. - sq(t * .87)));
   float top = R;
-  if (!whole && gone(k)) top = root + depth * (.14 + .06 * sin(k * 1.7 + vA.w) * d / (ROOT_W * U));
-  if (k == vE.y) top = mix(root + depth * .3, R, smoothstep(0., .2, vE.z));
-  float tooth = meet(abs(d) - w, r - top, 5. * U);
-  float s = join(r - root, tooth, 4.5 * U);
-  // Small round holes through its web, where it is big enough to have them.
-  float band = web(R).y - web(R).x;
-  if (band < 30. * U) return s;
-  float holes = R < 130. * U ? 3. : R < 165. * U ? 4. : 6.;
-  float a = (fract(u * holes + .5) - .5) * TAU / holes;
-  float window = length(vec2(r * sin(a), r * cos(a) - (web(R).x + web(R).y) * .5)) - band * .3;
-  return max(s, -window);
+  // One snapped off is cut down clean to a low stub.
+  if (!whole && gone(k)) top = root + depth * .13;
+  if (k == vE.y) top = mix(root + depth * .13, R, smoothstep(0., .2, vE.z));
+  float s = join(r - root, meet(abs(d) - w, r - top, 3.5 * U), 4. * U);
+  // Crossings: the web is cut away between spokes, as in a clock's wheels.
+  vec2 wb = web();
+  float band = wb.y - wb.x;
+  if (band < 24. * U) return s;
+  float n = R < 112. * U ? 3. : R < 160. * U ? 4. : 5.;
+  float a = (fract(u * n) - .5) * TAU / n;
+  float win = meet(abs(r - (wb.x + wb.y) * .5) - band * .5 + 4. * U, 6.5 * U - (TAU / (2. * n) - abs(a)) * r, 7. * U);
+  return max(s, -win);
 }
 
-// The felt rests on the rim between teeth, so that every tooth must push it aside.
-float tipY() { return -R + DEPTH * U + FELT * U * .82; }
-// The striker: a spring steel finger hanging from its block, bent at its tip by the tooth that pushes it.
-float finger(vec2 q, float bend) {
-  float top = -R - BLOCK * U + 10. * U, tip = tipY();
-  float t = clamp((q.y - top) / (tip - top), 0., 1.);
-  float x = q.x - bend * t * t;
-  return max(abs(x) - mix(4.4, 2.6, t) * U, max(top - q.y, q.y - tip));
+// The hammer rests on the rim between teeth, so that every tooth must push it aside.
+vec2 head(float bend) { return vec2(bend, -R + DEPTH * U - HEAD_H * U); }
+float hammer(vec2 q, float bend) { return box(q - head(bend), vec2(HEAD_W, HEAD_H) * U, 2.5 * U); }
+// The spring steel arm the hammer is on, from its block down to the rim, bent along its length by the tooth that pushes it.
+vec2 blockAt() { return vec2(0., -R) + BLOCK * U; }
+vec2 armFrom() { return blockAt(); }
+// How far along the arm a point is, 0 at the post to 1 at the hammer; how far to one side of it; and how far past its ends.
+vec3 arm(vec2 q, float bend) {
+  vec2 a = armFrom(), ab = head(0.) - vec2(0., HEAD_H * U) - a;
+  float L = length(ab);
+  vec2 dir = ab / L, n = vec2(-dir.y, dir.x);
+  float t = clamp(dot(q - a, dir) / L, 0., 1.);
+  vec2 p = q - a - vec2(bend * t * t, 0.);
+  return vec3(t, dot(p, n), max(-dot(p, dir), dot(p, dir) - L));
 }
-float felt(vec2 q, float bend) { return length(q - vec2(bend, tipY())) - FELT * U; }
-float block(vec2 q) {
-  vec2 d = abs(q - vec2(0., -R - BLOCK * U)) - vec2(24., 13.) * U + 4. * U;
-  return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - 4. * U;
-}
+float width(float t) { return mix(4.6, 2.8, t) * U; }
+float finger(vec2 q, float bend) { vec3 a = arm(q, bend); return max(abs(a.y) - width(a.x), a.z); }
+// The post it is screwed to.
+float block(vec2 q) { return length(q - blockAt()) - 13. * U; }
+float striker(vec2 q, float bend) { return min(min(finger(q, bend), hammer(q, bend)), block(q)); }
 
-const vec3 METALS[6] = vec3[6](
-  vec3(.50, .51, .55), // kick: dark iron
-  vec3(.88, .68, .38), // snare: brass
-  vec3(.80, .82, .85), // hat: bright steel
-  vec3(.78, .76, .68), // perc: nickel silver
-  vec3(.88, .50, .34), // 808: copper
-  vec3(.96, .80, .46)  // keys: gold
-);
+// Two steels and two gilts, so they belong to one movement: dark steel, yellow brass, bright steel, nickel, red gilt, gilt.
+const vec3 METALS[6] = vec3[6](vec3(.44, .46, .50), vec3(.84, .68, .42), vec3(.80, .82, .85), vec3(.68, .68, .66), vec3(.80, .56, .42), vec3(.90, .78, .52));
 
-// Light on turned metal: the lamp's broad light, a bright bar across the circles the lathe left, and a glint on edges that face it.
-vec3 lit(vec3 metal, vec3 n, vec2 q, float face, float dark) {
+// Light on metal. A turned face has the lathe's circles, which throw a bright bar across it; a polished one a broad soft sheen.
+vec3 lit(vec3 metal, vec3 n, vec2 q, float face, float turned) {
   float r = length(q);
   vec2 along = vec2(-q.y, q.x) / max(r, 1e-4);
   float across = max(0., 1. - sq(dot(along, LIGHT)));
-  // The circles themselves, finer than a pixel and not all alike.
-  float rings = .78 + .22 * hash(vec2(floor(r / U * 1.4), vA.w)) + .1 * (noise(vec2(r / U * .35, vA.w * 3.)) - .5);
+  float rings = mix(1., .8 + .2 * hash(vec2(floor(r / U * 1.4), vA.w)) + .1 * (noise(vec2(r / U * .35, vA.w * 3.)) - .5), turned);
   float near = smoothstep(-1.2, 1., -dot(q / max(R, 1.), LIGHT));
   float diff = max(0., dot(n, KEY));
-  vec3 c = metal * dark * (.1 + .3 * diff + .34 * near * face);
-  c += metal * LAMP * (pow(across, 5.) * .3 + pow(across, 30.) * .6 + pow(across, 250.) * .5) * rings * face * (.5 + .6 * near) * dark;
-  vec3 mirror = reflect(vec3(0., 0., -1.), n);
-  float spec = pow(max(0., dot(mirror, KEY)), 18.);
+  vec3 c = metal * (.1 + .3 * diff + .36 * near * face);
+  c += metal * LAMP * (pow(across, 4.) * .26 + pow(across, 18.) * .5 * turned + pow(across, 160.) * .15 * turned) * rings * face * (.5 + .6 * near);
+  c += metal * LAMP * .12 * (1. - turned) * face * smoothstep(-.6, 1., -dot(q / max(R, 1.), LIGHT));
+  float spec = pow(max(0., dot(reflect(vec3(0., 0., -1.), n), KEY)), 18.);
   c += mix(metal, vec3(1.), .45) * LAMP * spec * (1. - face) * 1.5;
   c *= mix(.55, 1., max(0., dot(n, KEY)) * (1. - face) + face);
   return c;
@@ -212,26 +254,24 @@ void main() {
   R = vA.z; U = vE.w; N = vB.y;
   tray = vF.x > .5 && vF.x < 1.5;
   bool carried = vF.x > 1.5;
+  bool preview = vF.x > 2.5;
   float px = 1. / uRatio;
   float there = vB.w;
   float hand = vC.w;
   float bend = vB.z;
   float lift = vF.y;
+  float held = vG.x;
   float kk;
 
   if (uShadow > .5) {
     // A soft shadow cast down and to the right, further for one that is lifted, and a dark line where it meets the plate.
-    vec2 off = vec2(.45, .75) * U * (7. + 26. * lift);
-    float blur = U * (9. + 22. * lift);
-    float s = gear(q - off, kk, false);
-    float a = (1. - smoothstep(-blur, blur, s)) * (.72 - .2 * lift);
-    float contact = 1. - smoothstep(-1. * U, 3.5 * U, gear(q - vec2(.6, 1.) * U * 2., kk, false));
-    a = max(a, contact * .55 * (1. - lift));
-    if (!tray) {
-      vec2 so = q - off * .9;
-      a = max(a, (1. - smoothstep(-2. * U, 6. * U, min(finger(so, bend), min(felt(so, bend), block(so))))) * .55);
-    }
-    colour = vec4(0., 0., 0., a * there * (carried ? .5 : 1.));
+    vec2 off = vec2(.45, .75) * U * (8. + 26. * lift);
+    float blur = U * (8. + 20. * lift);
+    float a = (1. - smoothstep(-blur, blur, gear(q - off, kk, false))) * (.78 - .2 * lift);
+    float contact = 1. - smoothstep(-.5 * U, 2. * U, gear(q - vec2(.6, 1.) * U * 2.5, kk, false));
+    a = max(a, contact * .7 * (1. - lift));
+    if (!tray) a = max(a, (1. - smoothstep(-2. * U, 5. * U, striker(q - off * .8, bend))) * .6);
+    colour = vec4(0., 0., 0., a * there * (preview ? .45 : 1.));
     return;
   }
 
@@ -239,128 +279,149 @@ void main() {
   vec3 metal = METALS[int(vA.w + .5)];
   float s = gear(q, kk, false);
   float k = kk;
-  // Its side, seen a little below its top face.
-  float side = gear(q - vec2(0., 4.5 * U), kk, false);
+  // Its side, seen a little below its top face: lit at the top, falling dark below.
+  vec2 drop = vec2(.18, 1.) * 7. * U;
+  float side = gear(q - drop, kk, false);
   vec3 c = vec3(0.);
   float cover = 1. - smoothstep(-px, px, min(s, side));
-  if (side < px && s > -px) c = metal * .16 * (.6 + .4 * smoothstep(-R, R, q.x));
+  if (side < px && s > -px) c = metal * mix(.34, .08, clamp(s / (7. * U), 0., 1.)) * (.7 + .3 * smoothstep(-R, R, -q.x));
+  float depth = DEPTH * U, root = R - depth;
   if (s < px) {
     // A chamfer round every edge, which catches the light.
     vec2 e = vec2(.8 * px, 0.);
     vec2 grad = normalize(vec2(gear(q + e.xy, kk, false) - s, gear(q + e.yx, kk, false) - s) + 1e-7);
-    float bev = 3.2 * U;
-    float bevel = 1. - smoothstep(0., bev, -s);
+    float bevel = 1. - smoothstep(0., 3. * U, -s);
     vec3 n = normalize(vec3(grad * bevel * 1.6, 1.));
-    vec3 top = lit(metal, n, q, 1. - bevel, 1.);
-    float depth = DEPTH * U, root = R - depth;
+    vec3 top = lit(metal, n, q, 1. - bevel, 0.);
     bool onTooth = r > root - 1.5 * U;
-    // The web is lower: its wall catches the light on the far side, and the rim shades it on the near.
+    // The web is lower and was turned: its wall catches the light on the far side, and the rim shades it on the near.
     float w = sunk(r);
     if (w < px) {
       vec2 e2 = vec2(.8 * px, 0.);
-      float wall = 1. - smoothstep(0., 2.6 * U, -w);
+      float wall = 1. - smoothstep(0., 2.4 * U, -w);
       vec2 wg = normalize(vec2(sunk(length(q + e2.xy)) - w, sunk(length(q + e2.yx)) - w) + 1e-7);
-      vec3 wn = normalize(vec3(-wg * wall * 1.6, 1.));
-      vec3 low = lit(metal, wn, q, 1. - wall, .78);
-      low *= .45 + .55 * smoothstep(-2. * U, -.5 * U, -sunk(length(q + LIGHT * 7. * U)));
+      vec3 low = lit(metal, normalize(vec3(-wg * wall * 1.6, 1.)), q, 1. - wall, 1.) * .8;
+      low *= .45 + .55 * smoothstep(-2. * U, -.5 * U, -sunk(length(q + LIGHT * 6. * U)));
       top = mix(top, low, 1. - smoothstep(-px, px, w));
     }
-    // A missing tooth's stub is broken, rough and duller.
-    // A missing tooth's stub is broken off: its top is torn, matte and pale.
-    if (onTooth && gone(k) && k != vE.y && r > root + depth * .02) top = mix(top, metal * (.22 + .08 * hash(floor(q / U * 2.))) + .02, .7);
-    // The tooth that just struck shines.
-    if (onTooth && k == vE.x) top += mix(metal, vec3(1.), .5) * LAMP * vD.w * .85 * smoothstep(root - 2. * U, R, r);
-    // The tooth a press would snap off is lit.
-    if (onTooth && k == vC.y && !gone(k)) top = top * 1.25 + mix(metal, vec3(1.), .5) * LAMP * .22;
-    // Beats are engraved on the rim, the first deepest.
-    float u = fract(vB.x - atan(q.x, -q.y) / TAU);
-    for (int j = 0; j < 4; j++) {
-      float b = float(j) * .25;
-      float dd = (fract(u - b + .5) - .5) * TAU * r;
-      float rad = root - RIM * U * .5;
-      float dot_ = length(vec2(dd, r - rad)) - (j == 0 ? 2.6 : 1.5) * U;
-      top *= 1. - .6 * (1. - smoothstep(-px, px, dot_));
+    if (onTooth) {
+      // A stub's top was cut fresh, and is brighter than the rest.
+      if (gone(k) && k != vE.y && r > root + depth * .02) top = mix(top, mix(metal, vec3(1.), .3) * (.4 + .3 * max(0., -dot(normalize(q), LIGHT))), .55);
+      // The tooth that just struck flares, and the one a hand just changed.
+      top += mix(metal, vec3(1.), .6) * LAMP * vD.w * (k == vE.x ? 1. : 0.) * smoothstep(root, R, r) * 1.1;
+      if (k == vF.z) top += LAMP * .55 * exp(-vF.w * 6.);
+      // The tooth a press would change is lit.
+      if (k == vC.y && !gone(k)) top = top * 1.4 + mix(metal, vec3(1.), .5) * LAMP * .28;
     }
+    // Every step is engraved on the rim, the beats longer, and one a dot.
+    float dk = (fract(fract(vB.x - atan(q.x, -q.y) / TAU) - pos(N, k) + .5) - .5) * TAU * r;
+    float rad = root - RIM * U * .5;
+    float beat = mod(pos(N, k) * 4. + .001, 1.) < .01 ? 1. : 0.;
+    float mark = k < .5 ? length(vec2(dk, r - rad)) - 2.4 * U : max(abs(dk) - mix(.55, .95, beat) * U, abs(r - rad) - mix(2.6, 4.4, beat) * U);
+    float cut = 1. - smoothstep(-px * .7, px * .7, mark);
+    top *= 1. - .62 * cut;
+    top += LAMP * .05 * (1. - smoothstep(-px, px, mark + .8 * U)) * (1. - cut);
     c = mix(c, top, 1. - smoothstep(-px, px, s));
   }
 
-  // The boss in the middle: turned, with an enamel line in its own colour, and the screw on the arbor.
+  // The boss in the middle, turned, and the jewel its arbor runs in, in its own colour: dark while a hand holds it still.
   float br = bossR();
   if (r < br + px) {
     float rim = 1. - smoothstep(0., 3. * U, br - r);
-    vec3 n = normalize(vec3(q / max(r, 1e-4) * rim * 1.4, 1.));
-    vec3 b = lit(metal * 1.05, n, q, 1. - rim, 1.15);
-    float enamel = abs(r - br * .68) - 1.6 * U;
-    b = mix(b, vD.rgb * (.75 + .35 * max(0., -dot(normalize(q + 1e-4), LIGHT))), (1. - smoothstep(-px, px, enamel)) * (tray ? 0. : .85));
-    float ar = br * .38;
-    if (r < ar + px) {
-      float arim = 1. - smoothstep(0., 2. * U, ar - r);
-      vec3 an = normalize(vec3(q / max(r, 1e-4) * arim * 1.5, 1.));
-      vec3 steel = lit(vec3(.72, .74, .78), an, q * 2., 1. - arim, 1.2) + vec3(.02);
-      float a = TAU * vB.x;
-      vec2 sq_ = mat2(cos(a), sin(a), -sin(a), cos(a)) * q;
-      float cut = max(abs(sq_.x) - 1.3 * U, abs(sq_.y) - ar * .8);
-      steel = mix(steel, vec3(.02), 1. - smoothstep(-px, px, cut));
-      b = mix(b, steel, 1. - smoothstep(-px, px, r - ar));
-    }
-    b *= 1. - .5 * (1. - smoothstep(0., 1.6 * U, abs(r - br)));
+    vec3 b = lit(metal * 1.04, normalize(vec3(q / max(r, 1e-4) * rim * 1.4, 1.)), q, 1. - rim, 1.);
+    float cr = br * .58;
+    // The chaton the jewel is set in: polished steel.
+    float crim = 1. - smoothstep(0., 2. * U, cr - r);
+    vec3 chaton = lit(vec3(.78, .80, .83), normalize(vec3(q / max(r, 1e-4) * crim * 1.6, 1.)), q * 2., 1. - crim, 0.) + vec3(.03);
+    b = mix(b, chaton, 1. - smoothstep(-px, px, r - cr));
+    float jr = cr * .64;
+    vec3 jn = normalize(vec3(q / jr, sqrt(max(0., 1. - dot(q, q) / (jr * jr))) + .25));
+    vec3 hue = tray ? vec3(.62, .10, .14) : vD.rgb;
+    // Deep in its colour, glowing on the side away from the lamp where the light comes through, with a sharp glint.
+    vec3 jewel = hue * (.16 + .4 * max(0., dot(jn, KEY))) + hue * .7 * smoothstep(.1, .9, dot(q / jr, -LIGHT)) * smoothstep(1., .6, length(q / jr));
+    jewel = jewel * (1. - .7 * held) + LAMP * pow(max(0., dot(reflect(vec3(0., 0., -1.), jn), KEY)), 60.) * 1.3;
+    b = mix(b, jewel, 1. - smoothstep(-px, px, r - jr));
+    b *= 1. - .45 * (1. - smoothstep(0., 1.4 * U, abs(r - br)));
     c = mix(c, b, 1. - smoothstep(-px, px, r - br));
   }
 
   // A stub a press would put back shows the tooth it would be.
   if (vC.y > -.5 && gone(vC.y) && !tray) {
     float ws = gear(q, kk, true);
-    if (kk == vC.y && r > R - DEPTH * U * 1.1) {
+    if (kk == vC.y && r > root - 2. * U) {
       float line = 1. - smoothstep(.5 * px, 1.6 * px, abs(ws));
       float fill = (1. - smoothstep(-px, px, ws)) * (1. - smoothstep(-px, px, s));
-      c = mix(c, vec3(1., .9, .72), max(line * .85, fill * .16));
-      cover = max(cover, max(line * .85, fill * .16));
+      float a = max(line * .9, fill * .32);
+      c = mix(c, vec3(1., .88, .66), a);
+      cover = max(cover, a);
     }
   }
-  // A ring that shows the size a hand is pulling it to.
+  // Near its edge, a collar shows where to take hold of it to size it, with faint rings at the sizes either side.
   if (vC.z > 0.) {
-    float line = 1. - smoothstep(.6 * px, 1.8 * px, abs(r - vC.z));
-    c = mix(c, vec3(.98, .92, .8), line * .55);
-    cover = max(cover, line * .55);
+    float band = abs(r - vC.z) - 1.4 * U;
+    float notch = abs((fract(atan(q.x, -q.y) / TAU * 12.) - .5) * TAU / 12. * r) - 1.2 * U;
+    float tick = max(notch, abs(r - vC.z - 4. * U) - 4. * U);
+    float a = (1. - smoothstep(-px, px, min(band, tick))) * .75;
+    for (int j = 0; j < 2; j++) {
+      float gr = j == 0 ? vG.y : vG.z;
+      if (gr > 0.) a = max(a, (1. - smoothstep(.4 * px, 1.4 * px, abs(r - gr))) * .3);
+    }
+    c = mix(c, LAMP * .92, a * (1. - cover * .3));
+    cover = max(cover, a);
   }
 
   if (!tray) {
     // The striker lies over the gear, and throws its shadow on it.
-    float shade = min(finger(q + LIGHT * 5. * U, bend), felt(q + LIGHT * 5. * U, bend));
-    c *= .55 + .45 * smoothstep(-1. * U, 3. * U, shade);
+    c *= .5 + .5 * smoothstep(-1. * U, 4. * U, striker(q + LIGHT * 6. * U, bend));
+    // Its arm: blued spring steel, with a bright line along it where it is round.
     float f = finger(q, bend);
-    float in_ = 1. - smoothstep(-px, px, f);
-    // Spring steel is blued, with a bright line along it where it is round.
-    float top = -R - BLOCK * U + 10. * U, tip = tipY();
-    float t = clamp((q.y - top) / (tip - top), 0., 1.);
-    float y = clamp((q.x - bend * t * t) / (mix(4.4, 2.6, t) * U), -1., 1.);
-    vec3 steel = vec3(.14, .17, .24) * (.8 + .4 * -y) + LAMP * .75 * exp(-sq((y + .35) / .3));
-    c = mix(c, steel, in_);
-    // Its felt tip, soft and pale.
-    float fe = felt(q, bend);
-    vec2 fo = (q - vec2(bend, tip)) / (FELT * U);
-    vec3 wool = vec3(.82, .76, .66) * (.55 + .5 * max(0., -dot(fo, LIGHT))) * (.92 + .08 * hash(floor(q / U * 2.)));
-    float fin = 1. - smoothstep(-px, px, fe);
-    c = mix(c, wool, fin);
-    // The block it hangs from, screwed down.
+    float fin = 1. - smoothstep(-px, px, f);
+    vec3 am = arm(q, bend);
+    vec2 ad = normalize(head(0.) - armFrom());
+    float y = clamp(am.y / width(am.x), -1., 1.);
+    vec3 an = vec3(vec2(-ad.y, ad.x) * y, sqrt(max(0., 1. - y * y)));
+    vec3 blued = vec3(.10, .16, .34) * (.35 + .8 * max(0., dot(an, KEY))) + LAMP * .8 * pow(max(0., dot(reflect(vec3(0., 0., -1.), an), KEY)), 24.);
+    c = mix(c, blued, fin);
+    // Its hammer: polished brass, with a felt pad in its own colour where it meets the teeth.
+    float h = hammer(q, bend);
+    vec2 he = vec2(px, 0.);
+    vec2 hg = normalize(vec2(hammer(q + he.xy, bend) - h, hammer(q + he.yx, bend) - h) + 1e-7);
+    float hb = 1. - smoothstep(0., 2. * U, -h);
+    vec3 hn = normalize(vec3(hg * hb * 1.5, 1.));
+    vec2 ho = (q - head(bend)) / (vec2(HEAD_W, HEAD_H) * U);
+    vec3 brass = vec3(.84, .68, .42) * (.3 + .55 * max(0., dot(hn, KEY)) + .25 * (1. - hb) * smoothstep(1., -1., ho.y)) + LAMP * .9 * pow(max(0., dot(reflect(vec3(0., 0., -1.), hn), KEY)), 16.);
+    vec3 felt = mix(vD.rgb, vec3(.80, .74, .64), .5) * (.55 + .2 * hash(floor(q / U * 2.)));
+    brass = mix(brass, felt, smoothstep(.45, .55, ho.y));
+    float hin = 1. - smoothstep(-px, px, h);
+    c = mix(c, brass, hin);
+    // The post it is on: turned steel, domed, with a blued screw down its middle.
     float bl = block(q);
-    vec2 bo = q - vec2(0., -R - BLOCK * U);
-    vec2 bg = vec2(block(q + vec2(px, 0.)) - bl, block(q + vec2(0., px)) - bl);
-    float bb = 1. - smoothstep(0., 2.5 * U, -bl);
-    vec3 bn = normalize(vec3(normalize(bg + 1e-7) * bb * 1.5, 1.));
-    vec3 steelB = vec3(.42, .44, .48) * (.35 + .5 * max(0., dot(bn, KEY))) + LAMP * .5 * pow(max(0., dot(reflect(vec3(0., 0., -1.), bn), KEY)), 16.) * bb;
-    steelB += vec3(.05) * exp(-sq(bo.y / (5. * U))) * (1. - bb);
-    for (int j = -1; j <= 1; j += 2) {
-      float sc = length(bo - vec2(float(j) * 13.5 * U, 0.)) - 3.8 * U;
-      steelB = mix(steelB, vec3(.07, .075, .085) + .12 * max(0., -dot(normalize(bo - vec2(float(j) * 13.5 * U, 0.) + 1e-4), LIGHT)), 1. - smoothstep(-px, px, sc));
-    }
+    vec2 bo = q - blockAt();
+    float bb = 1. - smoothstep(0., 3.5 * U, -bl);
+    vec3 bn = normalize(vec3(bo / max(length(bo), 1e-4) * bb * 1.4, 1.));
+    vec3 steel = lit(vec3(.72, .74, .78), bn, bo * 6., 1. - bb, 1.) + vec3(.02);
+    float sc = length(bo) - 6. * U;
+    vec3 sn = normalize(vec3(bo / (6. * U), .7));
+    vec3 screw = vec3(.10, .16, .38) * (.4 + .8 * max(0., dot(sn, KEY))) + LAMP * pow(max(0., dot(reflect(vec3(0., 0., -1.), sn), KEY)), 30.) * .9;
+    screw *= 1. - .8 * (1. - smoothstep(-px, px, max(abs(dot(bo, normalize(vec2(1., .5)))) - .9 * U, length(bo) - 5. * U)));
+    steel = mix(steel * (1. - .5 * (1. - smoothstep(0., 1.5 * U, abs(sc)))), screw, 1. - smoothstep(-px, px, sc));
     float bin = 1. - smoothstep(-px, px, bl);
-    c = mix(c, steelB, bin);
-    cover = max(cover, max(max(in_, fin), bin));
+    c = mix(c, steel, bin);
+    cover = max(cover, max(max(fin, hin), bin));
   }
-  // A hand near it warms it a little, and one on it more.
-  c += metal * (hand > 1.5 ? .07 : hand > .25 ? .04 : 0.);
-  colour = vec4(c * there, 1.) * cover * (carried ? .62 : 1.);
+
+  // A hand near it warms it a little, and one on it more. Held still it is dimmed; over another, cooled.
+  c += metal * (hand > 1.5 ? .06 : hand > .25 ? .035 : 0.);
+  c *= 1. - .2 * held;
+  c = mix(c, c * vec3(.72, .82, .98), vG.w);
+  // It stands in the lamp's light like the plate.
+  c *= tray ? .75 + .3 * lamp(vA.xy + q) : .45 + .75 * lamp(vA.xy + q);
+  colour = vec4(c * there, 1.) * cover * (preview ? .55 : 1.);
+  // Where a tooth has just struck the hammer, a glint.
+  if (!tray) {
+    vec2 at = q - head(bend) - vec2(0., HEAD_H * U);
+    colour.rgb += LAMP * sq(vD.w) * exp(-dot(at, at) / sq(7. * U)) * 1.3 * there;
+  }
 }
 `;
 
@@ -389,11 +450,11 @@ ${SHARED}
 in vec2 vOn;
 flat in vec4 vWhere, vLook;
 out vec4 colour;
-const vec3 METALS[6] = vec3[6](vec3(.50, .51, .55), vec3(.88, .68, .38), vec3(.80, .82, .85), vec3(.78, .76, .68), vec3(.88, .50, .34), vec3(.96, .80, .46));
+const vec3 METALS[6] = vec3[6](vec3(.44, .46, .50), vec3(.84, .68, .42), vec3(.80, .82, .85), vec3(.68, .68, .66), vec3(.80, .56, .42), vec3(.90, .78, .52));
 float piece(vec2 p) {
   float U = vWhere.w;
   float t = clamp((-p.y + 7. * U) / (34. * U), 0., 1.);
-  float w = mix(22., 15., t) * U;
+  float w = 18. * U * sqrt(max(0., 1. - sq(t * .87)));
   float jag = (hash(vec2(floor(p.x / U * .6), 3.)) - .5) * 3. * U;
   return meet(abs(p.x) - w, max(-p.y - 22. * U, p.y - 7. * U + jag), 4. * U);
 }
@@ -409,7 +470,7 @@ void main() {
   float bevel = 1. - smoothstep(0., 2.5 * vWhere.w, -s);
   vec3 n = normalize(vec3(turn * g * bevel * 1.6, 1.));
   vec3 metal = METALS[int(vLook.x + .5)];
-  vec3 c = metal * (.14 + .4 * max(0., dot(n, KEY))) + LAMP * pow(max(0., dot(reflect(vec3(0., 0., -1.), n), KEY)), 14.) * .9 * bevel;
+  vec3 c = metal * (.14 + .4 * max(0., dot(n, KEY))) * (.45 + .75 * lamp(vWhere.xy)) + LAMP * pow(max(0., dot(reflect(vec3(0., 0., -1.), n), KEY)), 14.) * .9 * bevel;
   float in_ = 1. - smoothstep(-px, px, s);
   vec4 under = vec4(0., 0., 0., shadow);
   vec4 over = vec4(c, 1.) * in_;
