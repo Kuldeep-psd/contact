@@ -1,0 +1,34 @@
+/** What a gear can be. The page knows these; Perc is a clap, a rim or a shaker by where it stands. */
+export const KINDS = ['kick', 'snare', 'hat', 'perc', 'bass', 'keys'] as const;
+export type Kind = (typeof KINDS)[number];
+/** What the engine can sound: the drums, the 808, one note of a chord, and the click of a tooth snapping or a pick moving. */
+export const SOUNDS = ['kick', 'snare', 'hat', 'clap', 'rim', 'shaker', 'bass', 'keys', 'tick'] as const;
+export type Sound = (typeof SOUNDS)[number];
+
+export interface GearsParams {
+  /** Dark to bright. */
+  tone: number;
+  space: number;
+  volume: number;
+  /** Semitones, applied to the 808 and the keys. */
+  bend: number;
+}
+
+export const GEARS_SOUND: GearsParams = { tone: 0.5, space: 0.35, volume: 0.8, bend: 0 };
+
+/** Amounts and places run 0..1. */
+export type GearsEvent =
+  /**
+   * A tooth meets a pick. `time` is when, on the audio clock: hits are sent a little ahead and sound exactly then, or at once if that has passed.
+   * `sound` is a place in SOUNDS. `pitch` is the MIDI note of the 808 and the keys; for the drums it is how far they are tuned, in semitones.
+   * `length` is the seconds until the next tooth of that ring: an 808 or a chord holds that long, and a hat stays open.
+   */
+  | { type: 'hit'; id: number; time: number; sound: number; pitch: number; vel: number; length: number; x: number; source?: number }
+  /** Forgets what a source has been told to play and has not yet. What rings goes on ringing. */
+  | { type: 'cancel'; source: number }
+  /** How loud a source is let through. */
+  | { type: 'level'; source: number; level: number }
+  /** Lets go of a note that a key holds: the 808 and the keys fade, a hat closes. Others ignore it. */
+  | { type: 'damp'; id: number }
+  | { type: 'params'; values: Partial<GearsParams> }
+  | { type: 'panic' };

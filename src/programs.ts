@@ -1,4 +1,5 @@
 import { beads } from './beads/program';
+import { gears } from './gears/program';
 import { grass } from './grass/program';
 import { ice } from './ice/program';
 import { ink } from './ink/program';
@@ -13,4 +14,5 @@ export const PROGRAMS: Record<ProgramId, { name: string; about: string; sky: str
   silk: { name: 'Silk', about: 'Pull it. Long, sung chords', sky: '#3a1230', make: silk },
   beads: { name: 'Beads', about: 'Draw for it. Falling beats and bells', sky: '#4f5f7c', make: beads },
   ink: { name: 'Ink', about: 'Drop it and stir. Tones that blend', sky: '#dfe6ea', make: ink },
+  gears: { name: 'Gears', about: 'Turn it. Beats from teeth', sky: '#101012', make: gears },
 };

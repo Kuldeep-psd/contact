@@ -1,5 +1,7 @@
 import type { BeadsEvent } from '../beads/events';
 import { BeadsEngine } from '../beads/engine';
+import type { GearsEvent } from '../gears/events';
+import { GearsEngine } from '../gears/engine';
 import type { IceEvent } from '../ice/events';
 import { IceEngine } from '../ice/engine';
 import type { InkEvent } from '../ink/events';
@@ -17,8 +19,8 @@ declare class AudioWorkletProcessor {
 }
 declare function registerProcessor(name: string, ctor: new (o: any) => AudioWorkletProcessor): void;
 
-export type ProgramId = 'grass' | 'ice' | 'silk' | 'beads' | 'ink';
-export type AnyEvent = SynthEvent | IceEvent | SilkEvent | BeadsEvent | InkEvent;
+export type ProgramId = 'grass' | 'ice' | 'silk' | 'beads' | 'ink' | 'gears';
+export type AnyEvent = SynthEvent | IceEvent | SilkEvent | BeadsEvent | InkEvent | GearsEvent;
 interface Options {
   program: ProgramId;
   reverb: ArrayBuffer;
@@ -43,7 +45,7 @@ class ProgramProcessor extends AudioWorkletProcessor {
   constructor({ processorOptions }: { processorOptions: Options }) {
     super();
     const { program, reverb, polyphony } = processorOptions;
-    this.engine = (program === 'ice' ? new IceEngine(sampleRate, reverb) : program === 'silk' ? new SilkEngine(sampleRate, reverb) : program === 'beads' ? new BeadsEngine(sampleRate, reverb) : program === 'ink' ? new InkEngine(sampleRate, reverb) : new Engine(sampleRate, reverb, polyphony)) as Instrument<AnyEvent>;
+    this.engine = (program === 'ice' ? new IceEngine(sampleRate, reverb) : program === 'silk' ? new SilkEngine(sampleRate, reverb) : program === 'beads' ? new BeadsEngine(sampleRate, reverb) : program === 'ink' ? new InkEngine(sampleRate, reverb) : program === 'gears' ? new GearsEngine(sampleRate, reverb) : new Engine(sampleRate, reverb, polyphony)) as Instrument<AnyEvent>;
     this.port.onmessage = ({ data }: MessageEvent<ToWorklet>) => {
       for (const e of data.events) this.engine.send(e);
     };

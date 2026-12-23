@@ -82,6 +82,22 @@ body[data-program='ink'] {
   --halo: #f3f6f8;
   color: var(--ink);
 }
+body[data-program='gears'] {
+  --ink: #f2eee6;
+  --ink-soft: #b9b2a4;
+  --haze: #232220;
+  --haze-deep: #34322e;
+  --seed: #e3b86a;
+  --line: #5c574e;
+  --panel: #121212;
+  --panel-up: #22211f;
+  --panel-ink: #f2eee6;
+  --panel-soft: #a49c8c;
+  --chip: #252422;
+  --chip-up: #34322e;
+  color: var(--ink);
+  color-scheme: dark;
+}
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #0a1c22; }
 body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
@@ -136,6 +152,21 @@ body.drawn { background: var(--panel); }
 #ink .names { position: absolute; inset: 0; pointer-events: none; }
 #ink .names span { position: absolute; left: 0; top: 0; font-size: 15px; font-weight: 600; line-height: 1; color: #1b2733; text-shadow: 0 0 4px #fff, 0 0 10px #fff; }
 #ink .names .tonic { font-weight: 700; }
+#gears canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: copy; }
+#gears canvas:focus-visible { outline: 3px solid #e3b86a; outline-offset: -3px; }
+#gears canvas[data-cursor='tooth'], #gears canvas[data-cursor='drive'] { cursor: pointer; }
+#gears canvas[data-cursor='gear'] { cursor: grab; }
+#gears canvas[data-cursor='pick'], #gears canvas[data-cursor='shift'] { cursor: ns-resize; }
+#gears canvas[data-cursor='hold'] { cursor: grabbing; }
+#gears canvas[data-cursor='press'] { cursor: default; }
+/* What the next gear is made of, as its metal says. */
+#kind { min-width: 5.2em; }
+#kind::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #f4dfa8, #9e6a3d 70%); }
+#kind[data-kind='snare']::before { background: radial-gradient(circle at 35% 30%, #fff1c4, #b8893f 70%); }
+#kind[data-kind='hat']::before { background: radial-gradient(circle at 35% 30%, #fff, #a9adb5 45%, #4b5160 90%); }
+#kind[data-kind='perc']::before { background: radial-gradient(circle at 35% 30%, #fff, #c9c4b0 50%, #6e6a5c 90%); }
+#kind[data-kind='bass']::before { background: radial-gradient(circle at 35% 30%, #ffd2b8, #b8603c 70%); }
+#kind[data-kind='keys']::before { background: radial-gradient(circle at 35% 30%, #fff4cf, #c9a25c 70%); }
 /* Ink, ice and bright folds can come under these. */
 body:is([data-program='ink'], [data-program='ice'], [data-program='silk']) :is(.program, #readout) { text-shadow: 0 0 5px var(--halo), 0 0 12px var(--halo); }
 body[data-program='ink'] #hint { text-shadow: 0 0 5px var(--halo), 0 0 12px var(--halo); }
@@ -172,7 +203,8 @@ body:not(.watching) #trails i { display: none; }
 #streams button::after { inset: -12px -8px 0; }
 #streams button.under::after { inset: 0 -8px -12px; }
 /* These float with what they belong to. */
-#parts button, #pins button, #streams button, #inks button { left: 0; top: 0; box-shadow: 0 1px 6px #0006; }
+#parts button, #pins button, #streams button, #inks button, #wheels button { left: 0; top: 0; box-shadow: 0 1px 6px #0006; }
+#wheels button { transform: translate(-50%, 0); }
 #rod-off { padding: 0 8px; }
 #rod-off::before { display: none; }
 /* What a press would do, then what it is doing. */
@@ -231,11 +263,13 @@ nav button:disabled { opacity: 0.45; cursor: default; background: none; }
 .awake:not(.fresh) #hint { opacity: 0; }
 /* Beads come from up there. */
 body[data-program='beads'] #hint { inset: auto calc(var(--left, 0px) + 24px) calc(var(--drawer, 0px) + 60px); }
+/* Gears stand below it. */
+body[data-program='gears'] #hint { top: calc(var(--top, 0px) + 70px); }
 @media (max-width: 700px) { body[data-program='beads'] #hint { bottom: calc(max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)) + 50px); } }
 /* Messages come up in the same place. */
 body[data-program='beads']:has(#notices > *) #hint { visibility: hidden; }
 /* These are too busy to read against. */
-body:is([data-program='ice'], [data-program='silk'], [data-program='beads']) #hint { width: fit-content; max-width: calc(100% - 2 * var(--left, 0px) - 48px); margin: 0 auto; padding: 12px 22px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
+body:is([data-program='ice'], [data-program='silk'], [data-program='beads'], [data-program='gears']) #hint { width: fit-content; max-width: calc(100% - 2 * var(--left, 0px) - 48px); margin: 0 auto; padding: 12px 22px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
 
 #panel {
   position: fixed; inset: 72px max(12px, env(safe-area-inset-right)) calc(var(--drawer, 0px) + max(12px, env(safe-area-inset-bottom))) auto; width: 304px; overflow-y: auto; overscroll-behavior: contain;
@@ -397,5 +431,5 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
   input[type='range'] { height: 32px; }
 }
 @media (max-width: 400px) and (hover: hover) { nav button { padding: 0 5px; } }
-@media (max-width: 440px) { body[data-program='beads'] nav button { padding: 0 7px; font-size: 14px; } }
+@media (max-width: 440px) { body:is([data-program='beads'], [data-program='gears']) nav button { padding: 0 7px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { #panel, #hint { transition: none; } }

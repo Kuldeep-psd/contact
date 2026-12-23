@@ -1,0 +1,36 @@
+import { choices, type Control, type Group, NOTES, SCALE, unit } from '../panel';
+import { COMMON, type Common } from '../settings';
+import { GEARS_SOUND, type Kind } from './events';
+
+export interface Settings extends Common {
+  /** Whether the drive turns, and with it every gear. */
+  turning: boolean;
+  /** What the next gear will be. */
+  kind: Kind;
+  names: 'all' | 'none';
+  /** How late every second sixteenth comes, as a share of the eighth it is in. */
+  swing: number;
+  tone: number;
+  space: number;
+}
+
+export const STORE = 'contact-gears';
+const { bend: _, ...sound } = GEARS_SOUND;
+export const DEFAULTS: Settings = { ...COMMON, ...sound, turning: true, kind: 'kick', names: 'none', swing: 0.56 };
+
+export const GROUPS: Group<Settings>[] = [
+  ['Sound', [
+    unit('tone', 'Tone', 'Dusty and warm, or crisp'),
+    unit('space', 'Space', 'The size of the room'),
+    unit('volume', 'Volume'),
+  ]],
+  ['Beat', [
+    { kind: 'range', id: 'bpm', label: 'Tempo', min: 50, max: 160, step: 1, show: (v) => `${v} bpm` },
+    { kind: 'range', id: 'swing', label: 'Swing', min: 0.5, max: 0.66, step: 0.01, show: (v) => `${Math.round(v * 100)}%`, hint: 'How late every second sixteenth comes. 50% is straight.' },
+  ]],
+  ['Notes', [
+    ...(NOTES as Control<Settings>[]),
+    choices('names', 'Note names', [['all', 'Shown'], ['none', 'None']]),
+    ...(SCALE as Control<Settings>[]),
+  ]],
+];

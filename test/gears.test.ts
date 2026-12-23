@@ -1,0 +1,274 @@
+import { expect, test } from 'vitest';
+import { BeadsEngine } from '../src/beads/engine';
+import type { BeadsEvent } from '../src/beads/events';
+import { GearsEngine } from '../src/gears/engine';
+import { KINDS, SOUNDS, type GearsEvent, type GearsParams } from '../src/gears/events';
+import { chord, named, sounds } from '../src/gears/notes';
+import { snapped, START } from '../src/gears/start';
+import { BAR, nearest, place, RINGS, Train, weight, whole } from '../src/gears/train';
+import { Noise } from '../src/synth/effects';
+import { LAYERS, SOURCES } from '../src/synth/instrument';
+import { Tuning } from '../src/tuning';
+import { db, mag, REVERB, rms, SR } from './helpers';
+
+type Timed = [number, GearsEvent];
+const [KICK, SNARE, HAT, CLAP, RIM, SHAKER, BASS, KEYS] = SOUNDS.map((_, i) => i);
+let ids = 0;
+const hit = (time: number, sound: number, more: object = {}): GearsEvent => ({ type: 'hit', id: ++ids, time, sound, pitch: 0, vel: 0.8, length: 0.2, x: 0.5, ...more });
+const top = (x: Float32Array) => x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+const own = (layers: Float32Array[], source: number) => layers[LAYERS + source];
+const hz = (pitch: number) => 440 * 2 ** ((pitch - 69) / 12);
+
+/** Renders seconds of audio, sending each event at its time. */
+function render(seconds: number, events: Timed[], params: Partial<GearsParams> = {}) {
+  const e = new GearsEngine(SR, REVERB);
+  e.send({ type: 'params', values: params });
+  const n = Math.floor((seconds * SR) / 128) * 128;
+  const [L, R] = [new Float32Array(n), new Float32Array(n)];
+  const layers = Array.from({ length: LAYERS + SOURCES }, () => new Float32Array(n));
+  const todo = [...events].sort((a, b) => a[0] - b[0]);
+  for (let i = 0, next = 0; i < n; i += 128) {
+    while (next < todo.length && todo[next][0] * SR <= i) e.send(todo[next++][1]);
+    e.process(L.subarray(i, i + 128), R.subarray(i, i + 128), layers.map((x) => x.subarray(i, i + 128)));
+  }
+  return { L, R, layers, e };
+}
+
+/** The opening, as the page would send it, at one beat a second unless told otherwise. */
+function opening(seconds: number, bpm = 60, swing = 0.56) {
+  const train = new Train();
+  train.swing = swing;
+  const settings = { key: 'D', scale: 'minor pentatonic', temperament: 'equal' as const };
+  const [bass, keys] = [new Tuning({ ...settings, octave: 1 }), new Tuning({ ...settings, octave: 3 })];
+  for (const s of START) train.add(0, 0, KINDS.indexOf(s.kind), s.ring, RINGS.map((teeth, i) => (i === s.ring ? snapped(s.teeth, teeth) : 0)), 0);
+  const events: Timed[] = [];
+  const at = (beat: number) => (beat * 60) / bpm;
+  train.due((seconds * bpm) / 60, (g, k, beat) => {
+    const s = START[train.gears.indexOf(g)];
+    for (const { sound, pitch } of sounds(s.kind, s.wide[0], bass, keys))
+      events.push([Math.max(0, at(beat) - 0.15), hit(at(beat), sound, { pitch, vel: weight(RINGS[g.ring], k), length: at(train.gap(g, k)), x: s.wide[0], source: g.slot + 2 })]);
+  });
+  return events;
+}
+
+// ---- The mechanism ----
+
+test('each ring plays as many evenly spaced hits a bar as it has teeth, from the downbeat', () => {
+  const train = new Train();
+  const { g } = train.add(0, 0, 0, 0, [], 0);
+  for (const [ring, teeth] of RINGS.entries()) {
+    g.ring = ring;
+    const beats = train.teeth(g, -0.001, BAR - 0.001).map((t) => t.beat);
+    expect(beats).toHaveLength(teeth);
+    beats.forEach((b, k) => expect(b).toBeCloseTo((k * BAR) / teeth, 9));
+  }
+  // Bar after bar, the same.
+  g.ring = 4;
+  expect(train.teeth(g, 7.5, 16.5).map((t) => t.beat)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16]);
+});
+
+test('swing makes every second sixteenth late, and nothing else', () => {
+  const s = 0.6;
+  // The second sixteenth of each eighth moves from half the eighth to 60% of it.
+  for (let k = 0; k < 16; k++) expect(place(16, k, s) * BAR).toBeCloseTo(k % 2 ? (k - 1) * 0.25 + 0.5 * s : k * 0.25, 9);
+  for (const teeth of [12, 8, 6, 4, 3]) for (let k = 0; k < teeth; k++) expect(place(teeth, k, s)).toBe(k / teeth);
+  const train = new Train();
+  train.swing = s;
+  const { g } = train.add(0, 0, 0, 0, [], 0);
+  expect(train.teeth(g, -0.01, 0.99).map((t) => +t.beat.toFixed(6))).toEqual([0, 0.3, 0.5, 0.8]);
+  // A tooth is found where it now is, however it swings.
+  expect(nearest(16, 0.3 / BAR, s)).toBe(1);
+  expect(nearest(16, 0.26 / BAR, 0.5)).toBe(1);
+  expect(nearest(16, 3.99 / BAR, 0.5)).toBe(0);
+});
+
+test('a snapped tooth is a rest on its own ring only, and comes back when put back', () => {
+  const train = new Train();
+  const { g } = train.add(0, 0, 0, 2, [], 0);
+  train.snap(g, 2, 3);
+  expect(whole(g, 2, 3)).toBe(false);
+  expect(whole(g, 0, 3)).toBe(true);
+  expect(train.teeth(g, -0.01, 3.99).map((t) => t.k)).toEqual([0, 1, 2, 4, 5, 6, 7]);
+  // The gap it leaves is how long the one before it may ring.
+  expect(train.gap(g, 2)).toBe(1);
+  g.ring = 0;
+  expect(train.teeth(g, -0.01, 3.99)).toHaveLength(16);
+  g.ring = 2;
+  expect(train.snap(g, 2, 3)).toBe(true);
+  expect(train.teeth(g, -0.01, 3.99)).toHaveLength(8);
+  // A ring with one tooth rings for the whole bar.
+  g.snapped[4] = 0b1110;
+  g.ring = 4;
+  expect(train.gap(g, 0)).toBe(BAR);
+});
+
+test('moving the pick to another ring changes the beat from that moment, on the grid', () => {
+  const train = new Train();
+  const { g } = train.add(0, 0, 0, 4, [], 0);
+  const heard: number[] = [];
+  const play = (to: number) => train.due(to, (_, __, beat) => heard.push(beat));
+  play(2.15);
+  // Changed gear in the middle of beat two: what was sent ahead is taken back and sent again.
+  g.ring = 0;
+  train.again(1.6, g);
+  play(4);
+  expect(heard).toEqual([1, 2, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4].filter((b, i) => i < 2 || b > 1.6));
+  expect(heard.slice(2)[0]).toBe(1.75);
+});
+
+test('stopping the drive and starting it again goes on from where it stood', () => {
+  const train = new Train();
+  const { g } = train.add(0, 0, 0, 4, [], 0);
+  train.restart(1.5, 10);
+  expect(train.origin).toBe(8.5);
+  expect(g.start).toBe(8.5);
+  expect(train.turns(10)).toBeCloseTo(1.5 / BAR, 9);
+  expect(train.teeth(g, 10, 12).map((t) => t.beat)).toEqual([10.5, 11.5]);
+});
+
+test('the ninth gear takes the place of the first', () => {
+  const train = new Train();
+  const first = train.add(0, 0, 0, 0, [], 0).g;
+  for (let i = 1; i < 8; i++) train.add(0, 0, 0, 0, [], 0);
+  const { g, gone } = train.add(0, 0, 0, 0, [], 0);
+  expect(gone).toBe(first);
+  expect(g.slot).toBe(first.slot);
+  expect(train.gears).toHaveLength(8);
+});
+
+test('the beats are struck hardest and what comes between them softer', () => {
+  expect(weight(16, 0)).toBe(1);
+  expect(weight(16, 4)).toBeLessThan(1);
+  expect(weight(16, 2)).toBeLessThan(weight(16, 4));
+  expect(weight(16, 1)).toBeLessThan(weight(16, 2));
+  expect(weight(12, 3)).toBe(weight(16, 4));
+});
+
+test('the opening is a boom bap beat: kick on one and around three, snare on two and four, swung hats, the 808 under the kick', () => {
+  const train = new Train();
+  train.swing = 0.56;
+  for (const s of START) train.add(0, 0, KINDS.indexOf(s.kind), s.ring, RINGS.map((teeth, i) => (i === s.ring ? snapped(s.teeth, teeth) : 0)), 0);
+  const of = (kind: string) => train.teeth(train.gears[START.findIndex((s) => s.kind === kind)], -0.01, 3.99).map((t) => +t.beat.toFixed(3));
+  expect(of('kick')).toEqual([0, 1.78, 2.5]);
+  expect(of('snare')).toEqual([1, 3]);
+  expect(of('hat')).toEqual([0, 0.5, 1, 1.5, 1.78, 2, 2.5, 3, 3.5, 3.78]);
+  expect(of('bass')).toEqual(of('kick'));
+  expect(of('keys')).toEqual([0, 1.5]);
+});
+
+test('chords are voiced as lo-fi players voice them, in any scale', () => {
+  const t = (scale: string) => new Tuning({ key: 'D', scale, octave: 3, temperament: 'equal' });
+  expect(named(chord(t('minor'), 0))).toBe('Dm9no5');
+  expect(chord(t('minor'), 0)).toEqual([50, 53, 60, 64]);
+  expect(named(chord(t('major'), 3))).toBe('Gmaj9no5');
+  expect(named(chord(t('minor pentatonic'), 0))).toBe('Dm7add11');
+  for (const scale of ['whole tone', 'hirajoshi', 'chromatic', 'in-sen']) for (let i = 0; i < 6; i++) expect(chord(t(scale), i).length).toBeGreaterThanOrEqual(3);
+});
+
+// ---- The sound ----
+
+test('a hit sounds at its very sample, wherever in a block, and one that is late sounds at once', () => {
+  const start = (time: number, sent = 0) => own(render(0.4, [[sent, hit(time, SNARE, { source: 3 })]]).layers, 3).findIndex((v) => v !== 0);
+  for (const n of [4800, 4801, 4815, 4816, 4927, 9599]) expect(Math.abs(start(n / SR) - n)).toBeLessThanOrEqual(1);
+  expect(start(0.05, 0.2) - 0.2 * SR).toBeLessThan(130);
+});
+
+function cents(x: Float32Array, from: number, len: number, f: number) {
+  let [best, most] = [0, 0];
+  for (let c = -30; c <= 30; c++) {
+    const m = mag(x, from * SR, len * SR, f * 2 ** (c / 1200));
+    if (m > most) [best, most] = [c, m];
+  }
+  return Math.abs(best);
+}
+
+test.each([26, 31, 38])('the 808 at MIDI %i settles in tune after its drop, and the next note slides to its own', (pitch) => {
+  const { layers } = render(2, [[0, hit(0, BASS, { pitch, length: 0.9 })], [0, hit(1, BASS, { pitch: pitch + 5, length: 0.9 })]], { space: 0 });
+  expect(cents(layers[3], 0.25, 0.6, hz(pitch))).toBeLessThanOrEqual(3);
+  expect(cents(layers[3], 1.25, 0.6, hz(pitch + 5))).toBeLessThanOrEqual(3);
+});
+
+test('the keys play in tune', () => {
+  const { layers } = render(1.5, [[0, hit(0, KEYS, { pitch: 57, length: 2 })]], { space: 0 });
+  expect(cents(layers[3], 0.2, 0.8, 440)).toBeLessThanOrEqual(3);
+});
+
+test('every sound starts without a click and ends in silence', () => {
+  for (let sound = 0; sound < SOUNDS.length; sound++) {
+    const { layers, e } = render(4, [[0, hit(0.1, sound, { pitch: sound === BASS ? 33 : sound === KEYS ? 60 : 0, length: 0.5, source: 2 })]], { space: 0 });
+    const x = own(layers, 2);
+    // Nothing before it, and it rises from next to nothing.
+    expect(top(x.slice(0, 0.1 * SR))).toBe(0);
+    expect(top(x.slice(0.1 * SR, 0.1 * SR + 1)) / top(x), SOUNDS[sound]).toBeLessThan(0.15);
+    expect(top(x)).toBeGreaterThan(0.005);
+    expect(e.voices.some((v) => v.active)).toBe(false);
+  }
+}, 30000);
+
+test('a hat stays open as long as the gap after it, and the next one closes it', () => {
+  const tail = (length: number) => rms(render(1, [[0, hit(0, HAT, { length })]], { space: 0 }).layers[2], 0.15 * SR, 0.3 * SR);
+  expect(db(tail(2)) - db(tail(0.15))).toBeGreaterThan(20);
+  const choked = render(1, [[0, hit(0, HAT, { length: 2, source: 2 })], [0, hit(0.2, HAT, { length: 0.1, source: 2 })]], { space: 0 });
+  expect(db(rms(choked.layers[2], 0.35 * SR, 0.5 * SR))).toBeLessThan(db(tail(2)) - 20);
+});
+
+test('the opening is about as loud as Beads, and nothing is lost to the limiter', () => {
+  const { L, R, layers } = render(10, opening(10, 90));
+  const [from, to] = [2 * SR, 10 * SR];
+  const loud = db(Math.hypot(rms(L, from, to), rms(R, from, to)) / Math.SQRT2);
+  // What Beads' own test plays: a full beat of eight streams.
+  const beads = new BeadsEngine(SR, REVERB);
+  const n = 10 * SR;
+  const [bl, br] = [new Float32Array(n), new Float32Array(n)];
+  for (let i = 0; i < 64 * 3; i++) {
+    const s = (i * 3 + (i >> 4)) % 8;
+    beads.send({ type: 'hit', id: i, time: 0.1 + Math.floor(i / 3) / 8, pitch: [36, 43, 48, 55, 60, 67, 72, 79][s], material: [0, 0, 0, 1, 1, 1, 2, 2][s], speed: [0.85, 0.6, 0.4][i % 3], length: 0.5, x: s / 7, source: s + 2 } as BeadsEvent);
+  }
+  for (let i = 0; i < n; i += 128) beads.process(bl.subarray(i, i + 128), br.subarray(i, i + 128));
+  const theirs = db(Math.hypot(rms(bl, 2 * SR, 8 * SR), rms(br, 2 * SR, 8 * SR)) / Math.SQRT2);
+  console.log(`gears ${loud.toFixed(1)} dB, beads ${theirs.toFixed(1)} dB, peak ${db(Math.max(top(L), top(R))).toFixed(1)} dB`, ['kick', 'snare', 'hats', 'tonal', 'room'].map((name, k) => `${name} ${db(rms(layers[k], from, to)).toFixed(1)}`).join(', '));
+  expect(Math.abs(loud - theirs)).toBeLessThan(3);
+  expect(Math.max(top(L), top(R))).toBeLessThan(0.9);
+  for (const x of [L, R]) expect(x.every(Number.isFinite)).toBe(true);
+  const [mix, sum] = [L.map((v, i) => (v + R[i]) / 2), L.map((_, i) => layers.slice(0, LAYERS).reduce((a, x) => a + x[i], 0) * 1.35)];
+  expect(db(rms(sum, from, to)) - db(rms(mix, from, to))).toBeLessThan(5.5);
+}, 30000);
+
+test('every source has a layer with nobody else in it, and a level and cancel act on it alone', () => {
+  const events: Timed[] = [[0, hit(0.1, KICK, { source: 2 })], [0, hit(0.1, CLAP, { source: 3 })], [0, hit(0.5, KEYS, { pitch: 60, source: 4 })], [0, hit(0.6, RIM, { source: 2 })], [0.3, { type: 'level', source: 3, level: 0 }], [0.3, { type: 'cancel', source: 2 }]];
+  const { layers } = render(1.5, events);
+  // The kick that had begun rings on, the rim that had not is gone.
+  const alone = own(render(1.5, [events[0]]).layers, 2);
+  expect(Math.abs(db(rms(own(layers, 2), 0.6 * SR, 0.7 * SR)) - db(rms(alone, 0.6 * SR, 0.7 * SR)))).toBeLessThan(0.5);
+  expect(top(own(layers, 3).slice(0.95 * SR))).toBe(0);
+  expect(top(own(layers, 4))).toBeGreaterThan(0.005);
+  for (const s of [0, 1, 5, 6, 7, 8, 9]) expect(top(own(layers, s))).toBe(0);
+});
+
+test('a key let go stops its 808 and its chord, and a panic silences everything within 0.1 s', () => {
+  const held = render(2, [[0, hit(0, BASS, { id: 900, pitch: 33, length: 30 })], [0, hit(0, KEYS, { id: 901, pitch: 60, length: 30 })], [0.5, { type: 'damp', id: 900 }], [0.5, { type: 'damp', id: 901 }]], { space: 0 });
+  expect(top(held.L.slice(1 * SR)) / top(held.L)).toBeLessThan(0.005);
+  const played: Timed[] = [...Array.from({ length: 200 }, (_, i): Timed => [0, hit(i / 100, i % 8, { pitch: i % 8 === BASS ? 30 : i % 8 === KEYS ? 64 : 0, source: i % SOURCES, length: 1 })]), [1, { type: 'panic' }]];
+  const { L, e } = render(2, played, { space: 1 });
+  expect(top(L.slice(1.1 * SR))).toBeLessThan(1e-6);
+  expect(e.voices.some((v) => v.active)).toBe(false);
+});
+
+test('half a minute of anything at all stays finite and below the ceiling', () => {
+  const noise = new Noise(5);
+  const u = () => noise.next() * 0.5 + 0.5;
+  const e = new GearsEngine(SR, REVERB);
+  const [l, r] = [new Float32Array(128), new Float32Array(128)];
+  let peak = 0;
+  for (let i = 0; i < 30 * SR; i += 128) {
+    if (u() < 0.3) e.send(hit(e.time + u() * 0.3, Math.floor(u() * SOUNDS.length), { pitch: u() * 60 + 20, vel: u(), length: u() * 3, x: u(), source: Math.floor(u() * SOURCES) }));
+    if (u() < 0.01) e.send({ type: 'params', values: { tone: u(), space: u(), volume: 1, bend: u() * 4 - 2 } });
+    if (u() < 0.005) e.send({ type: 'cancel', source: Math.floor(u() * SOURCES) });
+    if (u() < 0.0005) e.send({ type: 'panic' });
+    e.process(l, r);
+    for (const x of [l, r]) for (const v of x) if (!((peak = Math.max(peak, Math.abs(v))) <= 0.9)) throw new Error(`${v} at ${i / SR} s`);
+  }
+  expect(peak).toBeGreaterThan(0.3);
+}, 60000);
+
+void [HAT, SHAKER];

@@ -50,6 +50,11 @@
       <div id="inks" class="kept"></div>
     </main>
 
+    <main id="gears" data-for="gears" hidden>
+      <canvas role="application" aria-label="Gears that turn once a bar, each a drum or an instrument. Every tooth that passes its pick is a hit. Press a tooth to snap it off, drag a pick onto another ring to change the beat, and press the plate for another gear. The letter and number keys on your keyboard play the drums, or the 808 and the keys." tabindex="0"></canvas>
+      <div id="wheels" class="kept"></div>
+    </main>
+
     <header id="head">
       <div class="program">
         <h1><button id="program" type="button" aria-controls="programs" aria-haspopup="menu" aria-expanded="false" title="Change program"></button></h1>
@@ -70,6 +75,9 @@
         <button id="inking" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: a press leaves ink that goes on sounding. Off: it sounds only while you hold it. Hold Shift for the other.">Ink</button>
         <button id="drip" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: clear drops fall in time, each with a soft note, and push the ink aside.">Drip</button>
         <button id="wash" data-for="ink" hidden type="button" title="Wash all the ink out">Wash</button>
+        <button id="motor" data-for="gears" hidden class="switch" type="button" aria-pressed="true" title="On: the drive turns, and every gear with it. Off: it all stands still.">Turn</button>
+        <button id="kind" data-for="gears" hidden type="button" title="What the next gear will be. Press to change it.">Kick<span> gear</span></button>
+        <button id="strip" data-for="gears" hidden type="button" title="Take every gear off">Clear</button>
         <button id="tune" type="button" aria-expanded="false" aria-controls="panel">Tune</button>
       </nav>
     </header>
@@ -151,6 +159,13 @@
           <p>With Ink off, a press sounds only while you hold it.<span class="mouse"> Hold <kbd>Shift</kbd> for the other one.</span> An ink's × washes it out, and Wash takes them all.</p>
           <p>With Drip on, clear drops fall in time and push the ink aside.</p>
           <p class="mouse">The four rows of letter and number keys play notes over it, an octave apart, lowest at the bottom, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything, washes the ink out and turns Drip off.</p>
+        </div>
+        <div data-for="gears" hidden>
+          <p>Every gear turns once a bar, and every tooth that passes its steel pick is a hit. The rings have 16, 12, 8, 6, 4 and 3 teeth: sixteenths, triplets, eighths, slower triplets, quarters and slower still.</p>
+          <p>Press a tooth to snap it off, and the gap to put it back. That is how a groove is written. Drag a pick in or out onto another ring to switch the beat, straight, in triplets or twice as fast, always in time.</p>
+          <p>Press the plate for another gear, of the kind its button names. Kick, snare, hat and perc are tuned lower to the left; the 808 and the keys take their note, and their chord, from where they stand. Drag a gear to move it. Its × takes it off. Up to eight.</p>
+          <p>Swing, under Beat, makes every second sixteenth late, and the teeth are cut that way. A hat rings open until its next tooth closes it. Press the drive, or Turn, to stop and start.</p>
+          <p class="mouse">While a drum is chosen, the four rows of letter and number keys are, from the bottom up, kick, snare, hat and perc. Otherwise they play the 808, or a chord on each step of the scale, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops the drive.</p>
         </div>
         <button id="midi" type="button">Connect MIDI keyboard</button>
         <p id="midi-status" role="status"></p>
