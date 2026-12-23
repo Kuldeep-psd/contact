@@ -2,7 +2,7 @@ import { Master, Noise, softclip } from '../synth/effects';
 import { LAYERS, SOURCES, type Instrument, type Sounder } from '../synth/instrument';
 import { Reverb } from '../synth/reverb';
 import { CHUNK } from '../synth/voice';
-import { STRINGS, WIRE_SOUND, type WireEvent, type WireParams } from './events';
+import { STRINGS, WIRE_SOUND, type WireEvent, type WireParams, WIRES } from './events';
 
 type Pluck = Extract<WireEvent, { type: 'pluck' }>;
 type Pulse = Extract<WireEvent, { type: 'pulse' }>;
@@ -34,6 +34,23 @@ const MUTE = [0, 0.78, 1, 0];
 /** Semitones under its note a glass slide starts, and seconds it takes to glide most of the way up. */
 const SLIDE = -2;
 const GLIDE = 0.035;
+
+/**
+ * How each instrument's strings behave, against the electric's: how long they ring, how soon they lose their highs, how
+ * stiff they are, where they are heard from and how much of the wave coming back from there is taken away, how broad the
+ * pluck is (a fingertip is broader than a pick), and how hard the bridge buzzes.
+ */
+const VOICES = [
+  { ring: 1, dark: 1, stiff: 1, pickup: PICKUP, comb: 0.8, finger: 1, buzz: 0 },
+  // Phosphor bronze on spruce: bright and shimmering, heard from the whole top.
+  { ring: 0.8, dark: 0.7, stiff: 1.3, pickup: 0.21, comb: 0.3, finger: 1.15, buzz: 0 },
+  // Gut and nylon, plucked by fingers: round and dark, and long on the low strings.
+  { ring: 1.3, dark: 1.9, stiff: 0.25, pickup: 0.29, comb: 0.15, finger: 2.6, buzz: 0 },
+  // Steel over a broad flat bridge, which the string brushes as it swings: bright, buzzing while loud.
+  { ring: 1.15, dark: 0.55, stiff: 0.6, pickup: 0.19, comb: 0.25, finger: 0.9, buzz: 1 },
+] as const;
+/** Where a sitar's string starts to brush its bridge. */
+const BRIDGE = 0.03;
 
 const hz = (pitch: number) => 440 * 2 ** ((pitch - 69) / 12);
 const clamp = (x: number, lo = 0, hi = 1) => (x < lo ? lo : x > hi ? hi : x);
@@ -160,6 +177,8 @@ class Str implements Sounder {
   sing = 0;
   ending = false;
   stale = true;
+  /** What sort of string it is: a place in VOICES. */
+  voice: (typeof VOICES)[number] = VOICES[0];
 
   private readonly buf = new Float64Array(SIZE);
   private w = 0;
@@ -241,7 +260,7 @@ class Str implements Sounder {
     const hard = 0.3 + 0.7 * force;
     // Palm-muted, the pick sinks into a string that is held: broader, so darker and thicker, and harder, as it is stopped so soon.
     const thick = kind === 1 ? 2.4 : 1;
-    this.exLen = Math.max(4, Math.min(this.period / (kind === 1 ? 1.5 : 3), thick * sr * (0.0021 - 0.0017 * hard) * (1 + 0.1 * noise.next())));
+    this.exLen = Math.max(4, Math.min(this.period / (kind === 1 ? 1.5 : 3), this.voice.finger * thick * sr * (0.0021 - 0.0017 * hard) * (1 + 0.1 * noise.next())));
     // Plucked near the middle it is round; near the end, thin and bright.
     const at = clamp(Math.min(e.at, 1 - e.at), 0.04, 0.5);
     this.exGap = Math.max(1, Math.round(at * this.period));
@@ -281,14 +300,15 @@ class Str implements Sounder {
     const f0 = hz(pitch);
     const w = (2 * Math.PI * f0) / sr;
     // Low strings ring for longer, and lose their highs sooner.
-    const free = clamp(7 * 2 ** ((40 - this.base) / 24), 1.6, 9);
+    const v = this.voice;
+    const free = v.ring * clamp(7 * 2 ** ((40 - this.base) / 24), 1.6, 9);
     const t60 = Math.exp(Math.log(free) + (Math.log(0.09) - Math.log(free)) * this.damp);
-    const p = clamp(0.33 * (100 / f0) ** 0.6, 0.04, 0.5) * (1 - this.damp) + 0.6 * this.damp;
+    const p = clamp(v.dark * clamp(0.33 * (100 / f0) ** 0.6, 0.04, 0.5), 0.02, 0.75) * (1 - this.damp) + 0.6 * this.damp;
     const at = (1 - p) / Math.sqrt(1 - 2 * p * Math.cos(w) + p * p);
     this.g = Math.min(0.99995, 10 ** (-3 / (f0 * t60)) / at);
     this.p = p;
     this.period = sr / f0;
-    this.stiff = STIFF * clamp(this.period / 400);
+    this.stiff = STIFF * v.stiff * clamp(this.period / 400);
     const rest = this.period - 2 * allpassDelay(this.stiff, w) - lossDelay(p, w);
     this.whole = Math.max(2, Math.floor(rest - 0.5));
     const want = rest - this.whole;
@@ -296,7 +316,7 @@ class Str implements Sounder {
     let d = want;
     for (let k = 0; k < 2; k++) d -= allpassDelay((1 - d) / (1 + d), w) - want;
     this.frac = (1 - d) / (1 + d);
-    this.pick = Math.max(1, Math.round(PICKUP * this.period));
+    this.pick = Math.max(1, Math.round(v.pickup * this.period));
     const n = this.harmonic || 1;
     const top = sr * 0.45;
     this.band.bandpass(Math.min(top, f0 * n), 10, sr);
@@ -350,6 +370,7 @@ class Str implements Sounder {
     const { l, r, plucked } = bus;
     const kind = this.harmonic ? bus.sung : plucked;
     const exEnd = Math.max(this.exLen + this.exGap, this.exNoiseLen);
+    const { buzz, comb } = this.voice;
     let ring = this.ring;
     let sing = this.sing;
     let bloomed = this.bloomed;
@@ -374,6 +395,8 @@ class Str implements Sounder {
       this.s2y = a2;
       this.lp += (1 - this.p) * (a2 - this.lp);
       let s = this.g * this.lp + e;
+      // Swung far enough one way, it brushes the bridge, which takes some of the swing and turns it to buzz.
+      if (buzz && s > BRIDGE) s = BRIDGE + (s - BRIDGE) * 0.6;
       if (sung) {
         const b = this.band.run(this.last + noise.next() * 1e-5);
         sing += (Math.abs(b) - sing) * follow;
@@ -391,7 +414,7 @@ class Str implements Sounder {
       this.last = s;
       ring += (Math.abs(s) - ring) * follow;
       g += dg;
-      const out = (s - 0.8 * buf[(this.w - 1 - this.pick) & MASK]) * g;
+      const out = (s - comb * buf[(this.w - 1 - this.pick) & MASK]) * g;
       l[i] += out * this.panL;
       r[i] += out * this.panR;
       kind[i] += out;
@@ -521,6 +544,65 @@ class Amp {
   }
 }
 
+/**
+ * The wooden body of an instrument with no amp: its air and its top ringing low down, and what its wood lifts and
+ * softens above. `tone` is dark to bright. A sitar's also has sympathetic strings under the main ones, tuned to them, which
+ * ring a moment after each note.
+ */
+class Body {
+  private readonly eq = [new Biquad(), new Biquad(), new Biquad(), new Biquad(), new Biquad()];
+  private readonly taraf = Array.from({ length: 6 }, () => new Biquad());
+  private gain = 1;
+  private tarafs = 0;
+  private bright = 0;
+
+  constructor(private readonly sr: number, private readonly side: number) {}
+
+  set(voice: number, tone: number, pitches: number[]) {
+    const { sr, side, eq } = this;
+    const lift = 4 * (tone - 0.5);
+    if (voice === 1) {
+      eq[0].highpass(75, 0.7, sr);
+      eq[1].peak(98 + 6 * side, 2, 6, sr);
+      eq[2].peak(205, 1.4, 3, sr);
+      eq[3].peak(2600, 0.9, 2 + lift, sr);
+      eq[4].lowpass(9500 * 2 ** (0.5 * (tone - 0.5)), 0.7, sr);
+      this.gain = 1.3;
+    } else if (voice === 2) {
+      eq[0].highpass(55, 0.7, sr);
+      eq[1].peak(150 + 8 * side, 1.3, 5, sr);
+      eq[2].peak(420, 1, 2.5, sr);
+      eq[3].peak(1900, 0.8, -2 + lift, sr);
+      eq[4].lowpass(4600 * 2 ** (0.8 * (tone - 0.5)), 0.7, sr);
+      this.gain = 0.7;
+    } else {
+      eq[0].highpass(90, 0.7, sr);
+      eq[1].peak(235 + 6 * side, 1.5, 4, sr);
+      eq[2].peak(1150, 2, 5, sr);
+      eq[3].peak(3200, 2, 3 + lift, sr);
+      eq[4].lowpass(8000 * 2 ** (0.6 * (tone - 0.5)), 0.7, sr);
+      this.gain = 1.4;
+    }
+    // A sitar's sympathetic strings: an octave over the wires there are, ringing for a moment.
+    this.tarafs = voice === 3 ? Math.min(this.taraf.length, pitches.length) : 0;
+    for (let i = 0; i < this.tarafs; i++) this.taraf[i].bandpass(Math.min(sr * 0.4, hz(pitches[i] + 12)), 160, sr);
+    this.bright = voice === 3 ? 0.5 : 0;
+  }
+
+  run(x: number) {
+    let y = x;
+    for (const b of this.eq) y = b.run(y);
+    let ring = 0;
+    for (let i = 0; i < this.tarafs; i++) ring += this.taraf[i].run(x);
+    return (y + this.bright * ring) * this.gain;
+  }
+
+  clear() {
+    for (const b of this.eq) b.clear();
+    for (const b of this.taraf) b.clear();
+  }
+}
+
 /** What the engine is doing right now, for display. */
 export interface WireInside {
   /** Wires that can be heard. */
@@ -547,6 +629,8 @@ export class WireEngine implements Instrument<WireEvent> {
   private readonly levels = new Float64Array(SOURCES).fill(1);
   private readonly toLevels = new Float64Array(SOURCES).fill(1);
   private readonly amps: [Amp, Amp];
+  private readonly bodies: [Body, Body];
+  private instrument = 0;
   private readonly reverb: Reverb;
   private readonly master: Master;
   private readonly noise = new Noise(47);
@@ -572,6 +656,7 @@ export class WireEngine implements Instrument<WireEvent> {
   constructor(readonly sampleRate: number, reverb: BufferSource) {
     this.voices = Array.from({ length: STRINGS }, () => new Str(sampleRate));
     this.amps = [new Amp(sampleRate, 0), new Amp(sampleRate, 1)];
+    this.bodies = [new Body(sampleRate, 0), new Body(sampleRate, 1)];
     this.reverb = new Reverb(reverb, sampleRate, CHUNK);
     this.master = new Master(sampleRate);
     this.airDelay = Math.round(AIR * sampleRate);
@@ -584,6 +669,13 @@ export class WireEngine implements Instrument<WireEvent> {
 
   private voice() {
     for (const a of this.amps) a.set(this.drive, this.tone);
+    this.shape();
+  }
+  /** Fits the bodies to the instrument, and to the notes there are for a sitar's sympathetic strings to be tuned to. */
+  private shape() {
+    if (!this.instrument) return;
+    const pitches = [...new Set(this.voices.slice(0, WIRES).filter((v) => v.base).map((v) => v.base))].sort((a, b) => a - b);
+    for (const b of this.bodies) b.set(this.instrument, this.tone, pitches);
   }
   private furnish() {
     // In rooms as small as these this reverb rings about 2.2 times as long as it is told to.
@@ -607,6 +699,7 @@ export class WireEngine implements Instrument<WireEvent> {
         if (e.pitch !== s!.base) s!.stale = true;
         s!.base = e.pitch;
         s!.place(e.x);
+        if (this.instrument === 3) this.shape();
         return;
       case 'pluck':
       case 'pulse':
@@ -648,6 +741,15 @@ export class WireEngine implements Instrument<WireEvent> {
       case 'params':
         Object.assign(this.p, e.values);
         if ('space' in e.values || 'tone' in e.values) this.furnish();
+        if (e.values.instrument !== undefined && e.values.instrument !== this.instrument) {
+          this.instrument = Math.max(0, Math.min(VOICES.length - 1, Math.round(e.values.instrument)));
+          for (const v of this.voices) {
+            v.voice = VOICES[this.instrument];
+            v.stale = true;
+          }
+          for (const b of this.bodies) b.clear();
+          this.shape();
+        }
         return;
       case 'panic':
         this.waiting = 0;
@@ -724,8 +826,8 @@ export class WireEngine implements Instrument<WireEvent> {
     bus.clear();
     for (let i = 0; i < CHUNK; i++) bus.air[i] = air[(this.airAt + i - this.airDelay) & 1023];
     this.heard.fill(0);
-    // Feedback needs a loud amp to bloom.
-    const fed = this.fed * this.fed * (0.25 + 0.75 * this.heat);
+    // Feedback needs a loud amp to bloom, and there is none without one.
+    const fed = this.instrument ? 0 : this.fed * this.fed * (0.25 + 0.75 * this.heat);
     for (const v of this.voices)
       if (v.active) {
         if (!this.heard[v.source]) this.owns[v.source].fill(0);
@@ -734,15 +836,17 @@ export class WireEngine implements Instrument<WireEvent> {
       }
 
     const [left, right] = amps;
+    const [bodyL, bodyR] = this.bodies;
+    const wood = this.instrument > 0;
     const send = 0.25 + 0.85 * this.space;
     const room0 = this.room;
     if (this.cutting) this.room = Math.max(0, room0 - CHUNK / (sr * 0.03));
     for (let i = 0; i < CHUNK; i++) {
       // The speck of noise keeps fading tails out of denormal numbers, which are very slow to compute.
       const floor = this.noise.next() * 1e-9;
-      const l = left.run(bus.l[i] + floor);
-      const r = right.run(bus.r[i] - floor);
-      air[(this.airAt + i) & 1023] = (l + r) * 0.5;
+      const l = wood ? bodyL.run(bus.l[i] + floor) : left.run(bus.l[i] + floor);
+      const r = wood ? bodyR.run(bus.r[i] - floor) : right.run(bus.r[i] - floor);
+      air[(this.airAt + i) & 1023] = wood ? 0 : (l + r) * 0.5;
       bus.l[i] = l;
       bus.r[i] = r;
       // Lows stay out of the room, so that it stays clear.
@@ -772,7 +876,7 @@ export class WireEngine implements Instrument<WireEvent> {
         for (let k = 0; k < SOURCES; k++) layers[LAYERS + k][at + i] = this.heard[k] ? this.owns[k][i] * mono : 0;
       }
     }
-    this.heat += (Math.max(left.heat, right.heat) - this.heat) * this.slow;
+    this.heat += ((wood ? 0 : Math.max(left.heat, right.heat)) - this.heat) * this.slow;
     if (!this.room) {
       reverb.clear();
       this.room = 1;

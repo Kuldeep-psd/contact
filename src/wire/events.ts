@@ -7,6 +7,9 @@ export const PULSES = [0, 1, 0.5, 0.25] as const;
 /** How a hand strikes the wires: open and ringing, palm-muted, dead, or with a glass slide that glides up into the note. */
 export const KINDS = ['ring', 'chug', 'scratch', 'slide'] as const;
 export type Kind = (typeof KINDS)[number];
+/** What the wires are: an electric guitar's, through an amp; an acoustic guitar's, in its wooden body; a harp's; a sitar's, buzzing on its bridge. */
+export const INSTRUMENTS = ['electric', 'acoustic', 'harp', 'sitar'] as const;
+export type Instrument = (typeof INSTRUMENTS)[number];
 
 export interface WireParams {
   /** How hard the amp is pushed: clean to fuzz. */
@@ -19,9 +22,11 @@ export interface WireParams {
   volume: number;
   /** Semitones, applied to everything. */
   bend: number;
+  /** A place in INSTRUMENTS. */
+  instrument: number;
 }
 
-export const WIRE_SOUND: WireParams = { drive: 0.4, tone: 0.5, feedback: 0.35, space: 0.6, volume: 0.8, bend: 0 };
+export const WIRE_SOUND: WireParams = { drive: 0.4, tone: 0.5, feedback: 0.35, space: 0.6, volume: 0.8, bend: 0, instrument: 0 };
 
 /** Amounts and places run 0..1. `string` is a place among the STRINGS. */
 export type WireEvent =

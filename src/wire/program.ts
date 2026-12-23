@@ -12,7 +12,7 @@ import { KINDS, PULSES, STRINGS, WIRES, type WireEvent } from './events';
 import { MAGNET, Scene, type MagnetLook, type PostLook, type StrumLook, type WireLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { LEAST, ROOT, START, START_MAGNETS, START_STRUMS } from './start';
-import { along, COMPING, comping, keepable, MOST_BEATS, tightened, voicing, RATES, strokesAlong, Strums, type Dot, type Move, type Strum } from './strums';
+import { along, GROOVES, groove, keepable, MOST_BEATS, tightened, voicing, RATES, strokesAlong, Strums, type Dot, type Move, type Strum } from './strums';
 import { above, crossing, harmonicAt, lengthOf, Magnets, nearest, snap, type Magnet, type Wire } from './wires';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#wire canvas')!;
@@ -168,11 +168,17 @@ export function wire(shell: Shell): Program {
   /** Ghost strums gone by, still fading, and the beat each ended on. */
   let faded: { s: Strum; end: number }[] = [];
   const BARS2 = 8;
+  /** How much it plays, 0..1, at the end of the two bars before: it rises and falls like wind, over some sixteen bars. */
+  let gust = 0.5;
+  let grooveAt = Math.floor(Math.random() * GROOVES.length);
   function haunt(start: number) {
     const line = voicing(wires);
     if (!line) return undefined;
-    const { kind, hits } = COMPING[Math.floor(Math.random() * COMPING.length)];
-    const s = ghosts.add(line, comping(line, hits), start, BARS2, kind, -1, start);
+    const from = gust;
+    gust = clamp(0.5 + 0.42 * Math.sin((start / 64) * 2 * Math.PI + 1) + 0.3 * (Math.random() - 0.5));
+    // A good player keeps a groove going, and only now and then changes it.
+    if (Math.random() < 0.25) grooveAt = Math.floor(Math.random() * GROOVES.length);
+    const s = ghosts.add(line, groove(line, GROOVES[grooveAt], from, gust), start, BARS2, 0, -1, start);
     shown.set(s, { born: -9, struck: -Infinity, seed: Math.random(), near: -9 });
     return s;
   }
@@ -184,11 +190,11 @@ export function wire(shell: Shell): Program {
   }
   function comp(until: number) {
     if (!settings.ghostOn || !wires.length) return retire();
-    const play = (s: Strum, wire: Wire, t: number, beat: number, speed: number) => {
+    const play = (s: Strum, wire: Wire, t: number, beat: number, speed: number, kind: number) => {
       if (!gains[1]) return;
-      // Softer than a hand: behind you, not over you.
-      const strength = 0.55 * force((speed * tempo.bpm) / 60);
-      send({ type: 'pluck', id: ++ids, string: wire.slot, time: tempo.timeAt(beat), force: strength, at: t, source: 1, kind: s.kind });
+      // A little under a hand, so that what you play stays on top.
+      const strength = 0.85 * force((speed * tempo.bpm) / 60);
+      send({ type: 'pluck', id: ++ids, string: wire.slot, time: tempo.timeAt(beat), force: strength, at: t, source: 1, kind });
       coming.push({ s, wire, beat, force: strength });
     };
     ghost ??= haunt(Math.ceil(beatNow() / 4) * 4);

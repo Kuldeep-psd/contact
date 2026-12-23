@@ -5,8 +5,8 @@ type Ends = { ax: number; ay: number; bx: number; by: number };
 /** A point a hand passed through, in stage units, and when, in seconds. */
 export type Dot = { x: number; y: number; t: number };
 
-/** A moment of the hand: where it was, and when, in beats from the start of its loop. `lift` if it was lifted just before. */
-export type Move = { x: number; y: number; b: number; lift?: true };
+/** A moment of the hand: where it was, and when, in beats from the start of its loop. `lift` if it was lifted just before; `kind`, how it struck from here, if not as its strum does. */
+export type Move = { x: number; y: number; b: number; lift?: true; kind?: number };
 /** Beats between strokes, for a strum not played by a hand: once a beat, eighths, sixteenths. */
 export const RATES = [1, 0.5, 0.25] as const;
 /** The longest loop a strum keeps, in beats. */
@@ -184,24 +184,38 @@ export function strokesAlong(line: Ends, every: number, beats = 4): Move[] {
 
 /** The wires a strum crosses, with where along it (`u`, from a) and where along each wire (`t`), from a to b. */
 /**
- * How a ghost comps, two bars at a time, swung: each strike as its beat and how hard, 0..1, and the way the hand strikes.
- * The Charleston; four to the bar, muted, as a rhythm guitar keeps time; pushes that come in ahead of the beat; and
- * sparse chords left to ring.
+ * Where a ghost's accents fall in a bar of sixteenths: a funk figure, a rock push, the off-beat skank, and driving eighths.
+ * Its hand never stops: down on every beat and eighth, up between, striking or passing over the strings.
  */
-export const COMPING: { kind: number; hits: [number, number][] }[] = [
-  { kind: 0, hits: [[0, 1], [1.67, 0.6], [4, 0.9], [5.67, 0.6]] },
-  { kind: 1, hits: [[0, 0.8], [1, 0.45], [2, 0.7], [3, 0.45], [4, 0.8], [5, 0.45], [6, 0.7], [7, 0.45]] },
-  { kind: 0, hits: [[0, 1], [2.67, 0.7], [3.67, 0.6], [6, 0.8], [7.67, 0.6]] },
-  { kind: 0, hits: [[0, 0.9], [4.67, 0.7], [6.67, 0.5]] },
+export const GROOVES = [
+  [1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0],
+  [1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0],
+  [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0],
+  [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1],
 ];
-/** A ghost's strokes along a line: down on the beat and up off it, each a quick roll across, quicker for harder. */
-export function comping(line: Ends, hits: [number, number][]): Move[] {
+/**
+ * A ghost's two bars of strumming along a line, as a good player's: how much it plays rising and falling from `from` to `to`
+ * (0..1) like a gust. Quiet, it lets open chords ring on the beat, rolled slowly; as it builds, eighths come in, muted between
+ * the accents; at full tilt every sixteenth is struck, accents hard and open, the rest dead and choked. Harder is quicker.
+ */
+export function groove(line: Ends, accents: number[], from: number, to: number): Move[] {
   const ends = [{ x: line.ax, y: line.ay }, { x: line.bx, y: line.by }];
   const out: Move[] = [];
-  for (const [b, hard] of hits) {
-    const up = Math.abs(b - Math.round(b)) > 0.01 ? 1 : 0;
-    const roll = 0.06 + 0.22 * (1 - hard);
-    out.push({ ...ends[up], b, lift: true }, { ...ends[1 - up], b: b + roll });
+  for (let k = 0; k < 32; k++) {
+    const step = k % 16;
+    const it = from + ((to - from) * k) / 31;
+    const accent = accents[step] === 1;
+    // A little swing on the sixteenths between.
+    const b = k * 0.25 + (k % 2 ? 0.03 : 0);
+    let kind = 0;
+    let roll: number;
+    if (accent && (it > 0.3 || step % 4 === 0)) roll = 0.025 + 0.12 * (1 - it);
+    else if (!accent && it > 0.75) [kind, roll] = [k % 4 === 3 ? 2 : 1, 0.035];
+    else if (!accent && it > 0.45 && k % 2 === 0) [kind, roll] = [1, 0.05];
+    else if (it <= 0.3 && step % 8 === 0) roll = 0.16;
+    else continue;
+    const up = k % 2;
+    out.push({ ...ends[up], b, lift: true, kind }, { ...ends[1 - up], b: b + roll, kind });
   }
   return out;
 }
@@ -262,7 +276,7 @@ export class Strums {
    * Calls back for every wire the hand's moves cross, on the beat it crossed it in its loop, from what was sent last up
    * to `until`: where along the wire, and how fast the hand was going, in stage units a beat.
    */
-  due<W extends Ends>(until: number, wires: W[], play: (s: Strum, wire: W, t: number, beat: number, speed: number) => void) {
+  due<W extends Ends>(until: number, wires: W[], play: (s: Strum, wire: W, t: number, beat: number, speed: number, kind: number) => void) {
     for (const s of this.list) {
       if (until <= s.done) continue;
       // A pass may begin a little before its loop does, and end after it.
@@ -277,7 +291,7 @@ export class Strums {
             // Not on the posts themselves.
             if (!m || m.s <= 0.01 || m.s >= 0.99 || m.t < 0 || m.t >= 1) continue;
             const beat = base + a.b + (b.b - a.b) * m.t;
-            if (beat > s.done && beat <= until) play(s, w, m.s, beat, speed);
+            if (beat > s.done && beat <= until) play(s, w, m.s, beat, speed, b.kind ?? s.kind);
           }
         }
       }

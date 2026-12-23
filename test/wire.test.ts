@@ -5,7 +5,7 @@ import { Tempo } from '../src/tempo';
 import { Tuning } from '../src/tuning';
 import { WireEngine } from '../src/wire/engine';
 import type { WireEvent, WireParams } from '../src/wire/events';
-import { across, COMPING, comping, keepable, strokesAlong, Strums, tightened, turns, voicing, type Dot } from '../src/wire/strums';
+import { across, groove, GROOVES, keepable, strokesAlong, Strums, tightened, turns, voicing, type Dot } from '../src/wire/strums';
 import { crossing, harmonicAt, Magnets, NODES, snap, type Wire } from '../src/wire/wires';
 import { db, mag, REVERB, rms, SR } from './helpers';
 
@@ -184,25 +184,30 @@ describe('kept strums', () => {
     expect(firsts.map((h) => h.beat)).toEqual([0, 1, 2, 3].map((b) => expect.closeTo(b, 6)));
     expect(firsts.map((h) => h.slot)).toEqual([0, 2, 0, 2]);
   });
-  it('a ghost comps: each chord struck on its swung beat, down on the beat and up off it, harder ones quicker', () => {
+  it('a ghost strums like a good player: quiet, open chords on the beat; at full tilt every sixteenth, accents open and the rest choked', () => {
     const line = { ax: 40, ay: 200, bx: 360, by: 200 };
-    for (const { hits } of COMPING) {
+    const strikes = (from: number, to: number, accents = GROOVES[0]) => {
       const ss = new Strums();
-      ss.add(line, comping(line, hits), 0, 8, 0, -1, -0.001);
-      const out: { slot: number; beat: number }[] = [];
-      ss.due(7.99, wires, (_, w, __, beat) => out.push({ slot: w.slot, beat }));
-      out.sort((a, b) => a.beat - b.beat);
-      // Every wire of every chord, and nothing more.
-      expect(out.length).toBe(hits.length * 3);
-      hits.forEach(([b, hard], i) => {
-        const chord = out.slice(i * 3, i * 3 + 3);
-        const up = Math.abs(b - Math.round(b)) > 0.01;
-        expect(chord.map((c) => c.slot)).toEqual(up ? [2, 1, 0] : [0, 1, 2]);
-        // Within its roll of its beat: no later than a third of a beat.
-        for (const c of chord) expect(c.beat - b).toBeGreaterThan(0);
-        expect(chord[2].beat - b).toBeLessThanOrEqual(0.06 + 0.22 * (1 - hard) + 1e-9);
-      });
-    }
+      ss.add(line, groove(line, accents, from, to), 0, 8, 0, -1, -0.001);
+      const out: { slot: number; beat: number; kind: number; speed: number }[] = [];
+      ss.due(7.99, wires, (_, w, __, beat, speed, kind) => out.push({ slot: w.slot, beat, kind, speed }));
+      return out.sort((a, b) => a.beat - b.beat);
+    };
+    // Quiet: only open chords, on beats, rolled slowly.
+    const quiet = strikes(0.1, 0.1);
+    expect(quiet.length).toBeGreaterThan(0);
+    expect(quiet.every((h) => h.kind === 0)).toBe(true);
+    // Full tilt: all thirty-two sixteenths struck, three wires each, some open and most choked.
+    const full = strikes(1, 1);
+    expect(full.length).toBe(32 * 3);
+    expect(full.filter((h) => h.kind === 0).length).toBe(GROOVES[0].filter(Boolean).length * 2 * 3);
+    expect(full.some((h) => h.kind === 1) && full.some((h) => h.kind === 2)).toBe(true);
+    // Down on the beat and up between: the first wire struck tells which way.
+    for (let k = 0; k < 32; k++) expect(full[k * 3].slot).toBe(k % 2 ? 2 : 0);
+    // Accents are struck faster than they are when quiet.
+    expect(Math.min(...full.filter((h) => h.kind === 0).map((h) => h.speed))).toBeGreaterThan(Math.max(...quiet.map((h) => h.speed)));
+    // It builds: more strikes as a gust rises.
+    expect(strikes(0.2, 0.9).length).toBeGreaterThan(strikes(0.2, 0.2).length);
   });
   it('a ghost strums three or four wires where it can, and none when there are no wires', () => {
     let seed = 1;
