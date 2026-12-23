@@ -74,7 +74,7 @@ const change = (which?: string) => {
 };
 
 /** Buttons that clear things away, and what to say then. */
-const CLEARING: Partial<Record<ProgramId, [string, string]>> = { ice: ['tidy', 'Sheets put back in order.'], beads: ['clear', 'Wall cleared.'], ink: ['wash', 'All the ink is washed out.'], gears: ['strip', 'Gears taken off.'] };
+const CLEARING: Partial<Record<ProgramId, [string, string]>> = { ice: ['tidy', 'Sheets put back in order.'], beads: ['clear', 'Wall cleared.'], ink: ['wash', 'All the ink is washed out.'], gears: ['strip', 'Gears taken off.'], tape: ['erase', 'Every tape taken off.'] };
 /** Does something that takes away what was set up, and offers it back. Not while recording, as that would end it. */
 function undoable(text: string, act: () => void) {
   const was = arrangement();
@@ -355,6 +355,8 @@ const carries = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
 addEventListener('dragover', (e) => {
   if (!carries(e)) return;
   e.preventDefault();
+  // A program that takes sounds is told that one can go on it.
+  $('dropping').textContent = program?.audio ? 'Drop a sound to put it on tape, or an arrangement to open it' : 'Drop it to open the arrangement';
   $('dropping').hidden = false;
 });
 addEventListener('dragleave', (e) => {
@@ -365,7 +367,8 @@ addEventListener('drop', (e) => {
   e.preventDefault();
   $('dropping').hidden = true;
   const [file] = e.dataTransfer!.files;
-  if (file) void openFile(file);
+  if (file && program?.audio && /^(audio|video)\//.test(file.type)) program.audio(file, e);
+  else if (file) void openFile(file);
 });
 
 // ---- MIDI ----

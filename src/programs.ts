@@ -5,6 +5,7 @@ import { ice } from './ice/program';
 import { ink } from './ink/program';
 import type { Program, Shell } from './program';
 import { silk } from './silk/program';
+import { tape } from './tape/program';
 import type { ProgramId } from './synth/worklet';
 
 /** Every program there is. Each is made the first time it is chosen. */
@@ -15,4 +16,5 @@ export const PROGRAMS: Record<ProgramId, { name: string; about: string; sky: str
   beads: { name: 'Beads', about: 'Draw for it. Falling beats and bells', sky: '#4f5f7c', make: beads },
   ink: { name: 'Ink', about: 'Drop it and stir. Tones that blend', sky: '#dfe6ea', make: ink },
   gears: { name: 'Gears', about: 'Turn it. Beats from teeth', sky: '#101012', make: gears },
+  tape: { name: 'Tape', about: 'Cut it. Loops that drift', sky: '#1c130e', make: tape },
 };

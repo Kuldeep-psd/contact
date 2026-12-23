@@ -8,6 +8,8 @@ import type { InkEvent } from '../ink/events';
 import { InkEngine } from '../ink/engine';
 import type { SilkEvent } from '../silk/events';
 import { SilkEngine } from '../silk/engine';
+import { TapeEngine } from '../tape/engine';
+import type { TapeEvent } from '../tape/events';
 import { Engine, type SynthEvent } from './engine';
 import { LAYERS, SOURCES, type Instrument } from './instrument';
 import { Tape } from './tape';
@@ -19,8 +21,8 @@ declare class AudioWorkletProcessor {
 }
 declare function registerProcessor(name: string, ctor: new (o: any) => AudioWorkletProcessor): void;
 
-export type ProgramId = 'grass' | 'ice' | 'silk' | 'beads' | 'ink' | 'gears';
-export type AnyEvent = SynthEvent | IceEvent | SilkEvent | BeadsEvent | InkEvent | GearsEvent;
+export type ProgramId = 'grass' | 'ice' | 'silk' | 'beads' | 'ink' | 'gears' | 'tape';
+export type AnyEvent = SynthEvent | IceEvent | SilkEvent | BeadsEvent | InkEvent | GearsEvent | TapeEvent;
 interface Options {
   program: ProgramId;
   reverb: ArrayBuffer;
@@ -45,7 +47,7 @@ class ProgramProcessor extends AudioWorkletProcessor {
   constructor({ processorOptions }: { processorOptions: Options }) {
     super();
     const { program, reverb, polyphony } = processorOptions;
-    this.engine = (program === 'ice' ? new IceEngine(sampleRate, reverb) : program === 'silk' ? new SilkEngine(sampleRate, reverb) : program === 'beads' ? new BeadsEngine(sampleRate, reverb) : program === 'ink' ? new InkEngine(sampleRate, reverb) : program === 'gears' ? new GearsEngine(sampleRate, reverb) : new Engine(sampleRate, reverb, polyphony)) as Instrument<AnyEvent>;
+    this.engine = (program === 'ice' ? new IceEngine(sampleRate, reverb) : program === 'silk' ? new SilkEngine(sampleRate, reverb) : program === 'beads' ? new BeadsEngine(sampleRate, reverb) : program === 'ink' ? new InkEngine(sampleRate, reverb) : program === 'gears' ? new GearsEngine(sampleRate, reverb) : program === 'tape' ? new TapeEngine(sampleRate, reverb) : new Engine(sampleRate, reverb, polyphony)) as Instrument<AnyEvent>;
     this.port.onmessage = ({ data }: MessageEvent<ToWorklet>) => {
       for (const e of data.events) this.engine.send(e);
     };
