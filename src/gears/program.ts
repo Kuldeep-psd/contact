@@ -53,6 +53,8 @@ const LEARN = { stop: 1, snap: 2, size: 4, add: 8 };
 const SOON = 0.05;
 /** Seconds a stopped gear takes to coast on round to its first tooth: a little, and more for each turn it has to go. */
 const PARK = [0.12, 0.5];
+/** Seconds a gear started again takes to spin on to where the drive has got to. */
+const CATCH = 0.18;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const smooth = (x: number) => clamp(x) * clamp(x) * (3 - 2 * clamp(x));
 const colour = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
@@ -86,6 +88,8 @@ interface Motion {
   turn: number;
   /** Coasting to a stop, from one turn to another, between two moments. */
   park?: { from: number; to: number; begin: number; end: number };
+  /** Started again: spinning on from where it stood to where the drive has got to, between two moments. */
+  catchUp?: { from: number; begin: number; end: number };
   /** How far its striker is lifted off, and how far it looks stopped. */
   lift: number;
   /** A tooth growing back, and when it began to. */
@@ -228,7 +232,7 @@ export function gears(shell: Shell): Program {
   function run(until: number) {
     if (settings.turning) train.due(tempo.beatAt(until), strike);
   }
-  /** Whether a gear stands still: stopped, or started and waiting for the downbeat it comes in on. */
+  /** Whether a gear stands still: stopped, or started a moment ago and not yet heard. */
   const parked = (g: Gear) => g.held || beatHeard() < g.back;
 
   // ---- The parts, and the names under the gears ----
@@ -423,18 +427,18 @@ export function gears(shell: Shell): Program {
     chooserEl.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
     chooserEl.style.transformOrigin = `${(at.x - x).toFixed(0)}px ${g ? 0 : h}px`;
   }
-  /** Puts a new gear of a kind on the empty arbor. It comes in on the next downbeat. */
+  /** Puts a new gear of a kind on the empty arbor. It comes in at once, in time. */
   function put(kind: Kind) {
     const { size, teeth } = FRESH[kind];
-    const g = train.add(KINDS.indexOf(kind), size, teeth ? snapped(teeth, size) : 0, beatNow(), 0, train.downbeat(beatNow() + 0.1));
+    const g = train.add(KINDS.indexOf(kind), size, teeth ? snapped(teeth, size) : 0, beatNow(), 0, beatNow());
     if (!g) return;
     const m = motion(g);
-    Object.assign(m, { x: arbor.x, y: arbor.y, r: RADII[g.size] * S * (calm ? 1 : 0.5), turn: Math.round(turnsNow()) });
-    m.park = { from: m.turn - 0.25, to: m.turn, begin: clock(), end: clock() + 0.5 };
+    Object.assign(m, { x: arbor.x, y: arbor.y, r: RADII[g.size] * S * (calm ? 1 : 0.5), turn: turnsNow() - 0.25 });
+    if (!calm) m.catchUp = { from: m.turn, begin: clock(), end: clock() + 0.4 };
     learn(LEARN.add);
     prefer(kind);
     show();
-    tell(`${KIND_NAMES[kind]} put on · it comes in on the one`);
+    tell(`${KIND_NAMES[kind]} put on`);
   }
   /** Makes a gear another kind, keeping its teeth. */
   function become(g: Gear, kind: Kind) {
@@ -461,11 +465,14 @@ export function gears(shell: Shell): Program {
     m.park = { from: m.turn, to, begin: clock(), end: clock() + (calm ? 0 : PARK[0] + PARK[1] * (to - m.turn)) };
     learn(LEARN.stop);
   }
-  /** Starts it again: the striker drops back, and it comes in on the next downbeat. */
+  /** Starts it again: the striker drops back, it spins on to where the drive has got to, and plays from the next tooth. */
   function release(g: Gear) {
     if (!g.held) return;
-    train.start(g, beatNow() + 0.1);
+    train.start(g, beatNow());
     train.again(beatNow(), g);
+    const m = motion(g);
+    m.park = undefined;
+    if (!calm) m.catchUp = { from: m.turn, begin: clock(), end: clock() + CATCH };
   }
 
   // ---- Hands ----
@@ -593,7 +600,7 @@ export function gears(shell: Shell): Program {
         // Clicked, it stops so that its teeth can be changed; clicked again, it starts.
         if (g.held) {
           release(g);
-          tell(`${named(g)} · it comes in on the one`);
+          tell(`${named(g)} started`);
         } else {
           halt(g);
           tell(`${named(g)} stopped · ${finger ? 'tap' : 'click'} its teeth to change the beat`);
@@ -671,7 +678,7 @@ export function gears(shell: Shell): Program {
     } else if (e.key === 'Enter' && !(e.target as HTMLElement).matches('button, input, select, textarea') && train.gears.some((g) => g.held)) {
       e.preventDefault();
       for (const g of train.gears) release(g);
-      tell('Started · they come in on the one');
+      tell('Started');
     }
   }, true);
 
@@ -823,7 +830,7 @@ export function gears(shell: Shell): Program {
     if (hover.part === 'tooth') return `${name} on ${counted(teethOf(g), hover.k)} · ${finger ? 'tap' : 'click'} to ${whole(g, hover.k) ? 'snap it off' : 'put it back'}`;
     const press = finger ? 'tap' : 'click';
     if (g.held) return `${name} stopped · ${press} here to start it`;
-    if (parked(g)) return `${name} · it comes in on the one · ${press} to stop it again`;
+    if (parked(g)) return `${name} started · ${press} to stop it again`;
     return `${press[0].toUpperCase()}${press.slice(1)} to stop the ${called(g)} and edit its teeth`;
   }
 
@@ -942,11 +949,19 @@ export function gears(shell: Shell): Program {
         const m = motion(g);
         m.x = towards(m.x, l.at[i].x);
         m.y = towards(m.y, l.at[i].y);
-        // Stopped, or waiting for its downbeat, it stands still, its first tooth under the striker; otherwise the drive turns it.
-        if (parked(g) || (m.park && now < m.park.end)) {
+        // Stopped, it stands still, its first tooth under the striker. Started again, it spins quickly on, forwards, to where
+        // the drive has got to. Otherwise the drive turns it.
+        const c = m.catchUp;
+        if (g.held || (m.park && now < m.park.end)) {
           const p = m.park;
           if (p) m.turn = p.from + (p.to - p.from) * (1 - (1 - clamp((now - p.begin) / Math.max(1e-3, p.end - p.begin))) ** 3);
-        } else m.turn = turns;
+        } else if (c && now < c.end) {
+          const ahead = c.from + ((((turns - c.from) % 1) + 1) % 1);
+          m.turn = c.from + (ahead - c.from) * (1 - (1 - clamp((now - c.begin) / (c.end - c.begin))) ** 3);
+        } else {
+          m.turn = turns;
+          m.catchUp = undefined;
+        }
         if (!parked(g) && m.park && now >= m.park.end) m.park = undefined;
         m.lift += ((g.held ? 1 : 0) - m.lift) * (calm ? 1 : 1 - Math.exp(-step * 12));
         // Its size springs to the next one, just past it and back.

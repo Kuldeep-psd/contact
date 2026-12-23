@@ -175,10 +175,10 @@ export class Train {
   stop(g: Gear) {
     g.held = true;
   }
-  /** Starts a stopped gear: it plays again from the first downbeat after `from`, and not before. Returns that beat. */
+  /** Starts a stopped gear: it plays again from `from`, in time, with whatever tooth comes next. Returns that beat. */
   start(g: Gear, from: number) {
     g.held = false;
-    g.back = this.downbeat(from);
+    g.back = from;
     return g.back;
   }
 

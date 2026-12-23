@@ -137,7 +137,7 @@ test('resizing a gear changes the beat from that moment, on the grid', () => {
   expect(heard.slice(2)[0]).toBe(1.75);
 });
 
-test('a gear stopped is silent while its teeth are changed, and started it comes back in on the next downbeat', () => {
+test('a gear stopped is silent while its teeth are changed, and started it comes back in at once, in time', () => {
   const train = new Train();
   const g = train.add(0, 8, 0, 0)!;
   const heard: number[] = [];
@@ -149,20 +149,11 @@ test('a gear stopped is silent while its teeth are changed, and started it comes
   train.set(g, 1, false);
   train.set(g, 5, false);
   play(3);
-  // Started in the middle of the bar, it waits for the one.
-  expect(train.start(g, 3.1)).toBe(4);
-  train.again(3, g);
+  // Started in the middle of the bar, it plays from the next tooth, where it would have been had it never stopped.
+  expect(train.start(g, 3.1)).toBe(3.1);
+  train.again(3.1, g);
   play(8.1);
-  expect(heard).toEqual([0.5, 1, 4, 5, 5.5, 6, 7, 7.5, 8]);
-  // Started on a downbeat, it is in at once.
-  train.stop(g);
-  expect(train.start(g, 12)).toBe(12);
-  // The drive stopped and started again moves the downbeat it waits for along with it.
-  train.stop(g);
-  train.start(g, 13);
-  train.restart(13.5, 20);
-  expect(g.back).toBe(16 + 6.5);
-  expect(train.turns(g.back) % 1).toBeCloseTo(0, 9);
+  expect(heard).toEqual([0.5, 1, 3.5, 4, 5, 5.5, 6, 7, 7.5, 8]);
 });
 
 test('a tooth put back on a stopped gear is heard at once, and one snapped off, or on a turning gear, is not', () => {
@@ -177,14 +168,13 @@ test('a tooth put back on a stopped gear is heard at once, and one snapped off, 
   expect(train.preview(g, 0)).toBe(false);
 });
 
-test('a gear put on mid-bar comes in on the next downbeat', () => {
+test('a gear put on mid-bar comes in at once, in time', () => {
   const train = new Train();
   train.add(0, 4, 0, 0);
-  const g = train.add(1, 4, 0, 5.3, 0, train.downbeat(5.4))!;
-  expect(g.back).toBe(8);
+  const g = train.add(1, 4, 0, 5.3, 0, 5.3)!;
   const heard: number[] = [];
   train.due(9.5, (gear, _, beat) => gear === g && heard.push(beat));
-  expect(heard).toEqual([8, 9]);
+  expect(heard).toEqual([6, 7, 8, 9]);
 });
 
 test('stopping the drive and starting it again goes on from where it stood', () => {
