@@ -1,0 +1,81 @@
+{
+  "contact": 1,
+  "program": "silk",
+  "stage": "tall",
+  "settings": {
+    "key": "F",
+    "scale": "lydian",
+    "temperament": "equal",
+    "a4": 440,
+    "volume": 0.8,
+    "bpm": 138,
+    "octave": 4,
+    "tone": 1,
+    "swell": 0,
+    "space": 0,
+    "pinOn": true,
+    "breezeOn": true,
+    "breeze": 0.7,
+    "bars": 1,
+    "names": "all"
+  },
+  "kept": {
+    "pins": [
+      {
+        "slot": 0,
+        "mute": false,
+        "solo": false,
+        "u": 0.0926,
+        "v": 0.5,
+        "from": {
+          "x": 0.0926,
+          "y": 0.5
+        },
+        "to": {
+          "x": 0.15,
+          "y": 0.4867
+        },
+        "pull": 0.2698,
+        "open": 0.4598
+      },
+      {
+        "slot": 1,
+        "mute": false,
+        "solo": false,
+        "u": 0.5404,
+        "v": 0.7,
+        "from": {
+          "x": 0.5404,
+          "y": 0.7
+        },
+        "to": {
+          "x": 0.483,
+          "y": 0.6867
+        },
+        "pull": 0.2698,
+        "open": 0.4598
+      },
+      {
+        "slot": 2,
+        "mute": false,
+        "solo": false,
+        "u": 0.8786,
+        "v": 0.5,
+        "from": {
+          "x": 0.8786,
+          "y": 0.5
+        },
+        "to": {
+          "x": 0.8212,
+          "y": 0.4867
+        },
+        "pull": 0.2698,
+        "open": 0.4598
+      }
+    ],
+    "breeze": {
+      "mute": false,
+      "solo": true
+    }
+  }
+}

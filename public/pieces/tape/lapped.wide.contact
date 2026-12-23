@@ -1,0 +1,180 @@
+{
+  "contact": 1,
+  "program": "tape",
+  "stage": "wide",
+  "settings": {
+    "key": "G",
+    "scale": "major pentatonic",
+    "temperament": "equal",
+    "a4": 440,
+    "volume": 0.9,
+    "bpm": 150,
+    "age": 0.1,
+    "wow": 0,
+    "space": 0.5,
+    "octave": 5
+  },
+  "kept": {
+    "tapes": [
+      {
+        "slot": 3,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 7
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 1.5
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 0
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 5.5
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 3
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 4
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 6
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 0
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 2
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 3
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 4
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 1.5
+          }
+        ]
+      },
+      {
+        "slot": 4,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 7
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 1.5
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 0
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 5.5
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 3
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 4
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 6
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 0
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 2
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 3
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 4
+          },
+          {
+            "beats": 0.5,
+            "sample": "bells",
+            "from": 1.5
+          },
+          {
+            "beats": 0.5,
+            "sample": "",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 5,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 2,
+            "sample": "bass",
+            "from": 8
+          },
+          {
+            "beats": 4,
+            "sample": "",
+            "from": 0
+          }
+        ]
+      }
+    ]
+  }
+}

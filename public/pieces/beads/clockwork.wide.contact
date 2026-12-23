@@ -1,0 +1,204 @@
+{
+  "contact": 1,
+  "program": "beads",
+  "stage": "wide",
+  "settings": {
+    "key": "A",
+    "scale": "minor blues",
+    "temperament": "equal",
+    "a4": 440,
+    "volume": 0.8,
+    "bpm": 112,
+    "tone": 0.5,
+    "ring": 0.28,
+    "space": 0.22,
+    "streamOn": false,
+    "material": "glass",
+    "octave": 3,
+    "names": "none",
+    "grid": "sixteenths"
+  },
+  "kept": {
+    "material": "wood",
+    "rods": [
+      {
+        "ax": 24.9,
+        "ay": 431.9,
+        "bx": 123.1,
+        "by": 363.1
+      },
+      {
+        "ax": 155,
+        "ay": 247.8,
+        "bx": 259,
+        "by": 307.8
+      },
+      {
+        "ax": 228.6,
+        "ay": 316.2,
+        "bx": 348.1,
+        "by": 326.6
+      },
+      {
+        "ax": 429.5,
+        "ay": 523.6,
+        "bx": 521.5,
+        "by": 446.5
+      },
+      {
+        "ax": 598,
+        "ay": 408.5,
+        "bx": 702,
+        "by": 348.5
+      },
+      {
+        "ax": 406.4,
+        "ay": 364.3,
+        "bx": 525.9,
+        "by": 374.8
+      },
+      {
+        "ax": 792.3,
+        "ay": 316.5,
+        "bx": 890.8,
+        "by": 333.9
+      },
+      {
+        "ax": 1034.3,
+        "ay": 401,
+        "bx": 1151.7,
+        "by": 376
+      },
+      {
+        "ax": 949.7,
+        "ay": 313.8,
+        "bx": 1062.5,
+        "by": 272.7
+      },
+      {
+        "ax": 959.5,
+        "ay": 432.8,
+        "bx": 1063.5,
+        "by": 492.8
+      },
+      {
+        "ax": 1099.5,
+        "ay": 476.2,
+        "bx": 1203.4,
+        "by": 416.2
+      },
+      {
+        "ax": 1239,
+        "ay": 476.4,
+        "bx": 1331,
+        "by": 553.6
+      },
+      {
+        "ax": 1349.6,
+        "ay": 558.5,
+        "bx": 1441.5,
+        "by": 481.4
+      },
+      {
+        "ax": 1479.6,
+        "ay": 194.7,
+        "bx": 1592.4,
+        "by": 235.8
+      },
+      {
+        "ax": 1585,
+        "ay": 250.7,
+        "bx": 1704.5,
+        "by": 240.2
+      },
+      {
+        "ax": 1796.9,
+        "ay": 419.9,
+        "bx": 1895.1,
+        "by": 488.7
+      }
+    ],
+    "streams": [
+      {
+        "slot": 0,
+        "mute": false,
+        "solo": false,
+        "x": 74,
+        "y": 130,
+        "material": 0,
+        "beats": 1,
+        "start": 0
+      },
+      {
+        "slot": 1,
+        "mute": false,
+        "solo": false,
+        "x": 207,
+        "y": 200,
+        "material": 0,
+        "beats": 3,
+        "start": 0.5
+      },
+      {
+        "slot": 2,
+        "mute": false,
+        "solo": false,
+        "x": 650,
+        "y": 110,
+        "material": 1,
+        "beats": 2,
+        "start": 0
+      },
+      {
+        "slot": 3,
+        "mute": false,
+        "solo": false,
+        "x": 812,
+        "y": 280,
+        "material": 1,
+        "beats": 0.5,
+        "start": 0
+      },
+      {
+        "slot": 4,
+        "mute": false,
+        "solo": false,
+        "x": 1093,
+        "y": 120,
+        "material": 1,
+        "beats": 4,
+        "start": 1
+      },
+      {
+        "slot": 5,
+        "mute": false,
+        "solo": false,
+        "x": 1285,
+        "y": 250,
+        "material": 2,
+        "beats": 3,
+        "start": 0
+      },
+      {
+        "slot": 6,
+        "mute": false,
+        "solo": false,
+        "x": 1536,
+        "y": 140,
+        "material": 2,
+        "beats": 2,
+        "start": 0.5
+      },
+      {
+        "slot": 7,
+        "mute": false,
+        "solo": false,
+        "x": 1846,
+        "y": 300,
+        "material": 2,
+        "beats": 4,
+        "start": 2
+      }
+    ]
+  }
+}

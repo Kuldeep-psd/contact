@@ -1,0 +1,110 @@
+{
+  "contact": 1,
+  "program": "beads",
+  "stage": "wide",
+  "settings": {
+    "key": "E",
+    "scale": "phrygian",
+    "temperament": "equal",
+    "a4": 440,
+    "volume": 0.85,
+    "bpm": 96,
+    "tone": 0.1,
+    "ring": 0.4,
+    "space": 0.5,
+    "streamOn": true,
+    "material": "glass",
+    "octave": 2,
+    "names": "none",
+    "grid": "triplets"
+  },
+  "kept": {
+    "material": "wood",
+    "rods": [
+      {
+        "ax": 20,
+        "ay": 720,
+        "bx": 120,
+        "by": 780
+      },
+      {
+        "ax": 924,
+        "ay": 610,
+        "bx": 1014,
+        "by": 860
+      },
+      {
+        "ax": 1034,
+        "ay": 860,
+        "bx": 1124,
+        "by": 610
+      },
+      {
+        "ax": 520,
+        "ay": 540,
+        "bx": 631,
+        "by": 760
+      },
+      {
+        "ax": 649,
+        "ay": 760,
+        "bx": 760,
+        "by": 540
+      },
+      {
+        "ax": 1712,
+        "ay": 440,
+        "bx": 1785,
+        "by": 640
+      },
+      {
+        "ax": 1799,
+        "ay": 640,
+        "bx": 1872,
+        "by": 440
+      }
+    ],
+    "streams": [
+      {
+        "slot": 0,
+        "mute": false,
+        "solo": false,
+        "x": 64,
+        "y": 160,
+        "material": 0,
+        "beats": 4,
+        "start": 2.5
+      },
+      {
+        "slot": 1,
+        "mute": false,
+        "solo": false,
+        "x": 970,
+        "y": 130,
+        "material": 0,
+        "beats": 4,
+        "start": 2.5
+      },
+      {
+        "slot": 2,
+        "mute": false,
+        "solo": false,
+        "x": 590,
+        "y": 450,
+        "material": 2,
+        "beats": 4,
+        "start": 0.6667
+      },
+      {
+        "slot": 3,
+        "mute": false,
+        "solo": false,
+        "x": 1760,
+        "y": 120,
+        "material": 1,
+        "beats": 3,
+        "start": 1.6667
+      }
+    ]
+  }
+}

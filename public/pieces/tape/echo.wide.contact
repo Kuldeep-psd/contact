@@ -1,0 +1,197 @@
+{
+  "contact": 1,
+  "program": "tape",
+  "stage": "wide",
+  "settings": {
+    "key": "D",
+    "scale": "hirajoshi",
+    "temperament": "equal",
+    "a4": 466,
+    "volume": 0.75,
+    "bpm": 96,
+    "age": 0.6,
+    "wow": 1,
+    "space": 0.7,
+    "octave": 3
+  },
+  "kept": {
+    "tapes": [
+      {
+        "slot": 1,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 8,
+            "sample": "guitar",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 2,
+        "mute": false,
+        "solo": false,
+        "start": 0.75,
+        "pieces": [
+          {
+            "beats": 8,
+            "sample": "guitar",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 3,
+        "mute": false,
+        "solo": false,
+        "start": 1.5,
+        "pieces": [
+          {
+            "beats": 8,
+            "sample": "guitar",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 4,
+        "mute": false,
+        "solo": false,
+        "start": 2.25,
+        "pieces": [
+          {
+            "beats": 8,
+            "sample": "guitar",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 5,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 1.5,
+            "sample": "bass",
+            "from": 0
+          },
+          {
+            "beats": 1,
+            "sample": "bass",
+            "from": 1.5
+          },
+          {
+            "beats": 1,
+            "sample": "bass",
+            "from": 2.5
+          },
+          {
+            "beats": 0.5,
+            "sample": "",
+            "from": 0
+          },
+          {
+            "beats": 1.5,
+            "sample": "bass",
+            "from": 0
+          },
+          {
+            "beats": 1,
+            "sample": "bass",
+            "from": 1.5
+          },
+          {
+            "beats": 1,
+            "sample": "bass",
+            "from": 2.5
+          },
+          {
+            "beats": 0.5,
+            "sample": "",
+            "from": 0
+          },
+          {
+            "beats": 1.5,
+            "sample": "bass",
+            "from": 12
+          },
+          {
+            "beats": 1,
+            "sample": "bass",
+            "from": 13.5
+          },
+          {
+            "beats": 1.5,
+            "sample": "",
+            "from": 0
+          },
+          {
+            "beats": 1.5,
+            "sample": "bass",
+            "from": 0
+          },
+          {
+            "beats": 1,
+            "sample": "bass",
+            "from": 2.5
+          },
+          {
+            "beats": 1,
+            "sample": "bass",
+            "from": 1.5
+          },
+          {
+            "beats": 0.5,
+            "sample": "",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 6,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 0.25,
+            "sample": "dust",
+            "from": 4.75
+          },
+          {
+            "beats": 0.25,
+            "sample": "dust",
+            "from": 7.5
+          },
+          {
+            "beats": 0.25,
+            "sample": "dust",
+            "from": 5.25
+          },
+          {
+            "beats": 0.25,
+            "sample": "dust",
+            "from": 4.25
+          }
+        ]
+      },
+      {
+        "slot": 7,
+        "mute": true,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 12,
+            "sample": "ooh",
+            "from": 0
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,166 @@
+{
+  "contact": 1,
+  "program": "silk",
+  "stage": "wide",
+  "settings": {
+    "key": "C",
+    "scale": "chromatic",
+    "temperament": "equal",
+    "a4": 440,
+    "volume": 0.8,
+    "bpm": 160,
+    "octave": 3,
+    "tone": 0.9,
+    "swell": 0,
+    "space": 0.1,
+    "pinOn": true,
+    "breezeOn": true,
+    "breeze": 1,
+    "bars": 1,
+    "names": "none"
+  },
+  "kept": {
+    "pins": [
+      {
+        "slot": 0,
+        "mute": false,
+        "solo": false,
+        "u": 0.031,
+        "v": 0.86,
+        "from": {
+          "x": 0.031,
+          "y": 0.86
+        },
+        "to": {
+          "x": 0.07,
+          "y": 0.734
+        },
+        "pull": 0.7402,
+        "open": 0.76
+      },
+      {
+        "slot": 1,
+        "mute": false,
+        "solo": false,
+        "u": 0.234,
+        "v": 0.86,
+        "from": {
+          "x": 0.234,
+          "y": 0.86
+        },
+        "to": {
+          "x": 0.195,
+          "y": 0.734
+        },
+        "pull": 0.7402,
+        "open": 0.76
+      },
+      {
+        "slot": 2,
+        "mute": false,
+        "solo": false,
+        "u": 0.281,
+        "v": 0.7,
+        "from": {
+          "x": 0.281,
+          "y": 0.7
+        },
+        "to": {
+          "x": 0.32,
+          "y": 0.574
+        },
+        "pull": 0.7402,
+        "open": 0.76
+      },
+      {
+        "slot": 3,
+        "mute": false,
+        "solo": false,
+        "u": 0.484,
+        "v": 0.7,
+        "from": {
+          "x": 0.484,
+          "y": 0.7
+        },
+        "to": {
+          "x": 0.445,
+          "y": 0.574
+        },
+        "pull": 0.7402,
+        "open": 0.76
+      },
+      {
+        "slot": 4,
+        "mute": false,
+        "solo": false,
+        "u": 0.531,
+        "v": 0.5,
+        "from": {
+          "x": 0.531,
+          "y": 0.5
+        },
+        "to": {
+          "x": 0.57,
+          "y": 0.626
+        },
+        "pull": 0.7402,
+        "open": 0.04
+      },
+      {
+        "slot": 5,
+        "mute": false,
+        "solo": false,
+        "u": 0.734,
+        "v": 0.3,
+        "from": {
+          "x": 0.734,
+          "y": 0.3
+        },
+        "to": {
+          "x": 0.695,
+          "y": 0.426
+        },
+        "pull": 0.7402,
+        "open": 0.04
+      },
+      {
+        "slot": 6,
+        "mute": false,
+        "solo": false,
+        "u": 0.781,
+        "v": 0.3,
+        "from": {
+          "x": 0.781,
+          "y": 0.3
+        },
+        "to": {
+          "x": 0.82,
+          "y": 0.426
+        },
+        "pull": 0.7402,
+        "open": 0.04
+      },
+      {
+        "slot": 7,
+        "mute": false,
+        "solo": false,
+        "u": 0.984,
+        "v": 0.14,
+        "from": {
+          "x": 0.984,
+          "y": 0.14
+        },
+        "to": {
+          "x": 0.945,
+          "y": 0.266
+        },
+        "pull": 0.7402,
+        "open": 0.04
+      }
+    ],
+    "breeze": {
+      "mute": true,
+      "solo": false
+    }
+  }
+}

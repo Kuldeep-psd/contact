@@ -1,0 +1,164 @@
+{
+  "contact": 1,
+  "program": "tape",
+  "stage": "tall",
+  "settings": {
+    "key": "C",
+    "scale": "lydian",
+    "temperament": "just",
+    "a4": 440,
+    "volume": 0.9,
+    "bpm": 40,
+    "age": 0.3,
+    "wow": 0.45,
+    "space": 1,
+    "octave": 4
+  },
+  "kept": {
+    "tapes": [
+      {
+        "slot": 1,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 12,
+            "sample": "ooh",
+            "from": 0
+          },
+          {
+            "beats": 4,
+            "sample": "",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 2,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 9,
+            "sample": "",
+            "from": 0
+          },
+          {
+            "beats": 2,
+            "sample": "bass",
+            "from": 8
+          },
+          {
+            "beats": 4,
+            "sample": "",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 3,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 3,
+            "sample": "",
+            "from": 0
+          },
+          {
+            "beats": 1,
+            "sample": "bells",
+            "from": 2
+          },
+          {
+            "beats": 4.5,
+            "sample": "",
+            "from": 0
+          },
+          {
+            "beats": 1,
+            "sample": "bells",
+            "from": 6
+          },
+          {
+            "beats": 5.25,
+            "sample": "",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 4,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 5,
+            "sample": "",
+            "from": 0
+          },
+          {
+            "beats": 3.5,
+            "sample": "keys",
+            "from": 8
+          },
+          {
+            "beats": 4.5,
+            "sample": "",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 5,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 6,
+            "sample": "",
+            "from": 0
+          },
+          {
+            "beats": 1,
+            "sample": "guitar",
+            "from": 5.5
+          },
+          {
+            "beats": 4,
+            "sample": "",
+            "from": 0
+          }
+        ]
+      },
+      {
+        "slot": 6,
+        "mute": false,
+        "solo": false,
+        "start": 0,
+        "pieces": [
+          {
+            "beats": 4.5,
+            "sample": "",
+            "from": 0
+          },
+          {
+            "beats": 0.5,
+            "sample": "guitar",
+            "from": 7.5
+          },
+          {
+            "beats": 2,
+            "sample": "",
+            "from": 0
+          }
+        ]
+      }
+    ]
+  }
+}

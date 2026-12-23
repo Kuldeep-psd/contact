@@ -1,0 +1,47 @@
+{
+  "contact": 1,
+  "program": "silk",
+  "stage": "wide",
+  "settings": {
+    "key": "E",
+    "scale": "in-sen",
+    "temperament": "just",
+    "a4": 440,
+    "volume": 0.8,
+    "bpm": 40,
+    "octave": 1,
+    "tone": 0.12,
+    "swell": 1,
+    "space": 0.8,
+    "pinOn": true,
+    "breezeOn": true,
+    "breeze": 1,
+    "bars": 8,
+    "names": "none"
+  },
+  "kept": {
+    "pins": [
+      {
+        "slot": 0,
+        "mute": false,
+        "solo": false,
+        "u": 0.1062,
+        "v": 0.7,
+        "from": {
+          "x": 0.1062,
+          "y": 0.7
+        },
+        "to": {
+          "x": 0.1979,
+          "y": 0.6475
+        },
+        "pull": 0.9206,
+        "open": 0.55
+      }
+    ],
+    "breeze": {
+      "mute": false,
+      "solo": false
+    }
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "contact": 1,
+  "program": "beads",
+  "stage": "tall",
+  "settings": {
+    "key": "F#",
+    "scale": "chromatic",
+    "temperament": "equal",
+    "a4": 440,
+    "volume": 0.85,
+    "bpm": 160,
+    "tone": 0.9,
+    "ring": 0.3,
+    "space": 0.35,
+    "streamOn": true,
+    "material": "glass",
+    "octave": 4,
+    "names": "all",
+    "grid": "sixteenths"
+  },
+  "kept": {
+    "material": "glass",
+    "rods": [
+      {
+        "ax": 20,
+        "ay": 160,
+        "bx": 135,
+        "by": 173.8
+      },
+      {
+        "ax": 163,
+        "ay": 143.8,
+        "bx": 167,
+        "by": 218.8
+      },
+      {
+        "ax": 161,
+        "ay": 198.8,
+        "bx": 45,
+        "by": 212.7
+      },
+      {
+        "ax": 370,
+        "ay": 160,
+        "bx": 255,
+        "by": 173.8
+      },
+      {
+        "ax": 227,
+        "ay": 143.8,
+        "bx": 223,
+        "by": 218.8
+      },
+      {
+        "ax": 229,
+        "ay": 198.8,
+        "bx": 345,
+        "by": 212.7
+      },
+      {
+        "ax": 175,
+        "ay": 500,
+        "bx": 215,
+        "by": 500
+      }
+    ],
+    "streams": [
+      {
+        "slot": 0,
+        "mute": false,
+        "solo": false,
+        "x": 40,
+        "y": 105,
+        "material": 1,
+        "beats": 4,
+        "start": 3.5
+      },
+      {
+        "slot": 1,
+        "mute": false,
+        "solo": false,
+        "x": 350,
+        "y": 105,
+        "material": 1,
+        "beats": 4,
+        "start": 3.5
+      },
+      {
+        "slot": 2,
+        "mute": false,
+        "solo": false,
+        "x": 195,
+        "y": 300,
+        "material": 0,
+        "beats": 1,
+        "start": 0.5
+      }
+    ]
+  }
+}

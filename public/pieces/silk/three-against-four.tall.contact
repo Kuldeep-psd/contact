@@ -1,0 +1,81 @@
+{
+  "contact": 1,
+  "program": "silk",
+  "stage": "tall",
+  "settings": {
+    "key": "D",
+    "scale": "harmonic minor",
+    "temperament": "equal",
+    "a4": 440,
+    "volume": 0.8,
+    "bpm": 120,
+    "octave": 2,
+    "tone": 0.6,
+    "swell": 0.1,
+    "space": 0.2,
+    "pinOn": true,
+    "breezeOn": true,
+    "breeze": 1,
+    "bars": 1,
+    "names": "all"
+  },
+  "kept": {
+    "pins": [
+      {
+        "slot": 0,
+        "mute": false,
+        "solo": false,
+        "u": 0.0269,
+        "v": 0.7,
+        "from": {
+          "x": 0.0269,
+          "y": 0.7
+        },
+        "to": {
+          "x": 0.12,
+          "y": 0.6133
+        },
+        "pull": 0.8003,
+        "open": 0.7902
+      },
+      {
+        "slot": 1,
+        "mute": false,
+        "solo": false,
+        "u": 0.5464,
+        "v": 0.7,
+        "from": {
+          "x": 0.5464,
+          "y": 0.7
+        },
+        "to": {
+          "x": 0.4533,
+          "y": 0.6133
+        },
+        "pull": 0.8003,
+        "open": 0.7902
+      },
+      {
+        "slot": 2,
+        "mute": false,
+        "solo": false,
+        "u": 0.8798,
+        "v": 0.7,
+        "from": {
+          "x": 0.8798,
+          "y": 0.7
+        },
+        "to": {
+          "x": 0.7867,
+          "y": 0.6133
+        },
+        "pull": 0.8003,
+        "open": 0.7902
+      }
+    ],
+    "breeze": {
+      "mute": false,
+      "solo": false
+    }
+  }
+}
