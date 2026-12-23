@@ -150,7 +150,7 @@ const WIRE = (way: 'in' | 'out') => /* glsl */ `
 ${SHARED}
 ${way} vec2 vOn;
 flat ${way} float vLong;
-flat ${way} vec4 vEnds, vShape, vWave;
+flat ${way} vec4 vEnds, vShape, vWave, vString;
 `;
 
 export const WIRE_VERT = /* glsl */ `
@@ -161,6 +161,8 @@ in vec4 aEnds;
 in vec4 aShape;
 // How far it swings as plucked, the harmonic a magnet holds, how far that swings, and how hot it is.
 in vec4 aWave;
+// The colour of its metal, and how much it is wound.
+in vec4 aString;
 uniform float uShadow;
 void main() {
   vec2 d = aEnds.zw - aEnds.xy;
@@ -172,6 +174,7 @@ void main() {
   vEnds = aEnds;
   vShape = aShape;
   vWave = aWave;
+  vString = aString;
   // A wire held up casts its shadow further.
   gl_Position = place(aEnds.xy + t * vOn.x + n * vOn.y + CAST * uShadow * (1. + 1.6 * step(1.5, aShape.y)));
 }
@@ -234,7 +237,10 @@ void main() {
   vec3 col = mix(crisp, smeared, blur);
   // Fine scratches drawn along it catch the light unevenly.
   col *= .9 + .2 * noise(vec2(vOn.x * .35, 3.));
-  col *= strings();
+  // A wound string: fine turns of wire round it, slanting a little, catching the light ridge by ridge; lost as it swings.
+  float turns = .5 + .5 * sin((vOn.x + .45 * y) * 3.6 / max(fine, .5));
+  col *= mix(1., .68 + .45 * turns, vString.w * (1. - blur) * smoothstep(1.4, 3., r * uRatio));
+  col *= vString.rgb;
   float h = vWave.w;
   col += glowing(h) * 1.4;
   col += vec3(.55, .6, .66) * .18 * step(.5, vShape.y) * min(vShape.y, 1.);

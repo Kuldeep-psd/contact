@@ -6,7 +6,8 @@ import { WIRES } from './events';
 import { FULL_VERT, GROUND_FRAG, MAGNET_FRAG, MAGNET_VERT, POST_FRAG, POST_VERT, SHOW_FRAG, STRUM_FRAG, STRUM_VERT, WIRE_FRAG, WIRE_VERT } from './shaders';
 
 /** A wire as it is drawn, in stage units. `hand` is 1 when pointed at, 2 when held up. `swing` how far it swings as plucked, `sing` as a magnet holds it on harmonic `n`. */
-export interface WireLook { ax: number; ay: number; bx: number; by: number; hand: number; at: number; aside: number; swing: number; n: number; sing: number; heat: number }
+/** `thick` is against the usual wire, `metal` its colour against steel's, `wound` how much it is wound. */
+export interface WireLook { ax: number; ay: number; bx: number; by: number; hand: number; at: number; aside: number; swing: number; n: number; sing: number; heat: number; thick: number; metal: [number, number, number]; wound: number }
 export interface PostLook { x: number; y: number; hand: number }
 /** `turn` is the way its wire runs, `pull` how strongly it pulls now. */
 export interface MagnetLook { x: number; y: number; turn: number; colour: [number, number, number]; there: number; pull: number; hand: number }
@@ -34,7 +35,7 @@ export class Scene {
     uWires: { value: Array.from({ length: WIRES }, () => new THREE.Vector4()) }, uHeat: { value: new Float32Array(WIRES) },
     uLook: { value: new THREE.Vector3(1, 0, 0) },
   };
-  private readonly wires = this.instances({ aEnds: 4, aShape: 4, aWave: 4 }, WIRES + 1);
+  private readonly wires = this.instances({ aEnds: 4, aShape: 4, aWave: 4, aString: 4 }, 2 * WIRES + 1);
   private readonly posts = this.instances({ aPost: 4 }, POSTS);
   private readonly magnets = this.instances({ aMagnet: 4, aMark: 4, aPull: 4 }, MAGNETS);
   private readonly strums = this.instances({ aEnds: 4, aLook: 4, aMove: 4 }, STRUMS);
@@ -117,7 +118,7 @@ export class Scene {
     };
     fill(this.wires, wires, (i) => {
       const w = wires[i];
-      return [[w.ax, w.ay, w.bx, w.by], [THICK, w.hand, w.at, w.aside], [w.swing, w.n, w.sing, w.heat]];
+      return [[w.ax, w.ay, w.bx, w.by], [THICK * w.thick, w.hand, w.at, w.aside], [w.swing, w.n, w.sing, w.heat], [...w.metal, w.wound]];
     });
     fill(this.posts, posts, (i) => [[posts[i].x, posts[i].y, POST, posts[i].hand]]);
     fill(this.magnets, magnets, (i) => {

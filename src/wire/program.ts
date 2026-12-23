@@ -36,6 +36,37 @@ type Hand = { from: Point; down: Point; last: Point; at: number; x: number; y: n
 /** What the picture keeps of a wire: how hard it was last plucked and when, the way its ends are still settling, and how much a hand on it as it was struck keeps it from swinging. */
 type Look = { kick: number; since: number; give: Ends; gave: number; soft: number };
 
+/**
+ * Each sound's strings, by pitch: how thick (in thousandths of an inch, the lowest and highest a set has), whether wound below
+ * a pitch, and the colour of plain and of wound ones. An electric's nickel; an acoustic's heavier phosphor bronze; a sitar's
+ * thin steel, with brass below.
+ */
+const SETS = [
+  { gauge: [46, 10], wound: 53, plain: [1, 1, 1.02], low: [0.98, 0.98, 1] },
+  { gauge: [53, 12], wound: 56, plain: [1, 0.99, 0.96], low: [1.18, 0.83, 0.55] },
+  { gauge: [20, 10], wound: 0, plain: [1.03, 1, 0.94], low: [1.14, 0.93, 0.58] },
+] as const;
+/** A string's look for a pitch, as the stage is now each sound's by `look`. */
+function stringOf(pitch: number, look: number[]) {
+  let thick = 0;
+  let wound = 0;
+  const metal: [number, number, number] = [0, 0, 0];
+  SETS.forEach((set, i) => {
+    const w = look[i];
+    if (!w) return;
+    const [lo, hi] = set.gauge;
+    const gauge = hi * (lo / hi) ** clamp((64 - pitch) / 24, 0, 1.3);
+    // Thick strings drawn not quite as much thicker as they are, so that none is lost and none is a bar.
+    thick += w * Math.min(1.9, (gauge / 20) ** 0.6) * (i === 2 ? 0.85 : 1);
+    const is = set.wound ? clamp((set.wound - pitch) / 2) : 0;
+    wound += w * is;
+    // A sitar's lower strings are brass.
+    const brass = i === 2 ? clamp((54 - pitch) / 4) : is;
+    for (let k = 0; k < 3; k++) metal[k] += w * (set.plain[k] + (set.low[k] - set.plain[k]) * brass);
+  });
+  return { thick, wound, metal };
+}
+
 /** What each instrument is called, on its button. */
 const NAMES = ['Electric', 'Acoustic', 'Raga'];
 /** How near counts as on it, in pixels. Fingers need more. */
@@ -916,6 +947,9 @@ export function wire(shell: Shell): Program {
         [W * 0.5, H * 1.2, W * 0.2],
       ];
       const drawn: WireLook[] = [];
+      const hidden: WireLook[] = [];
+      /** How much the stage is each sound's, under a name a wire's own look does not hide. */
+      const sounds = look;
       const posts: PostLook[] = [];
       const singing = new Map<Wire, { n: number; level: number }>();
       for (const m of magnets.list) singing.set(m.wire, { n: m.n, level: 0 });
@@ -930,7 +964,14 @@ export function wire(shell: Shell): Program {
         const s = singing.get(w);
         // Only a pushed amp makes wires glow, and only those it hears.
         const heat = Math.min(1, clamp((hot - 0.25) / 0.65) ** 1.2 * clamp(level * 10) ** 0.6);
-        drawn.push({ ax, ay, bx, by, hand: h ? (h.has === 'wire' && h.lifted ? 2 : 1) : w === chosen ? 0.5 : 0, at: pushed?.t ?? 0.5, aside: pushed?.aside ?? 0, swing, n: s?.n ?? 1, sing: s ? held : 0, heat });
+        const string = stringOf(w.pitch, sounds);
+        drawn.push({ ax, ay, bx, by, hand: h ? (h.has === 'wire' && h.lifted ? 2 : 1) : w === chosen ? 0.5 : 0, at: pushed?.t ?? 0.5, aside: pushed?.aside ?? 0, swing, n: s?.n ?? 1, sing: s ? held : 0, heat, ...string });
+        // Under a sitar's strings run its sympathetic ones, hair-thin, stirring as the one above them rings.
+        if (sounds[2] > 0.01) {
+          const len = Math.hypot(bx - ax, by - ay) || 1;
+          const [ox, oy] = [(-(by - ay) / len) * 8, ((bx - ax) / len) * 8];
+          hidden.push({ ax: ax + ox, ay: ay + oy, bx: bx + ox, by: by + oy, hand: 0, at: 0.5, aside: 0, swing: 0.2 * swing, n: 1, sing: 0, heat: 0, thick: 0.24 * sounds[2], metal: [1.12, 0.95, 0.66], wound: 0 });
+        }
         const end = h?.has === 'post' ? h.end : undefined;
         posts.push({ x: ax, y: ay, hand: end === 'a' ? 1 : 0 }, { x: bx, y: by, hand: end === 'b' ? 1 : 0 });
       }
@@ -943,7 +984,7 @@ export function wire(shell: Shell): Program {
             posts.push({ x: ends.ax, y: ends.ay, hand: 1 });
             continue;
           }
-          drawn.push({ ...ends, hand: 1, at: 0.5, aside: 0, swing: 0, n: 1, sing: 0, heat: 0 });
+          drawn.push({ ...ends, hand: 1, at: 0.5, aside: 0, swing: 0, n: 1, sing: 0, heat: 0, ...stringOf(h.has === 'ground' && lengthOf({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }) >= LEAST ? snapped({ ax: h.from.x, ay: h.from.y, bx: h.x, by: h.y }).pitch : 52, sounds) });
           posts.push({ x: ends.ax, y: ends.ay, hand: 0 }, { x: ends.bx, y: ends.by, hand: 1 });
           const { length } = snapped(ends);
           const k = length / lengthOf(ends);
@@ -1005,7 +1046,7 @@ export function wire(shell: Shell): Program {
         look.forEach((w, i) => (look[i] = i === playing() ? Math.min(1, w + k) : Math.max(0, w - k)));
         scene.look(look);
       }
-      scene.draw(dt, now, hot, lights, drawn, posts, looked, [...strummed, ...pale]);
+      scene.draw(dt, now, hot, lights, [...hidden, ...drawn], posts, looked, [...strummed, ...pale]);
 
       const { scale } = even.frame();
       for (const [m, sign] of signs) {
