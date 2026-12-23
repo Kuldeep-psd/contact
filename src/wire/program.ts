@@ -70,6 +70,17 @@ function stringOf(pitch: number, look: number[]) {
 /** How many sympathetic strings a sitar shows under its wires. */
 const SYMPATHETIC = 9;
 
+/** Spins the orb on the Ghost's switch small, changes it while it is smallest, and bursts it back. */
+function morph(button: HTMLElement, change: () => void) {
+  const me = button.querySelector('.orb');
+  if (!me || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+  me.classList.remove('morph');
+  void (me as HTMLElement).getBoundingClientRect();
+  me.classList.add('morph');
+  setTimeout(change, 200);
+  setTimeout(() => me.classList.remove('morph'), 520);
+}
+
 /** What each instrument is called, on its button. */
 const NAMES = ['Electric', 'Acoustic', 'Raga'];
 /** How near counts as on it, in pixels. Fingers need more. */
@@ -213,14 +224,23 @@ export function wire(shell: Shell): Program {
   let gust = 0.6;
   let tex = 1;
   let grooveAt = Math.floor(Math.random() * GROOVES.length);
+  /** The orb on its switch changes to the player it is now, as it begins playing that way. */
+  function become(who: string) {
+    const button = document.getElementById('ghost')!;
+    if (button.dataset.who === who) return;
+    if (!button.dataset.who || !settings.ghostOn) {
+      button.dataset.who = who;
+      return;
+    }
+    morph(button, () => (button.dataset.who = who));
+  }
   function compose(start: number) {
     const order = [...wires].sort((a, b) => a.pitch - b.pitch);
     const from = gust;
     // Each instrument's ghost is its own player. A rock guitarist stays near full tilt; a singer stays gentle; a sitar
     // player builds as a raga does, from a slow alap over some twelve bars to a racing jhala, and begins again.
     const who = playing();
-    // Its switch shows which player it is now: it changes over only as its next bars begin.
-    document.getElementById('ghost')!.dataset.who = INSTRUMENTS[who];
+    become(INSTRUMENTS[who]);
     const wind = Math.sin((start / 32) * 2 * Math.PI + 1);
     const raga = (start % 96) / 96;
     gust = clamp(who === 2 ? raga ** 1.2 + 0.08 * (Math.random() - 0.5) : who === 1 ? 0.42 + 0.2 * wind + 0.15 * (Math.random() - 0.5) : 0.72 + 0.32 * wind + 0.2 * (Math.random() - 0.5));
@@ -708,6 +728,15 @@ export function wire(shell: Shell): Program {
   const instrumentButton = document.getElementById('wire-instrument')!;
   instrumentButton.onclick = () => {
     settings.instrument = INSTRUMENTS[(playing() + 1) % INSTRUMENTS.length];
+    // The ghost changes player on the next beat, not at the end of what it was playing.
+    const next = Math.ceil(beatNow() + 0.25);
+    queue = queue.filter((n) => n.beat < next);
+    if (phraseAt >= 0) {
+      // A short fill up to the next bar as the new player, so that what it plays after stays on the bar.
+      const bar = Math.ceil(next / 4) * 4;
+      if (bar > next && settings.ghostOn && wires.length) queue.push(...compose(next).filter((n) => n.beat < bar));
+      phraseAt = bar;
+    }
     save(STORE, settings);
     pushSound();
     syncButtons();
@@ -729,6 +758,7 @@ export function wire(shell: Shell): Program {
   };
   for (const [button, key] of [[ghostButton, 'ghostOn'], [loopsButton, 'loopsOn']] as const)
     button.onclick = () => {
+      if (button === ghostButton) morph(ghostButton, () => {});
       settings[key] = !settings[key];
       save(STORE, settings);
       syncButtons();

@@ -208,14 +208,9 @@ body[data-program='wire'] #readout.coach { font-size: 18px; color: var(--ink-sof
 #strum-kind { min-width: 10.2em; }
 #wire-instrument { min-width: 6.6em; }
 #wire-instrument::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; vertical-align: -1px; }
-#wire-instrument[data-instrument='electric']::before,
-#ghost[aria-pressed='true'][data-who='electric']::before { background: radial-gradient(circle at 35% 30%, #fff, #b9c0cc 40%, #4b5468 85%); }
-#wire-instrument[data-instrument='acoustic']::before,
-#ghost[aria-pressed='true'][data-who='acoustic']::before { background: radial-gradient(circle at 35% 30%, #f6d6a4, #b8803f 55%, #6b4320); }
-#wire-instrument[data-instrument='sitar']::before,
-#ghost[aria-pressed='true'][data-who='sitar']::before { background: radial-gradient(circle at 35% 30%, #ffd9a0, #c4622c 55%, #5e2412); }
-/* The Ghost's switch, on, takes the colour of the player it is now. */
-#ghost[aria-pressed='true'][data-who]::before { border-color: transparent; }
+#wire-instrument[data-instrument='electric']::before { background: radial-gradient(circle at 35% 30%, #fff, #b9c0cc 40%, #4b5468 85%); }
+#wire-instrument[data-instrument='acoustic']::before { background: radial-gradient(circle at 35% 30%, #f6d6a4, #b8803f 55%, #6b4320); }
+#wire-instrument[data-instrument='sitar']::before { background: radial-gradient(circle at 35% 30%, #ffd9a0, #c4622c 55%, #5e2412); }
 #strum-kind::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; vertical-align: -1px; }
 #magnet-signs .mark { width: 26px; height: 26px; padding: 0; justify-content: center; border-radius: 50%; }
 #magnet-signs .mark::before { width: 11px; height: 11px; }
@@ -599,3 +594,37 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 @media (max-width: 400px) and (hover: hover) { nav button { padding: 0 5px; } }
 @media (max-width: 440px) { body:is([data-program='beads'], [data-program='gears']) nav button { padding: 0 7px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { #panel, #hint { transition: none; } #hands[data-waiting] { animation: none; opacity: 0.6; } }
+
+/*
+ * The Ghost's switch is a small living orb, moving as the player it is now does: crackling and quick on Electric, slow and
+ * breathing on Acoustic, a swirling shape that never settles on Raga; a dim, still ring when off. Changing player it
+ * shrinks, spinning, and bursts back as the other.
+ */
+#ghost::before { display: none; }
+#ghost { display: inline-flex; align-items: center; gap: 8px; }
+.orb { position: relative; width: 14px; height: 14px; flex: none; border-radius: 50%; }
+.orb::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--orb, currentColor); }
+.orb::after { content: ''; position: absolute; inset: 2px 5px 6px 2px; border-radius: 50%; background: radial-gradient(circle, #fff9 0%, #fff0 70%); }
+.orb i { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--ring, currentColor); opacity: 0; }
+#ghost[aria-pressed='false'] .orb { box-shadow: inset 0 0 0 1.5px currentColor; }
+#ghost[aria-pressed='false'] .orb::before, #ghost[aria-pressed='false'] .orb::after { opacity: 0; }
+#ghost[aria-pressed='true'][data-who='electric'] .orb { --orb: conic-gradient(from 0deg, #f4f8ff, #5d8dff, #b07bff, #e9f2ff, #3f6bff, #f4f8ff); --ring: #8fb4ff; filter: drop-shadow(0 0 4px #6f9bff); }
+#ghost[aria-pressed='true'][data-who='electric'] .orb::before { animation: orb-spin 0.9s linear infinite, orb-crackle 1.3s steps(1) infinite; }
+#ghost[aria-pressed='true'][data-who='electric'] .orb i { animation: orb-ring 0.55s ease-out infinite; }
+#ghost[aria-pressed='true'][data-who='acoustic'] .orb { --orb: conic-gradient(from 40deg, #fff1d6, #f0b765, #e98a6b, #ffe3b0, #fff1d6); --ring: #f0c07a; filter: drop-shadow(0 0 4px #e9a04f88); animation: orb-breathe 2.6s ease-in-out infinite; }
+#ghost[aria-pressed='true'][data-who='acoustic'] .orb::before { animation: orb-spin 7s linear infinite; }
+#ghost[aria-pressed='true'][data-who='acoustic'] .orb i { animation: orb-ring 2.6s ease-out infinite; }
+#ghost[aria-pressed='true'][data-who='sitar'] .orb { --orb: conic-gradient(from 0deg, #ffcf5a, #ff6a3d, #d63a8c, #ff9a3d, #ffe08a, #ffcf5a); --ring: #ff9a5a; filter: drop-shadow(0 0 5px #ff7a3d99); }
+#ghost[aria-pressed='true'][data-who='sitar'] .orb::before { animation: orb-spin-back 4s linear infinite, orb-melt 3.4s ease-in-out infinite; }
+#ghost[aria-pressed='true'][data-who='sitar'] .orb i { animation: orb-ring 1.7s ease-out infinite; }
+.orb.morph { animation: orb-morph 0.46s cubic-bezier(.3, 0, .3, 1) !important; }
+.orb.morph i { animation: orb-burst 0.5s ease-out !important; }
+@keyframes orb-spin { to { transform: rotate(360deg); } }
+@keyframes orb-spin-back { to { transform: rotate(-360deg); } }
+@keyframes orb-crackle { 0%, 100% { opacity: 1; } 31% { opacity: 0.55; } 34% { opacity: 1; } 62% { opacity: 0.7; } 64% { opacity: 1; } }
+@keyframes orb-breathe { 0%, 100% { scale: 0.86; } 50% { scale: 1.08; } }
+@keyframes orb-melt { 0%, 100% { border-radius: 50% 50% 50% 50%; } 25% { border-radius: 62% 38% 55% 45%; } 50% { border-radius: 45% 58% 40% 60%; } 75% { border-radius: 55% 45% 62% 38%; } }
+@keyframes orb-ring { 0% { opacity: 0.85; transform: scale(1); } 100% { opacity: 0; transform: scale(2.1); } }
+@keyframes orb-morph { 0% { transform: scale(1) rotate(0); } 45% { transform: scale(0.1) rotate(270deg); filter: blur(1px); } 72% { transform: scale(1.4) rotate(380deg); } 100% { transform: scale(1) rotate(360deg); } }
+@keyframes orb-burst { 0%, 40% { opacity: 0; transform: scale(0.6); } 50% { opacity: 1; transform: scale(0.9); } 100% { opacity: 0; transform: scale(2.6); } }
+@media (prefers-reduced-motion: reduce) { .orb, .orb::before, .orb i { animation: none !important; } }
