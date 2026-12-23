@@ -1108,15 +1108,15 @@ export function wire(shell: Shell): Program {
         sign.classList.toggle('under', !room);
         sign.classList.toggle('off', !gains[m.slot + 2]);
       }
-      // A strum's number and × just past the end it goes to, and its mark just before the end it starts from.
+      // A strum's number and × just before the end it starts from, and its mark just past the end it goes to.
       for (const [s, { sign, mark }] of strumSigns) {
         const a = even.shown(s.ax, s.ay);
         const b = even.shown(s.bx, s.by);
         const long = Math.hypot(b.x - a.x, b.y - a.y) || 1;
         const [dx, dy] = [(b.x - a.x) / long, (b.y - a.y) / long];
         const put = (el: HTMLElement, x: number, y: number) => (el.style.translate = `${clamp(x, 24, view.width - 24).toFixed(1)}px ${(clamp(y, 70, view.height - BELOW * scale - 24) - 28).toFixed(1)}px`);
-        put(sign, b.x + dx * 34, b.y + dy * 34);
-        put(mark, a.x - dx * 22, a.y - dy * 22);
+        put(sign, a.x - dx * 34, a.y - dy * 34);
+        put(mark, b.x + dx * 22, b.y + dy * 22);
         const heard = gains[s.slot + 2] > 0;
         sign.classList.toggle('off', !heard);
         mark.classList.toggle('off', !heard);
