@@ -35,7 +35,7 @@ export const GROUPS: Group<Settings>[] = [
     { kind: 'range', id: 'bars', label: 'Crosses in', min: 1, max: 8, step: 1, show: (v) => (v === 1 ? '1 bar' : `${v} bars`) },
     { kind: 'range', id: 'bpm', label: 'Tempo', min: 40, max: 160, step: 1, show: (v) => `${v} bpm` },
   ]],
-  ['Silk', [
+  ['Notes', [
     ...NOTES,
     { kind: 'range', id: 'octave', label: 'Lowest octave', min: 1, max: 5, step: 1, show: String },
     ...SCALE,

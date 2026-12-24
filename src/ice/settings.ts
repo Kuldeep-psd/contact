@@ -34,9 +34,11 @@ export const GROUPS: Group<Settings>[] = [
     { kind: 'range', id: 'bpm', label: 'Tempo', min: 40, max: 160, step: 1, show: (v) => `${v} bpm` },
   ]],
   ['Ice', [
+    { kind: 'range', id: 'sheets', label: 'Sheets', min: 5, max: SHEETS, step: 1, show: String },
+  ]],
+  ['Notes', [
     ...NOTES,
     { kind: 'range', id: 'octave', label: 'Lowest octave', min: 1, max: 5, step: 1, show: String },
-    { kind: 'range', id: 'sheets', label: 'Sheets', min: 5, max: SHEETS, step: 1, show: String },
     ...SCALE,
     choices('names', 'Note names', [['key', 'Key note only'], ['all', 'All'], ['none', 'None']]),
   ]],

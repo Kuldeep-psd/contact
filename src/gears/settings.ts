@@ -32,7 +32,7 @@ export const GROUPS: Group<Settings>[] = [
   ]],
   ['Notes', [
     ...(NOTES as Control<Settings>[]),
-    choices('names', 'Note names', [['all', 'Shown'], ['none', 'None']]),
     ...(SCALE as Control<Settings>[]),
+    choices('names', 'Note names', [['all', 'Shown'], ['none', 'None']]),
   ]],
 ];

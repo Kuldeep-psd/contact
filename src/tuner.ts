@@ -31,10 +31,9 @@ function roving(group: HTMLElement, step: (e: KeyboardEvent) => number) {
 
 /**
  * The start of the Tune panel, for what every program has: the key as a ring of the twelve notes with the scale's
- * lit, and in its middle the scale to flip through, each heard as it is chosen; and the tempo as a number to drag or tap,
- * with `under` below it.
+ * lit, and in its middle the scale to flip through, each heard as it is chosen; and the tempo as a number to drag or tap.
  */
-export function buildTuner(root: HTMLElement, program: Program, set: (k: string, v: unknown) => void, under: HTMLElement) {
+export function buildTuner(root: HTMLElement, program: Program, set: (k: string, v: unknown) => void) {
   const s = program.settings;
   const tempo = program.groups.flatMap(([, cs]: Group<object>) => cs).find((c) => c.id === 'bpm') as Extract<Control<object>, { kind: 'range' }> | undefined;
   let hearing = 0;
@@ -143,7 +142,7 @@ export function buildTuner(root: HTMLElement, program: Program, set: (k: string,
   section.append(el('h2', { textContent: 'Key and scale' }), el('div', { className: 'turn' }, ring, middle, scales));
   root.replaceChildren(
     section,
-    el('section', { className: 'tempo' }, ...(tempo ? [el('h2', { textContent: 'Tempo' }), el('p', { className: 'bpm' }, number, el('span', { textContent: 'bpm' })), slide, usual] : []), under),
+    el('section', { className: 'tempo' }, ...(tempo ? [el('h2', { textContent: 'Tempo' }), el('p', { className: 'bpm' }, number, el('span', { textContent: 'bpm' })), slide, usual] : [])),
   );
 
   function sync() {

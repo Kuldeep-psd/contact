@@ -127,7 +127,7 @@ async function choose(next: ProgramId) {
   // Its hint is there until it is first played, though there is sound already.
   document.body.classList.toggle('fresh', !!last && !known);
   const controls = buildPanel($('controls'), program.groups, program.settings, setting);
-  const tuned = buildTuner($('tuner'), program, setting, $('more'));
+  const tuned = buildTuner($('tuner'), program, setting);
   syncPanel = () => {
     controls();
     tuned.sync();

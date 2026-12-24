@@ -45,19 +45,21 @@ export const GROUPS: Group<Settings>[] = [
     unit('volume', 'Volume'),
   ]],
   ['Field', [
-    ...NOTES,
-    { kind: 'range', id: 'octave', label: 'Lowest octave', min: 1, max: 5, step: 1, show: String },
     { kind: 'range', id: 'across', label: 'Notes across', min: 4, max: 20, step: 1, show: String },
     { kind: 'range', id: 'rows', label: 'Rows going away', min: 2, max: 10, step: 1, show: String },
     choices('climb', 'Each row climbs', [['1', '1 note'], ['2', '2 notes'], ['3', '3 notes'], ['4', '4 notes'], ['0', 'An octave']]),
     unit('snap', 'Snap to notes', 'Low: pitch slides freely between clumps. High: it jumps from note to note'),
     choices('drag', 'Drag without Trail', [['strum', 'Plays each clump'], ['glide', 'Bends it']]),
-    ...SCALE,
-    choices('noteNames', 'Note names', [['key', 'Key note only'], ['all', 'All'], ['none', 'None']]),
     { kind: 'range', id: 'blades', label: 'Blades', min: 2000, max: 20000, step: 500, show: (v) => v.toLocaleString() },
   ]],
   ['Wind', [
     unit('wind', 'Strength', 'How often gusts play the field'),
     { kind: 'range', id: 'bpm', label: 'Tempo', min: 40, max: 160, step: 1, show: (v) => `${v} bpm` },
+  ]],
+  ['Notes', [
+    ...NOTES,
+    { kind: 'range', id: 'octave', label: 'Lowest octave', min: 1, max: 5, step: 1, show: String },
+    ...SCALE,
+    choices('noteNames', 'Note names', [['key', 'Key note only'], ['all', 'All'], ['none', 'None']]),
   ]],
 ];

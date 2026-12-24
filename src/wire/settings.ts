@@ -39,7 +39,7 @@ export const GROUPS: Group<Settings>[] = [
   ['Notes', [
     ...(NOTES as Control<Settings>[]),
     { kind: 'range', id: 'octave', label: 'Octave', min: 1, max: 4, step: 1, show: String },
-    choices('names', 'Note names', [['all', 'Shown'], ['none', 'None']]),
     ...(SCALE as Control<Settings>[]),
+    choices('names', 'Note names', [['all', 'Shown'], ['none', 'None']]),
   ]],
 ];

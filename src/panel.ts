@@ -25,11 +25,15 @@ export const SCALE: Control<Common>[] = [
   { kind: 'range', id: 'a4', label: 'A4', min: 415, max: 466, step: 1, show: (v) => `${v} Hz` },
 ];
 
-/** Builds the controls and calls back with the one setting that changed. */
+/** What the tuner shows itself. */
+const TUNED = ['key', 'scale', 'bpm'];
+/** Builds the rest of the controls and calls back with the one setting that changed. */
 export function buildPanel<S extends object>(root: HTMLElement, groups: Group<S>[], s: S, change: (k: string, v: unknown) => void) {
   const refresh: (() => void)[] = [];
   root.replaceChildren();
-  for (const [title, controls] of groups) {
+  for (const [title, all] of groups) {
+    const controls = all.filter((c) => !TUNED.includes(c.id));
+    if (!controls.length) continue;
     const group = document.createElement('fieldset');
     group.append(Object.assign(document.createElement('legend'), { textContent: title }));
     for (const c of controls) {
