@@ -5,7 +5,7 @@ import { Tempo } from '../src/tempo';
 import { Tuning } from '../src/tuning';
 import { WireEngine } from '../src/wire/engine';
 import type { WireEvent, WireParams } from '../src/wire/events';
-import { across, keepable, phrase, strokesAlong, Strums, texture, tightened, turns, type Dot } from '../src/wire/strums';
+import { across, keepable, MOST_BEATS, phrase, strokesAlong, Strums, swept, texture, tightened, turns, type Dot } from '../src/wire/strums';
 import { crossing, harmonicAt, Magnets, NODES, snap, type Wire } from '../src/wire/wires';
 import { db, mag, REVERB, rms, SR } from './helpers';
 
@@ -145,6 +145,26 @@ describe('kept strums', () => {
     ss.due(to, wires, (_, w, __, beat, speed) => out.push({ slot: w.slot, beat, speed }));
     return { ...got, out };
   };
+  it('keeps one sweep just as it went, round and round, and one that crossed nothing or stopped first not at all', () => {
+    const got = swept(strumming(1, 0.6).map((d) => ({ ...d, t: d.t + 1 })), wires, beatOf)!;
+    expect(got.beats).toBe(2);
+    expect(got.start % 0.5).toBe(0);
+    const ss = new Strums();
+    ss.add(got, got.moves, got.start, got.beats, 0, 0, got.start - 0.01);
+    const out: { slot: number; beat: number }[] = [];
+    ss.due(got.start + 3.9, wires, (_, w, __, beat) => out.push({ slot: w.slot, beat: beat - got.start }));
+    expect(out.map((o) => o.slot)).toEqual([0, 1, 2, 0, 1, 2]);
+    // 100 units of the 320 it went in 0.6 s, at two beats a second.
+    [0, 0.375, 0.75, 2, 2.375, 2.75].forEach((b, i) => expect(out[i].beat).toBeCloseTo(b, 1));
+    // A slow one has as long a loop as it needs, and a very slow one is cut where the longest loop ends.
+    expect(swept(strumming(1, 5), wires, beatOf)!.beats).toBe(8);
+    const long = swept(strumming(1, 40), wires, beatOf)!;
+    expect(long.beats).toBe(MOST_BEATS);
+    expect(Math.max(...long.moves.map((m) => m.b))).toBeLessThan(MOST_BEATS);
+    expect(swept(strumming(1, 0.6, 400, 600), wires, beatOf)).toBeUndefined();
+    expect(swept(strumming(1, 0.6), wires, beatOf, 3)).toBeUndefined();
+  });
+
   const passesOf = (dots: Dot[]) => turns(dots).map((p) => dots.slice(p.from, p.to + 1));
 
   it('lands each stroke on the step of the beat the hand mostly kept, as fast as it went, round and round', () => {

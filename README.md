@@ -1,6 +1,6 @@
 # Contact
 
-A synthesizer you play by hand. It has no keyboard: each of its programs is something to touch, with a sound and a way of playing of its own. Change program from its name, top left; the key, scale, tuning, tempo and volume come along.
+A synthesizer you play by hand. It has no keyboard: each of its programs is something to touch, with a sound and a way of playing of its own. Change program from its name, top left. Each keeps its own key, scale, tuning, tempo and volume.
 
 ## Grass
 

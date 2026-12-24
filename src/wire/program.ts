@@ -12,7 +12,7 @@ import { INSTRUMENTS, KINDS, PULSES, STRINGS, WIRES, type WireEvent } from './ev
 import { MAGNET, Scene, type MagnetLook, type PostLook, type StrumLook, type WireLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { LEAST, ROOT, START, START_MAGNETS, START_STRUMS } from './start';
-import { along, GROOVES, keepable, MOST_BEATS, phrase, texture, tightened, RATES, strokesAlong, Strums, type Dot, type Move, type Strum } from './strums';
+import { along, type Dot, GROOVES, keepable, MOST_BEATS, type Move, phrase, RATES, strokesAlong, type Strum, Strums, swept, texture, tightened } from './strums';
 import { above, crossing, harmonicAt, lengthOf, Magnets, nearest, snap, type Magnet, type Wire } from './wires';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#wire canvas')!;
@@ -24,7 +24,7 @@ const readoutEl = document.getElementById('readout')!;
 type Point = { x: number; y: number };
 type Ends = { ax: number; ay: number; bx: number; by: number };
 /** What a hand has hold of. `down` is where it came down in the window, `last` where it was a moment ago, on the stage. */
-type Hand = { from: Point; down: Point; last: Point; at: number; x: number; y: number; moved: boolean; trail: Dot[] } & (
+type Hand = { from: Point; down: Point; last: Point; at: number; x: number; y: number; moved: boolean; finger: boolean; trail: Dot[] } & (
   /** `across`: laying a wire, which it does once held still a moment, or at once with Shift. Until then it strums. */
   | { has: 'ground'; across: boolean }
   | { has: 'strum' }
@@ -497,8 +497,14 @@ export function wire(shell: Shell): Program {
       ? h.has === 'ground' ? (h.across ? 'draw' : !h.moved && clock() - h.trail[0].t > LAY_WAIT ? 'filling' : 'strum') : h.has === 'strum' ? 'strum' : h.has === 'line' ? 'line' : h.has === 'wire' && !h.lifted ? 'push' : 'hold'
       : !over ? 'strum' : 'magnet' in over ? 'magnet' : 'strum' in over ? 'line' : 'end' in over ? 'end' : 'wire';
   };
-  /** The strum a hand strumming back and forth would keep, if let go of now. */
-  const forming = (h: Hand) => (h.has === 'strum' && settings.loopsOn ? keepable(h.trail, wires, 60 / tempo.bpm, clock()) : undefined);
+  const beatOf = (t: number) => beatNow() - ((clock() - t) * tempo.bpm) / 60;
+  /** The strum a hand would keep, if let go of now: back and forth made tight, or any sweep as it went. A finger, which has to press to play at all, only keeps the first. */
+  const forming = (h: Hand) => {
+    if (h.has !== 'strum' || !settings.loopsOn) return undefined;
+    return keepable(h.trail, wires, 60 / tempo.bpm, clock()) ?? (h.finger ? undefined : swept(h.trail, wires, beatOf, clock()));
+  };
+  /** Where the mouse last was over the stage, not pressed. */
+  let hovered: Dot | undefined;
   /** How hard a sweep plucks: by how fast it crosses, in stage units a second. */
   const force = (speed: number) => clamp((speed / 2600) ** 0.7, 0.12, 1);
   /** Plucks every wire the move from `a` to `b` crosses. */
@@ -527,7 +533,7 @@ export function wire(shell: Shell): Program {
     canvas.setPointerCapture(e.pointerId);
     const p = inside(even.at(e));
     const at = under(e);
-    const base = { from: p, down: { x: e.clientX, y: e.clientY }, last: p, at: clock(), ...p, moved: false, trail: [{ ...p, t: clock() }] };
+    const base = { from: p, down: { x: e.clientX, y: e.clientY }, last: p, at: clock(), ...p, moved: false, finger: e.pointerType === 'touch', trail: [{ ...p, t: clock() }] };
     if (!at) hands.set(e.pointerId, { ...base, has: 'ground', across: e.shiftKey });
     else if ('magnet' in at) hands.set(e.pointerId, { ...base, has: 'magnet', magnet: at.magnet, away: false });
     else if ('strum' in at) hands.set(e.pointerId, { ...base, has: 'line', strum: at.strum });
@@ -537,7 +543,7 @@ export function wire(shell: Shell): Program {
       else hands.set(e.pointerId, { ...base, has: 'wire', wire: at.wire, t: at.t, aside: 0, lifted: false, was });
       choose(at.wire);
     }
-    over = undefined;
+    over = hovered = undefined;
     showCursor();
     shell.touched();
   };
@@ -546,6 +552,10 @@ export function wire(shell: Shell): Program {
     let h = hands.get(e.pointerId);
     if (!h) {
       if (e.pointerType === 'touch') return;
+      const t = clock();
+      // Its first move after a rest is as quick as any other.
+      if (settings.hoverOn && !e.shiftKey && hovered) strum(hovered, p, Math.min(t - hovered.t, 0.05));
+      hovered = { ...p, t };
       over = under(e);
       if (over && 'wire' in over) choose(over.wire);
       return showCursor();
@@ -556,8 +566,8 @@ export function wire(shell: Shell): Program {
     Object.assign(h, { x: p.x, y: p.y, last: p, at: now });
     h.moved ||= Math.hypot(e.clientX - h.down.x, e.clientY - h.down.y) > TAP;
     h.trail.push({ ...p, t: now });
-    // Enough for the slowest strum at the slowest tempo.
-    while (h.trail[0].t < now - 7) h.trail.shift();
+    // As much as a loop can hold.
+    while (h.trail[0].t < now - (MOST_BEATS * 60) / tempo.bpm) h.trail.shift();
     // A press on a kept strum that moves off is a hand like any other: it strums, or draws.
     if (h.has === 'line') {
       if (!h.moved) return;
@@ -623,11 +633,10 @@ export function wire(shell: Shell): Program {
         break;
       }
       case 'strum': {
-        // Strummed back and forth and let go of, it keeps going: tight on the beat, as hard as it was played.
+        // Let go of, it keeps going, as hard as it was played; back and forth, tight on the beat.
         const kept = up && forming(h);
         if (!kept) break;
-        const beatOf = (t: number) => beatNow() - ((clock() - t) * tempo.bpm) / 60;
-        const { start, beats, moves } = tightened(kept.passes, wires, beatOf);
+        const { start, beats, moves } = 'passes' in kept ? tightened(kept.passes, wires, beatOf) : kept;
         const s = hold(kept, moves, start, beats, kindNow(), beatNow());
         told = { text: `${cap(KINDS[s.kind])} strum kept, ${beats} beat${beats > 1 ? 's' : ''} round`, till: clock() + 1.8 };
         break;
@@ -687,7 +696,7 @@ export function wire(shell: Shell): Program {
   canvas.onpointerup = letGoOf;
   canvas.onpointercancel = letGoOf;
   canvas.onpointerleave = () => {
-    over = undefined;
+    over = hovered = undefined;
   };
   canvas.oncontextmenu = (e) => e.preventDefault();
   off.onpointerenter = () => (chosenTill = Infinity);
@@ -721,6 +730,7 @@ export function wire(shell: Shell): Program {
     keys.set(key, { string, pitch });
   }
 
+  const hoverButton = document.getElementById('wire-hover')!;
   const loopsButton = document.getElementById('wire-loops')!;
   const ghostButton = document.getElementById('ghost')!;
   ghostButton.dataset.who = INSTRUMENTS[playing()];
@@ -744,6 +754,7 @@ export function wire(shell: Shell): Program {
   };
   const syncButtons = () => {
     ghostButton.setAttribute('aria-pressed', String(settings.ghostOn));
+    hoverButton.setAttribute('aria-pressed', String(settings.hoverOn));
     loopsButton.setAttribute('aria-pressed', String(settings.loopsOn));
     kindButton.firstChild!.textContent = cap(KINDS[kindNow()]);
     instrumentButton.textContent = NAMES[playing()];
@@ -759,7 +770,7 @@ export function wire(shell: Shell): Program {
     save(STORE, settings);
     syncButtons();
   };
-  for (const [button, key] of [[ghostButton, 'ghostOn'], [loopsButton, 'loopsOn']] as const)
+  for (const [button, key] of [[ghostButton, 'ghostOn'], [hoverButton, 'hoverOn'], [loopsButton, 'loopsOn']] as const)
     button.onclick = () => {
       if (button === ghostButton) morph(ghostButton, () => {});
       settings[key] = !settings[key];
@@ -873,7 +884,7 @@ export function wire(shell: Shell): Program {
     },
     hint() {
       return {
-        mouse: 'Sweep across the wires to play, back and forth to keep it going. To lay a wire, hold still a moment, then drag.',
+        mouse: `${settings.hoverOn ? `Move across the wires to play${settings.loopsOn ? ', press and sweep to keep it going' : ''}` : `Press and sweep across the wires to play${settings.loopsOn ? ', and it keeps going' : ''}`}. To lay a wire, press and hold still a moment, then drag.`,
         touch: 'Sweep across the wires to play, back and forth to keep it going. To lay a wire, hold still a moment, then drag.',
       };
     },
@@ -1062,7 +1073,7 @@ export function wire(shell: Shell): Program {
           grown: clamp((now - its.born) / 0.45), u: shuttle(s, beat), tail: shuttle(s, beat - (0.04 * tempo.bpm) / 60), flash: heard ? Math.exp(-since * 9) : 0, seed: its.seed,
         };
       });
-      // What a hand strumming back and forth would keep, if let go of now: none once it has held still too long.
+      // What a strumming hand would keep, if let go of now: none once it has held still too long.
       for (const h of hands.values()) {
         const line = forming(h);
         if (line) strummed.push({ ...line, kind: kindNow(), there: 0.5, hand: 0, grown: 1, u: -9, tail: -9, flash: 0, seed: 0.3 });
@@ -1159,7 +1170,7 @@ export function wire(shell: Shell): Program {
     letGo() {
       for (const h of hands.values()) if (h.has === 'wire') send({ type: 'push', string: h.wire.slot, semitones: 0 });
       hands.clear();
-      over = undefined;
+      over = hovered = undefined;
       showCursor();
     },
     stop() {

@@ -1,0 +1,150 @@
+{
+  "contact": 1,
+  "program": "gears",
+  "stage": "wide",
+  "settings": {
+    "key": "F#",
+    "scale": "minor",
+    "temperament": "equal",
+    "a4": 440,
+    "volume": 0.8,
+    "bpm": 70,
+    "tone": 0.6,
+    "space": 0.35,
+    "turning": true,
+    "kind": "kick",
+    "names": "none",
+    "swing": 0.5
+  },
+  "kept": {
+    "kind": "kick",
+    "turning": true,
+    "gears": [
+      {
+        "kind": "kick",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          64894
+        ]
+      },
+      {
+        "kind": "snare",
+        "teeth": 4,
+        "snapped": [
+          -1,
+          -1,
+          5,
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      },
+      {
+        "kind": "hat",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          49152
+        ],
+        "step": 1
+      },
+      {
+        "kind": "hat",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          16383
+        ],
+        "step": 3
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65406
+        ],
+        "step": -7
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65023
+        ],
+        "step": -2
+      },
+      {
+        "kind": "keys",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65470
+        ],
+        "step": 4
+      },
+      {
+        "kind": "keys",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65515
+        ],
+        "step": 2
+      },
+      {
+        "kind": "keys",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65527
+        ]
+      }
+    ],
+    "parts": [],
+    "kit": "heavy"
+  }
+}

@@ -49,6 +49,7 @@ export const BUILT: Record<ProgramId, Built[]> = {
     { slug: 'half-time', name: 'Low ceiling' },
     { slug: 'ambient', name: 'Low light' },
     { slug: 'broken', name: 'Behind the beat' },
+    { slug: 'trap', name: 'Trap' },
   ],
   tape: [
     { slug: 'breakneck', name: 'Breakneck' },

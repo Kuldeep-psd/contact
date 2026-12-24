@@ -17,6 +17,7 @@
     "space": 0.7,
     "octave": 2,
     "ghostOn": true,
+    "hoverOn": true,
     "instrument": "sitar",
     "strum": "ring"
   },

@@ -9,7 +9,7 @@ import { Pieces } from './pieces';
 import type { Program, Shell } from './program';
 import { PROGRAMS } from './programs';
 import { Recording, tell } from './recording';
-import { COMMON, load, save, type Common } from './settings';
+import { load, save, type Common } from './settings';
 import { frame as framed, view } from './stage';
 import { Synth } from './synth/synth';
 import type { ProgramId } from './synth/worklet';
@@ -126,8 +126,6 @@ async function choose(next: ProgramId) {
   }
   // Its hint is there until it is first played, though there is sound already.
   document.body.classList.toggle('fresh', !!last && !known);
-  // The key, the tempo and the rest of what they share come along.
-  if (last) for (const k of Object.keys(COMMON) as (keyof typeof COMMON)[]) Object.assign(program.settings, { [k]: last.settings[k] });
   const controls = buildPanel($('controls'), program.groups, program.settings, setting);
   const tuned = buildTuner($('tuner'), program, setting, $('more'));
   syncPanel = () => {
@@ -141,11 +139,8 @@ async function choose(next: ProgramId) {
   document.querySelector<HTMLMetaElement>('meta[name=theme-color]')!.content = PROGRAMS[next].sky;
   save('contact', { program: next });
   layout();
-  if (last) change();
-  else {
-    program.changed();
-    label();
-  }
+  program.changed();
+  label();
   if (back) {
     program.open(back.kept);
     layout();
@@ -339,7 +334,6 @@ async function open(a: Arrangement, name = `${PROGRAMS[a.program].name} arrangem
     });
   }
   const from = id;
-  const mine = { ...program.settings };
   await choose(a.program);
   if (id !== a.program) return;
   const was = arrangement();
@@ -348,8 +342,6 @@ async function open(a: Arrangement, name = `${PROGRAMS[a.program].name} arrangem
     void (async () => {
       await setUp(was);
       await choose(from);
-      // Its key, tempo and the rest of what programs share came along with the file.
-      if (id === from) adopt(mine);
     })();
   }).className = 'back';
 }

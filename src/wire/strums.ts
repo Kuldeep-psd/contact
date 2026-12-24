@@ -14,6 +14,8 @@ export const MOST_BEATS = 16;
 /** Steps a kept strum's strokes land on, in beats, and the lengths its loop can be. */
 export const STEPS = [1, 0.5, 0.25];
 export const LOOPS = [1, 2, 4];
+/** Beats round of a sweep kept just as it went: the shortest that holds it. It starts on the nearest eighth. */
+export const SWEEPS = [2, 4, 8, MOST_BEATS];
 /** Passes back and forth, at the least, that make a strum that is kept, and the seconds they must come in, or beats if longer. */
 export const PASSES = 3;
 export const WINDOW = 2.5;
@@ -77,6 +79,25 @@ export function turns(trail: Dot[], least = 16) {
 
 const crosses = (w: Ends, a: P, b: P) => crossing(w, a.x, a.y, b.x, b.y) !== undefined;
 
+/** The straight line a hand mostly went along, from the end it started from. */
+function lineOf(dots: Dot[]) {
+  // The way they mostly went, and how far each way.
+  const n = dots.length;
+  const mx = dots.reduce((a, d) => a + d.x, 0) / n;
+  const my = dots.reduce((a, d) => a + d.y, 0) / n;
+  let [xx, yy, xy] = [0, 0, 0];
+  for (const d of dots) [xx, yy, xy] = [xx + (d.x - mx) ** 2, yy + (d.y - my) ** 2, xy + (d.x - mx) * (d.y - my)];
+  const turn = 0.5 * Math.atan2(2 * xy, xx - yy);
+  const [ux, uy] = [Math.cos(turn), Math.sin(turn)];
+  const on = (d: P) => (d.x - mx) * ux + (d.y - my) * uy;
+  let [lo, hi] = [Infinity, -Infinity];
+  for (const d of dots) [lo, hi] = [Math.min(lo, on(d)), Math.max(hi, on(d))];
+  const line = { ax: mx + ux * lo, ay: my + uy * lo, bx: mx + ux * hi, by: my + uy * hi };
+  // Down is away from where the hand came down.
+  if (Math.abs(on(dots[0]) - lo) > Math.abs(on(dots[0]) - hi)) return { ax: line.bx, ay: line.by, bx: line.ax, by: line.ay };
+  return line;
+}
+
 /**
  * Whether a hand that strummed back and forth, and has just let go, made a strum to keep: at least PASSES passes over the
  * wires, turning back each time, in the last WINDOW seconds. If so, the straight line they mostly went along, from the end
@@ -102,20 +123,7 @@ export function keepable(trail: Dot[], wires: Ends[], beatSeconds: number, now =
   }
   if (used.length < PASSES || now - trail[used.at(-1)!.to].t > STILL) return undefined;
   const dots = trail.slice(used[0].from, used.at(-1)!.to + 1);
-  // The way they mostly went, and how far each way.
-  const n = dots.length;
-  const mx = dots.reduce((a, d) => a + d.x, 0) / n;
-  const my = dots.reduce((a, d) => a + d.y, 0) / n;
-  let [xx, yy, xy] = [0, 0, 0];
-  for (const d of dots) [xx, yy, xy] = [xx + (d.x - mx) ** 2, yy + (d.y - my) ** 2, xy + (d.x - mx) * (d.y - my)];
-  const turn = 0.5 * Math.atan2(2 * xy, xx - yy);
-  const [ux, uy] = [Math.cos(turn), Math.sin(turn)];
-  const on = (d: P) => (d.x - mx) * ux + (d.y - my) * uy;
-  let [lo, hi] = [Infinity, -Infinity];
-  for (const d of dots) [lo, hi] = [Math.min(lo, on(d)), Math.max(hi, on(d))];
-  let line = { ax: mx + ux * lo, ay: my + uy * lo, bx: mx + ux * hi, by: my + uy * hi };
-  // Down is away from where the hand came down.
-  if (Math.abs(on(dots[0]) - lo) > Math.abs(on(dots[0]) - hi)) line = { ax: line.bx, ay: line.by, bx: line.ax, by: line.ay };
+  const line = lineOf(dots);
   if (!wires.some((w) => crosses(w, { x: line.ax, y: line.ay }, { x: line.bx, y: line.by }))) return undefined;
   return { ...line, passes: used.map((p) => trail.slice(p.from, p.to + 1)) };
 }
@@ -168,6 +176,32 @@ export function tightened(passes: Dot[][], wires: Ends[], beatOf: (t: number) =>
     h.p.forEach((d, j) => moves.push({ x: d.x, y: d.y, b: on[i] - start + beatOf(d.t) - h.o, ...(j === 0 && { lift: true as const }) }));
   });
   return { start, beats, step, moves };
+}
+
+/**
+ * A sweep over the wires, one way or any way, kept just as it went, from the first wire it crossed to the last. Nothing if it
+ * crossed none, or held still before it was let go.
+ */
+export function swept(trail: Dot[], wires: Ends[], beatOf: (t: number) => number, now = trail.at(-1)?.t ?? 0) {
+  if (!trail.length || now - trail.at(-1)!.t > STILL) return undefined;
+  const hits = trail.flatMap((d, i) => (i && wires.some((w) => crosses(w, trail[i - 1], d)) ? [i] : []));
+  if (!hits.length) return undefined;
+  const dots = trail.slice(hits[0] - 1, hits.at(-1)! + 1);
+  const first = onset(dots, wires);
+  if (first === undefined) return undefined;
+  const from = beatOf(first);
+  const span = beatOf(dots.at(-1)!.t) - from;
+  const beats = SWEEPS.find((n) => n > span) ?? MOST_BEATS;
+  // Nobody could tell a slow hand's every step from every few units.
+  let last: Dot | undefined;
+  const moves: Move[] = [];
+  dots.forEach((d, i) => {
+    const b = beatOf(d.t) - from;
+    if (b >= beats || (last && i < dots.length - 1 && Math.hypot(d.x - last.x, d.y - last.y) < 4)) return;
+    moves.push({ x: d.x, y: d.y, b, ...(!last && { lift: true as const }) });
+    last = d;
+  });
+  return { ...lineOf(trail), start: Math.round(from * 2) / 2, beats, moves };
 }
 
 /** Moves like a hand's, for a strum no hand played: a quick stroke across from one end to the other every so many beats, and back. */

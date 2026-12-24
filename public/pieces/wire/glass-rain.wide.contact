@@ -17,6 +17,7 @@
     "space": 0.75,
     "octave": 4,
     "ghostOn": false,
+    "hoverOn": true,
     "instrument": "acoustic",
     "strum": "ring"
   },

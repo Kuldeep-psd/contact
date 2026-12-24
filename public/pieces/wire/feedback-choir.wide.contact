@@ -17,6 +17,7 @@
     "space": 0.95,
     "octave": 1,
     "ghostOn": false,
+    "hoverOn": true,
     "instrument": "electric",
     "strum": "slide"
   },

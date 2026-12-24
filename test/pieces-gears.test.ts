@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { fit, read } from '../src/arrangement';
-import { KINDS, SOUNDS, type Kind } from '../src/gears/events';
+import { KINDS, SOUNDS, type Kind, type Kit } from '../src/gears/events';
 import { sounds } from '../src/gears/notes';
 import { DEFAULTS, GROUPS, type Settings } from '../src/gears/settings';
 import { MOST, SIZES, Train } from '../src/gears/train';
@@ -9,7 +9,7 @@ import { Tuning } from '../src/tuning';
 
 const PROGRAMS = { grass: 1, ice: 1, silk: 1, beads: 1, ink: 1, gears: 1, tape: 1, wire: 1 };
 type Saved = { kind: Kind; teeth: number; snapped: number[]; step?: number; stopped?: boolean };
-const SLUGS = ['boom-bap', 'lo-fi', 'half-time', 'ambient', 'broken'];
+const SLUGS = ['boom-bap', 'lo-fi', 'half-time', 'ambient', 'broken', 'trap'];
 const open = (slug: string, stage: 'wide' | 'tall') => read(readFileSync(`public/pieces/gears/${slug}.${stage}.contact`, 'utf8'), PROGRAMS);
 const gearsOf = (slug: string) => (open(slug, 'wide').kept as { gears: Saved[] }).gears;
 
@@ -25,7 +25,7 @@ function bar(slug: string) {
   }
   const hits: { gear: number; beat: number; sound: string; pitch: number }[] = [];
   train.due(4 - 1e-9, (g, _k, beat) => {
-    for (const { sound, pitch } of sounds(KINDS[g.kind], g.step, bass, keys)) hits.push({ gear: train.gears.indexOf(g), beat, sound: SOUNDS[sound], pitch });
+    for (const { sound, pitch } of sounds(KINDS[g.kind], g.step, bass, keys, (open(slug, 'wide').kept as { kit?: Kit }).kit)) hits.push({ gear: train.gears.indexOf(g), beat, sound: SOUNDS[sound], pitch });
   });
   const scale = Array.from({ length: keys.size }, (_, i) => Math.round(keys.note(i).pitch) % 12);
   return { hits, inKey: (p: number) => scale.includes(Math.round(p) % 12) };
@@ -37,9 +37,10 @@ for (const slug of SLUGS)
       const a = open(slug, stage);
       expect(a.program).toBe('gears');
       expect(a.stage).toBe(stage);
-      expect(Object.keys(a.settings).sort()).toEqual(Object.keys(DEFAULTS).sort());
-      expect(fit(a.settings, DEFAULTS, GROUPS)).toEqual(a.settings);
-      const { gears } = a.kept as { gears: Saved[] };
+      // The set of sounds is not set in the panel, so it comes along with the gears.
+      expect(fit(a.settings, DEFAULTS, GROUPS)).toEqual({ ...a.settings, kit: DEFAULTS.kit });
+      const { gears, kit } = a.kept as { gears: Saved[]; kit?: Kit };
+      expect(kit).toBe(slug === 'trap' ? 'heavy' : undefined);
       expect(gears.length).toBeGreaterThan(0);
       expect(gears.length).toBeLessThanOrEqual(MOST);
       for (const g of gears) {

@@ -5,6 +5,10 @@ export type Kind = (typeof KINDS)[number];
 export const SOUNDS = ['kick', 'snare', 'hat', 'clap', 'rim', 'shaker', 'bass', 'keys', 'tick'] as const;
 export type Sound = (typeof SOUNDS)[number];
 
+/** The sets of sounds there are, in the order the button goes through them. */
+export const KITS = ['classic', 'heavy'] as const;
+export type Kit = (typeof KITS)[number];
+
 export interface GearsParams {
   /** Dark to bright. */
   tone: number;
@@ -22,8 +26,9 @@ export type GearsEvent =
    * A tooth meets a pick. `time` is when, on the audio clock: hits are sent a little ahead and sound exactly then, or at once if that has passed.
    * `sound` is a place in SOUNDS. `pitch` is the MIDI note of the 808 and the keys; for the drums it is how far they are tuned, in semitones.
    * `length` is the seconds until the next tooth of that ring: an 808 or a chord holds that long, and a hat stays open.
+   * `kit` is a place in KITS. With a `roll`, a hat strikes three times more, that many seconds apart.
    */
-  | { type: 'hit'; id: number; time: number; sound: number; pitch: number; vel: number; length: number; x: number; source?: number }
+  | { type: 'hit'; id: number; time: number; sound: number; pitch: number; vel: number; length: number; x: number; kit?: number; roll?: number; source?: number }
   /** Forgets what a source has been told to play and has not yet, or only what comes after `after` on the audio clock. What rings goes on ringing. */
   | { type: 'cancel'; source: number; after?: number }
   /** How loud a source is let through. */

@@ -30,7 +30,7 @@ function roving(group: HTMLElement, step: (e: KeyboardEvent) => number) {
 }
 
 /**
- * The start of the Tune panel, for what every program shares: the key as a ring of the twelve notes with the scale's
+ * The start of the Tune panel, for what every program has: the key as a ring of the twelve notes with the scale's
  * lit, and in its middle the scale to flip through, each heard as it is chosen; and the tempo as a number to drag or tap,
  * with `under` below it.
  */

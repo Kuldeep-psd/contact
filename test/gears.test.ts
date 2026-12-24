@@ -2,10 +2,11 @@ import { expect, test } from 'vitest';
 import { BeadsEngine } from '../src/beads/engine';
 import type { BeadsEvent } from '../src/beads/events';
 import { GearsEngine } from '../src/gears/engine';
-import { KINDS, SOUNDS, type GearsEvent, type GearsParams } from '../src/gears/events';
+import { KINDS, KITS, SOUNDS, type GearsEvent, type GearsParams } from '../src/gears/events';
+import { force } from '../src/gears/kits';
 import { apart, cellsFor, closed, compact, fineOf, LARGEST, layout, linksAt, nearest as nearestPlace, onward, PITCH, places, type Cell, type Cluster, type Item } from '../src/gears/cluster';
 import { HALF, LEAN, boss, lifted, partAt, shorter, ticker, turned } from '../src/gears/float';
-import { chord, feeling, named, sounds, steps, title } from '../src/gears/notes';
+import { chord, feeling, HATS, named, rung, sounds, steps, title } from '../src/gears/notes';
 import { pans } from '../src/gears/pan';
 import { snapped, START } from '../src/gears/start';
 import { angleOf, BAR, grown, MOST, nearest, place, SIZES, slotAt, Train, weight, whole } from '../src/gears/train';
@@ -725,8 +726,8 @@ test('the keys play in tune', () => {
 });
 
 test('every sound starts without a click and ends in silence', () => {
-  for (let sound = 0; sound < SOUNDS.length; sound++) {
-    const { layers, e } = render(4, [[0, hit(0.1, sound, { pitch: sound === BASS ? 33 : sound === KEYS ? 60 : 0, length: 0.5, source: 2 })]], { space: 0 });
+  for (const kit of KITS.keys()) for (let sound = 0; sound < SOUNDS.length; sound++) {
+    const { layers, e } = render(4, [[0, hit(0.1, sound, { pitch: sound === BASS ? 33 : sound === KEYS ? 60 : 0, length: 0.5, source: 2, kit })]], { space: 0 });
     const x = own(layers, 2);
     // Nothing before it, and it rises from next to nothing.
     expect(top(x.slice(0, 0.1 * SR))).toBe(0);
@@ -751,6 +752,50 @@ test('a hat stays open as long as the gap after it, and the next one closes it',
   expect(db(tail(2)) - db(tail(0.15))).toBeGreaterThan(20);
   const choked = render(1, [[0, hit(0, HAT, { length: 2, source: 2 })], [0, hit(0.2, HAT, { length: 0.1, source: 2 })]], { space: 0 });
   expect(db(rms(choked.layers[2], 0.35 * SR, 0.5 * SR))).toBeLessThan(db(tail(2)) - 20);
+});
+
+test('a hat stays shut, rings open or rolls as it is set, and left to itself rings as long as the gap after it', () => {
+  const at = (way: string, gap: number, teeth: number) => rung(HATS.indexOf(way), gap, teeth, 0.5);
+  expect(at('Auto', 2, 8)).toEqual({ length: 1 });
+  expect(at('Closed', 2, 8)).toEqual({ length: 0 });
+  expect(at('Open', 0.25, 16).length).toBeGreaterThan(0.5);
+  // Four strikes fill a sixteenth or an eighth, and on a gear with few teeth they are a quick burst.
+  expect([16, 8, 4, 2].map((teeth) => at('Roll', 1, teeth).roll! * 2)).toEqual([1 / 16, 1 / 8, 1 / 8, 1 / 8]);
+  const x = render(0.5, [[0, hit(0, HAT, { length: 0, roll: 0.06 })]], { space: 0 }).layers[2];
+  const about = (ms: number) => rms(x, Math.round(ms * SR / 1000), Math.round((ms + 10) * SR / 1000));
+  for (const ms of [60, 120, 180]) expect(about(ms + 1)).toBeGreaterThan(about(ms - 11) * 1.3);
+  expect(about(400)).toBeLessThan(1e-4);
+});
+
+test('another hat on the same tooth leaves a roll to finish, and a sliding 808 never drops out', () => {
+  const roll = hit(0, HAT, { length: 0, roll: 0.06, source: 4 }), shut = hit(0, HAT, { length: 0, source: 4 });
+  for (const both of [[roll, shut], [shut, roll]]) {
+    const x = render(0.4, both.map((h) => [0, h] as Timed), { space: 0 }).layers[2];
+    for (const ms of [61, 121, 181]) expect(rms(x, Math.round((ms * SR) / 1000), Math.round(((ms + 10) * SR) / 1000))).toBeGreaterThan(1e-3);
+  }
+  for (const kit of KITS.keys()) {
+    // Off the start of a chunk, where the gap was.
+    const x = own(render(0.6, [[0, hit(0, BASS, { pitch: 30, length: 1, source: 6, kit })], [0, hit(0.3 + 9 / SR, BASS, { pitch: 38, length: 1, source: 6, kit })]], { space: 0 }).layers, 6);
+    let still = 0, most = 0;
+    for (let i = Math.round(0.29 * SR); i < 0.31 * SR; i++) most = Math.max(most, (still = x[i] === 0 ? still + 1 : 0));
+    expect(most).toBeLessThan(3);
+  }
+});
+
+test('Heavy plays one bell to a chord, evens its drums out, and its 808 is heard on small speakers and steps back for the kick', () => {
+  const t = (octave: number) => new Tuning({ key: 'F#', scale: 'minor', octave, temperament: 'equal' });
+  expect(sounds('keys', 2, t(1), t(3), 'heavy').map((s) => s.pitch)).toEqual([sounds('keys', 2, t(1), t(3))[0].pitch + 12]);
+  expect(title('keys', 2, t(1), t(3), true, 'heavy')).toMatch(/^Keys A\d$/);
+  for (const w of [1, 0.9, 0.78, 0.62]) {
+    expect(force('classic', 'kick', w)).toBe(w);
+    expect(force('heavy', 'kick', w)).toBeCloseTo(Math.max(w, 0.9), 9);
+  }
+  const low = (kit: number, kick = false) => own(render(0.6, [[0, hit(0, BASS, { pitch: 30, length: 1, source: 6, kit })], ...(kick ? [[0, hit(0.3, KICK, { source: 2, kit })] as Timed] : [])], { space: 0 }).layers, 6);
+  const highs = (x: Float32Array) => [7, 9, 11].reduce((a, k) => a + mag(x, 0.1 * SR, 0.2 * SR, hz(30) * k), 0);
+  expect(db(highs(low(1)) / highs(low(0)))).toBeGreaterThan(6);
+  const under = (kit: number) => db(rms(low(kit, true), 0.31 * SR, 0.36 * SR) / rms(low(kit), 0.31 * SR, 0.36 * SR));
+  expect(under(0)).toBeCloseTo(0, 9);
+  expect(under(1)).toBeLessThan(-3);
 });
 
 test('the opening is about as loud as Beads, and nothing is lost to the limiter', () => {
@@ -809,7 +854,7 @@ test('half a minute of anything at all stays finite and below the ceiling', () =
   const [l, r] = [new Float32Array(128), new Float32Array(128)];
   let peak = 0;
   for (let i = 0; i < 30 * SR; i += 128) {
-    if (u() < 0.3) e.send(hit(e.time + u() * 0.3, Math.floor(u() * SOUNDS.length), { pitch: u() * 60 + 20, vel: u(), length: u() * 3, x: u(), source: Math.floor(u() * SOURCES) }));
+    if (u() < 0.3) e.send(hit(e.time + u() * 0.3, Math.floor(u() * SOUNDS.length), { pitch: u() * 60 + 20, vel: u(), length: u() * 3, x: u(), kit: Math.floor(u() * KITS.length), roll: u() < 0.3 ? u() * 0.1 : 0, source: Math.floor(u() * SOURCES) }));
     if (u() < 0.01) e.send({ type: 'params', values: { tone: u(), space: u(), volume: 1, bend: u() * 4 - 2 } });
     if (u() < 0.005) e.send({ type: 'cancel', source: Math.floor(u() * SOURCES) });
     if (u() < 0.0005) e.send({ type: 'panic' });

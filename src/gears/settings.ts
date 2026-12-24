@@ -1,12 +1,14 @@
 import { choices, type Control, type Group, NOTES, SCALE, unit } from '../panel';
 import { COMMON, type Common } from '../settings';
-import { GEARS_SOUND, type Kind } from './events';
+import { GEARS_SOUND, type Kind, type Kit } from './events';
 
 export interface Settings extends Common {
   /** Whether the tickers are in, so that the teeth sound. The gears turn either way: it is called this in saved files, from when they did not. */
   turning: boolean;
   /** What the keys play: the kind of gear last touched or chosen. */
   kind: Kind;
+  /** Which set of sounds the gears play. */
+  kit: Kit;
   names: 'all' | 'none';
   /** How late every second sixteenth comes, as a share of the eighth it is in. */
   swing: number;
@@ -16,7 +18,7 @@ export interface Settings extends Common {
 
 export const STORE = 'contact-gears';
 const { bend: _, ...sound } = GEARS_SOUND;
-export const DEFAULTS: Settings = { ...COMMON, ...sound, turning: true, kind: 'kick', names: 'none', swing: 0.56 };
+export const DEFAULTS: Settings = { ...COMMON, ...sound, turning: true, kind: 'kick', kit: 'classic', names: 'none', swing: 0.56 };
 
 export const GROUPS: Group<Settings>[] = [
   ['Sound', [

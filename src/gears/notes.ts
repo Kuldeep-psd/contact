@@ -1,12 +1,21 @@
 import { Chord, Note } from 'tonal';
 import type { Tuning } from '../tuning';
-import { SOUNDS, type Kind } from './events';
+import { SOUNDS, type Kind, type Kit } from './events';
+import { BAR } from './train';
 
 const sound = (name: (typeof SOUNDS)[number]) => SOUNDS.indexOf(name);
 /** What a chord is built of above its root, each as the semitones wanted, best first: a third, a fifth, a seventh, a ninth, and an eleventh if there is no ninth. */
 const WANT = [[3, 4, 5, 2], [7, 6, 8], [10, 11, 9], [14, 13], [17]];
 /** What Perc can be. */
 export const PERC = ['Clap', 'Rim', 'Shaker'];
+/** How a hat can ring: as long as the gap after it, always shut, always open, or struck four times over. */
+export const HATS = ['Auto', 'Closed', 'Open', 'Roll'];
+/** Seconds a hat set to a way rings, and between the strikes of its roll, which fill the time to the next tooth but are never slower than thirty-seconds. `gap` is the beats to its next tooth, `beat` the seconds in one. */
+export function rung(way: number, gap: number, teeth: number, beat: number): { length: number; roll?: number } {
+  if (way === 0) return { length: gap * beat };
+  if (way === 2) return { length: 0.93 };
+  return way === 3 ? { length: 0, roll: Math.min(BAR / teeth / 4, 1 / 8) * beat } : { length: 0 };
+}
 /** The notes the keyboard's columns play, left to right: an octave of the scale, and the key note above it. */
 export const columns = (tuning: Tuning) => tuning.size + 1;
 
@@ -26,21 +35,22 @@ export function chord(tuning: Tuning, step: number) {
 /** Its name, for the header. */
 export const named = (pitches: number[]) => Chord.detect(pitches.map((p) => Note.pitchClass(Note.fromMidi(Math.round(p)))))[0] ?? '';
 
-/** The steps a gear of a kind can be set to, lowest first: for the 808 an octave either side of the root, for the keys a chord on each step of the scale, for Perc which it is. */
+/** The steps a gear of a kind can be set to, lowest first: for the 808 an octave either side of the root, for the keys a chord on each step of the scale, for Perc which it is, and for a hat how it rings. */
 export function steps(kind: Kind, bass: Tuning, keys: Tuning): [number, number] {
   if (kind === 'bass') return [-bass.size, bass.size];
   if (kind === 'keys') return [0, keys.size - 1];
-  return kind === 'perc' ? [0, PERC.length - 1] : [0, 0];
+  return kind === 'perc' ? [0, PERC.length - 1] : kind === 'hat' ? [0, HATS.length - 1] : [0, 0];
 }
 
-/** What a gear plays at its step. Each is a sound and a pitch. */
-export function sounds(kind: Kind, step: number, bass: Tuning, keys: Tuning): { sound: number; pitch: number }[] {
+/** What a gear plays at its step. Each is a sound and a pitch. Heavy's keys are bells, which play a chord's root alone, an octave up. */
+export function sounds(kind: Kind, step: number, bass: Tuning, keys: Tuning, kit: Kit = 'classic'): { sound: number; pitch: number }[] {
   const [low, high] = steps(kind, bass, keys);
   const at = Math.max(low, Math.min(high, Math.round(step)));
   switch (kind) {
     case 'bass':
       return [{ sound: sound('bass'), pitch: bass.note(bass.size + at).pitch }];
     case 'keys':
+      if (kit === 'heavy') return [{ sound: sound('keys'), pitch: keys.note(at + keys.size).pitch }];
       return chord(keys, at).map((pitch) => ({ sound: sound('keys'), pitch }));
     case 'perc':
       return [{ sound: sound(['clap', 'rim', 'shaker'][at] as 'clap'), pitch: 0 }];
@@ -50,13 +60,13 @@ export function sounds(kind: Kind, step: number, bass: Tuning, keys: Tuning): { 
 }
 
 /** What a gear is called, and its note or chord if notes are to be shown. */
-export function title(kind: Kind, step: number, bass: Tuning, keys: Tuning, notes: boolean) {
-  const what = sounds(kind, step, bass, keys);
+export function title(kind: Kind, step: number, bass: Tuning, keys: Tuning, notes: boolean, kit: Kit = 'classic') {
+  const what = sounds(kind, step, bass, keys, kit);
   switch (kind) {
     case 'bass':
       return notes ? `808 ${bass.describe(what[0].pitch).name}` : '808';
     case 'keys':
-      return notes ? `Keys ${named(what.map((w) => w.pitch))}` : 'Keys';
+      return notes ? `Keys ${what[1] ? named(what.map((w) => w.pitch)) : keys.describe(what[0].pitch).name}` : 'Keys';
     default:
       return kind[0].toUpperCase() + kind.slice(1);
   }

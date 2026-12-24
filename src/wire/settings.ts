@@ -7,7 +7,9 @@ export interface Settings extends Common {
   names: 'all' | 'none';
   /** Whether a ghost drifts over the wires, playing them softly. */
   ghostOn: boolean;
-  /** Whether strumming back and forth and letting go keeps it going. */
+  /** Whether moving over the wires plays them, without pressing. */
+  hoverOn: boolean;
+  /** Whether pressing, strumming and letting go keeps it going. */
   loopsOn: boolean;
   /** What the wires are. */
   instrument: Instrument;
@@ -21,7 +23,7 @@ export interface Settings extends Common {
 
 export const STORE = 'contact-wire';
 const { bend: _, instrument: __, ...sound } = WIRE_SOUND;
-export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', ghostOn: true, loopsOn: true, instrument: 'electric', strum: 'ring' };
+export const DEFAULTS: Settings = { ...COMMON, ...sound, octave: 2, names: 'none', ghostOn: true, hoverOn: true, loopsOn: true, instrument: 'electric', strum: 'ring' };
 
 export const GROUPS: Group<Settings>[] = [
   ['Sound', [

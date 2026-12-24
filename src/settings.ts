@@ -1,6 +1,6 @@
 import { film } from './asked';
 
-/** What every program has, and what carries over when you change program. */
+/** What every program has. Each keeps its own. */
 export interface Common {
   key: string;
   scale: string;
