@@ -3,7 +3,7 @@ import { BeadsEngine } from '../src/beads/engine';
 import type { BeadsEvent } from '../src/beads/events';
 import { GearsEngine } from '../src/gears/engine';
 import { KINDS, SOUNDS, type GearsEvent, type GearsParams } from '../src/gears/events';
-import { cellsFor, compact, fineOf, LARGEST, layout, linksAt, names, nearest as nearestPlace, onward, PITCH, places, type Cell, type Cluster, type Item } from '../src/gears/cluster';
+import { cellsFor, closed, compact, fineOf, LARGEST, layout, linksAt, names, nearest as nearestPlace, onward, PITCH, places, type Cell, type Cluster, type Item } from '../src/gears/cluster';
 import { boss, detentAt, detentGap, lifted, partAt, turned } from '../src/gears/float';
 import { chord, degree, named, numeral, sounds, steps, title } from '../src/gears/notes';
 import { pans } from '../src/gears/pan';
@@ -362,7 +362,27 @@ test('gears stay in the cells a file gives them, and one whose cell makes no sen
   expect(layout([], WIDE, 1, MOST)).toMatchObject({ at: [], x: WIDE.x + WIDE.w / 2, y: WIDE.y + WIDE.h / 2 });
 });
 
-test('taking any gear off leaves the rest in their cells, unless that cuts some off, which move in', () => {
+test('the gap a gear leaves is closed, and nothing moves when one comes off the edge', () => {
+  const pairs = (cells: Cell[]) => cells.reduce((n, c, i) => n + cells.slice(0, i).filter((o) => beside(o, c)).length, 0);
+  // Three left in a bend become a triangle; four round an empty middle fill it.
+  expect(pairs(closed([[1, 0], [0, 1], [-1, 1]], [0, 0]))).toBe(3);
+  expect(pairs(closed([[1, 0], [0, 1], [-1, 1], [-1, 0]], [0, 0]))).toBe(5);
+  const ring: Cell[] = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+  expect(closed(ring, [0, 0])).toContainEqual([0, 0]);
+  const rest: Cell[] = [[0, 0], ...ring.slice(1)];
+  expect(closed(rest, ring[0])).toEqual(rest);
+  for (const items of GROWN)
+    for (const gone of items.keys()) {
+      const left = items.filter((_, i) => i !== gone).map((o) => o.cell!);
+      const now = closed(left, items[gone].cell!);
+      expect(new Set(now.map(String)).size).toBe(left.length);
+      if (now !== left) expect(pairs(now)).toBeGreaterThan(pairs(left));
+      // None is left with a hole all the way round where it was.
+      expect([[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]].every(([a, b]) => now.some((c) => c[0] === items[gone].cell![0] + a && c[1] === items[gone].cell![1] + b)) && !now.some((c) => String(c) === String(items[gone].cell))).toBe(false);
+    }
+});
+
+test('those left with their cells stay in them, unless some are cut off, which move in', () => {
   for (const items of GROWN.slice(0, 60))
     for (const gone of items.keys()) {
       const left = items.filter((_, i) => i !== gone);

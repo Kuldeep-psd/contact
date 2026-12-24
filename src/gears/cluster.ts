@@ -148,6 +148,24 @@ export function cellsFor(items: Item[], area: Rect): Cell[] {
   return out as Cell[];
 }
 
+/**
+ * The cells of those left once the gear in `hole` is off, the gap closed: a gear beside it that has no more neighbours where it is
+ * moves in, one from further out into its place, and so on. Where that would not leave more side by side, none moves.
+ */
+export function closed(cells: Cell[], hole: Cell): Cell[] {
+  const out = [...cells];
+  const middle = [0, 1].map((k) => [...cells, hole].reduce((a, c) => a + spot(c)[k], 0) / (cells.length + 1));
+  const off = (c: Cell) => Math.hypot(spot(c)[0] - middle[0], spot(c)[1] - middle[1]);
+  const by = (c: Cell, i: number) => out.filter((o, j) => j !== i && beside(o, c)).length;
+  for (let more = 0; ; ) {
+    const near = out.flatMap((c, i) => (beside(c, hole) && off(c) > off(hole) + 1e-6 && by(hole, i) >= by(c, i) ? [i] : []));
+    const i = least(near, (i) => by(out[i], i) - off(out[i]) / 100);
+    if (i === undefined) return more > 0 && joined(out, 0).length === out.length ? out : cells;
+    more += by(hole, i) - by(out[i], i);
+    [out[i], hole] = [hole, out[i]];
+  }
+}
+
 // ---- Where they stand ----
 
 /** Gears where they stand, and the links between them. */

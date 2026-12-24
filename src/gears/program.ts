@@ -8,7 +8,7 @@ import { even, STAGE, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline, type Kept } from '../timeline';
 import { Tuning } from '../tuning';
-import { axle, compact, fineOf, layout, linksAt, names, nearest, onward, PITCH, placeIn, places, type Cell, type Cluster, type Link, type Place } from './cluster';
+import { axle, closed, compact, fineOf, layout, linksAt, names, nearest, onward, PITCH, placeIn, places, type Cell, type Cluster, type Link, type Place } from './cluster';
 import { KINDS, SOUNDS, type GearsEvent, type Kind } from './events';
 import { boss, detentGap, lifted, partAt, turned, type Spot } from './float';
 import { chord, columns, degree, numeral, PERC, sounds, steps, title } from './notes';
@@ -405,8 +405,11 @@ export function gears(shell: Shell): Program {
     // The place the chooser is open for may not be one without it.
     choose(undefined);
     tell(`${label(g)} taken off`);
-    // The rest keep their places, unless that cuts some off, which move in to the others.
+    // The others close the gap it leaves.
+    const { cells } = arrange();
+    const at = train.gears.indexOf(g);
     train.remove(g);
+    closed(cells.filter((_, i) => i !== at), cells[at]).forEach((c, i) => (train.gears[i].cell = c));
     rest();
     redo(g.kind);
     show();
