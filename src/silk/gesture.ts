@@ -16,10 +16,11 @@ const AHEAD = 0.03;
 const FAST = 0.6;
 /** The same with depth, which is only roughly known: farther apart than this, one is just in front of the other. */
 const DEEP = 0.55;
-/** Seconds they must stay closed to count, as a hand that only passes through that shape does not. */
+/** Seconds they must stay together to count, as a hand that only passes through that shape does not. */
 export const SURE = 0.06;
-/** Seconds they must stay open to let go: a single blurred picture of a moving hand does not drop what it holds. */
+/** Seconds, and pictures, they must stay open to let go: a single blurred one of a moving hand does not drop what it holds, however slowly they come. */
 export const LOOSE = 0.1;
+const LOOSE_PICTURES = 2;
 /** The parts of the picture that fingers cannot comfortably reach: at each side, above, and below, where the hand under them needs room. The rest is the whole stage. */
 const SIDE = 0.12;
 const TOP = 0.1;
@@ -63,6 +64,7 @@ export class Gesture {
   private at = { x: 0, y: 0 };
   /** Since when they have been open though they held something, and closed though they do not yet. */
   private loose?: number;
+  private opened = 0;
   private closing?: number;
   /** Whether they were seen open since they last held something: only a hand that closes in front of the camera pinches. */
   private ready = false;
@@ -73,13 +75,19 @@ export class Gesture {
     const size = Math.max(far(0, 9), 1.3 * far(5, 17)) || 1e-6;
     const gap = far(THUMB, FINGER) / size;
     const swing = this.pinched ? SWING * Math.min(1, Math.hypot(this.x.speed, this.y.speed) / FAST) : 0;
-    if (gap < OPEN + swing) this.loose = undefined;
-    else this.loose ??= time;
+    if (gap < OPEN + swing) {
+      this.loose = undefined;
+      this.opened = 0;
+    } else {
+      this.loose ??= time;
+      this.opened++;
+    }
     // In a fist the fingertip is folded back past its knuckle.
     const fist = far(0, FINGER) < far(0, 5);
     if (gap < CLOSE && far(THUMB, FINGER, 1) / size < DEEP && !fist) this.closing ??= time;
-    else this.closing = undefined;
-    if (this.pinched) this.pinched = this.loose === undefined || time - this.loose < LOOSE;
+    // Once closed they only have to stay near, as they look wider apart as soon as the hand moves off.
+    else if (gap >= OPEN) this.closing = undefined;
+    if (this.pinched) this.pinched = this.loose === undefined || time - this.loose < LOOSE || this.opened < LOOSE_PICTURES;
     else if (gap >= OPEN) this.ready = true;
     else if (this.ready && this.closing !== undefined && time - this.closing >= SURE) {
       this.pinched = true;

@@ -63,10 +63,10 @@ const BREATH = 0.5;
 const NEAR = 34;
 /** The same for a hand in the camera, which cannot aim as well. */
 const NEAR_HAND = 60;
-/** Seconds a hand in the camera may go unseen before it is taken to be gone. */
-const LOST = 0.25;
+/** Seconds since word last came of a hand in the camera before it is taken to be gone. On a busy computer there are only a few pictures a second. */
+const LOST = 0.4;
 /** The same for one that holds the silk, which a fast tug can blur for a moment. */
-const LOST_HOLDING = 0.6;
+const LOST_HOLDING = 0.7;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
 /** A hanging sheet of silk. Pulling it opens a chord, and a fold that is pinned goes on sounding. */
@@ -386,7 +386,7 @@ export function silk(shell: Shell): Program {
         canvas.after(s.line, s.glow);
         Object.assign(s, { x, y });
       }
-      seen.set(id, Object.assign(s, { palm: palms[i], to: { x, y }, at: time }));
+      seen.set(id, Object.assign(s, { palm: palms[i], to: { x, y }, at: performance.now() / 1000 }));
       if (!pinched) s.from = undefined;
       else if (!held) s.from = { x: Math.max(0, Math.min(STAGE.width, x)), y: Math.max(0, Math.min(STAGE.height, y)) };
       if (s.from && !early() && Math.hypot(x - s.from.x, y - s.from.y) > DRAG * cloth.slack) {

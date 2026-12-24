@@ -147,3 +147,10 @@ test('fingers that hold something go on past the stage, and a swinging hand that
   for (let i = 0; i < 20; i++) last = g.read(hand(0.05, 0.5, OPEN * 1.2), 0.65 + i / 30, STAGE);
   expect(last.pinched).toBe(false);
 });
+
+test('with only six pictures a second it still takes hold, and one bad picture still does not drop it', () => {
+  const g = new Gesture();
+  const looks = [1, 1, 0, CLOSE * 1.4, CLOSE * 1.4, OPEN * 2, CLOSE * 1.4, CLOSE * 1.4, 1, 1];
+  const held = looks.map((gap, i) => g.read(hand(0.5 - i * 0.02, 0.5, gap), i / 6, STAGE).pinched);
+  expect(held).toEqual([false, false, false, true, true, true, true, true, true, false]);
+});
