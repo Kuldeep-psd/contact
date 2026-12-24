@@ -990,7 +990,8 @@ export function gears(shell: Shell): Program {
     const size = train.gears.map((g) => signs.get(g)!.el).map((e) => [e.offsetWidth / (shown.s * scale), e.offsetHeight / (shown.s * scale)] as const);
     const by = train.gears.map((g) => train.gears.indexOf(motion(g).by!));
     const key = JSON.stringify([shown.gears, by, size]);
-    if (key === hung) return;
+    // New gears can stand just where the old ones did, as when Default is opened again.
+    if (key === hung && train.gears.every((g) => motion(g).hang)) return;
     hung = key;
     const marks = by.flatMap((b, i) => shown.links.filter((l) => (l.a === i && l.b === b) || (l.b === i && l.a === b)).map((l) => {
       const g = shown.gears[i];
