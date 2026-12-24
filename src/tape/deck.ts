@@ -1,24 +1,24 @@
 import { narrow } from '../device';
 
 /**
- * Where the loops lie on the stage, in its units: one lane each, one under the other. A loop runs round two rollers, and
+ * Where the loops lie on the stage, in its units: one lane each, one under the other. A loop runs round two reels, and
  * its head is at the far left of it, where the tape goes round the first one. `beat` is the length of tape a beat takes,
  * so a loop's length is what it is in beats, and the longest just fits.
  */
 export const DECK = narrow
   ? { head: 48, top: 52, pitch: 66, r: 18, tape: 10, beat: 39 }
-  : { head: 250, top: 118, pitch: 97, r: 30, tape: 16, beat: 200 };
+  : { head: 250, top: 118, pitch: 97, r: 31, tape: 22, beat: 200 };
 export const LANES = 8;
 
 /** The middle of a lane. */
 export const laneY = (lane: number) => DECK.top + DECK.pitch * (lane + 0.5);
 /** The lane nearest a height. */
 export const laneAt = (y: number) => Math.max(0, Math.min(LANES - 1, Math.floor((y - DECK.top) / DECK.pitch)));
-/** How long each straight run of a loop is: what is left once it has gone round both rollers, halved. */
+/** How long each straight run of a loop is: what is left once it has gone round both reels, halved. */
 export const run = (beats: number) => Math.max(0, (beats * DECK.beat - 2 * Math.PI * DECK.r) / 2);
 
 /**
- * The point `s` along a loop's path, from the head and the way the tape goes: down round the first roller, right along
+ * The point `s` along a loop's path, from the head and the way the tape goes: down round the first reel, right along
  * the bottom, up round the second, back along the top to the head. Also which way the tape goes there.
  */
 export function along(beats: number, lane: number, s: number) {

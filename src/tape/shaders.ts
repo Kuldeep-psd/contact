@@ -23,12 +23,13 @@ const vec3 LIGHT = normalize(vec3(-.35, -.6, .72));
 #define R ${f(DECK.r)}
 #define W ${f(DECK.tape / 2)}
 #define BEAT ${f(DECK.beat)}
-// The head, outside the tape where it goes round the first roller, and the metal plate it stands on.
-#define HEAD_W ${f(DECK.tape * 1.35)}
-#define HEAD_H ${f(DECK.tape * 2.6)}
+// A reel's flange, just wider than the tape going round it. The head, outside the tape where it goes round the first reel,
+// and the metal plate it stands on.
+#define FLANGE (R + W + ${f(DECK.tape * 0.14)})
+#define HEAD_W ${f(DECK.tape * 1.05)}
+#define HEAD_H ${f(DECK.tape * 1.9)}
 #define HEAD_X (HEAD - R - W - HEAD_W * .5 - .5)
-#define PLATE (HEAD + R + ${f(DECK.tape * 0.9)})
-#define ROLLER (R - W - .5)
+#define PLATE (HEAD + R + ${f(DECK.tape * 1.1)})
 float sq(float x) { return x * x; }
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .103, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) {
@@ -44,54 +45,36 @@ export const FULL_VERT = /* glsl */ `
 void main() { gl_Position = vec4(position.xy, 0., 1.); }
 `;
 
-/** The ground: dark walnut under a lamp, and on the left the machine's plate, brushed metal. It stands still, so it is drawn once. */
+/** The ground: the machine's face, pale paint under a lamp, and on the left its plate, brushed aluminium. It stands still, so it is drawn once. */
 export const GROUND_FRAG = /* glsl */ `
 ${COMMON}
 out vec4 colour;
-float fbm(vec2 p) { float h = 0., a = .5; for (int i = 0; i < 5; i++) { h += a * noise(p); p = p * 2.03 + 17.; a *= .5; } return h; }
+// How far outside the plate a point is, below 0 inside it. It runs on past the left of the stage.
+float plate(vec2 p) {
+  vec2 b = abs(p - vec2(-400., TOP + ${LANES}. * PITCH * .5)) - vec2(PLATE + 400., ${LANES}. * PITCH * .5 + 26.) + 18.;
+  return length(max(b, 0.)) + min(max(b.x, b.y), 0.) - 18.;
+}
 void main() {
   vec2 p = onStage();
-  // Walnut: the grain runs along the lanes, with the slow waves of the tree in it.
-  float warp = fbm(p / vec2(900., 240.));
-  float rings = fbm(vec2(p.x / 1400., p.y / 22. + warp * 6.));
-  float grain = .5 + .5 * sin(rings * 46.);
-  float pores = smoothstep(.72, .95, noise(p / vec2(9., 1.4)));
-  vec3 dark = vec3(.085, .056, .04), light = vec3(.19, .122, .078);
-  vec3 c = mix(dark, light, .35 + .4 * grain * grain + .25 * fbm(p / vec2(300., 30.)));
-  c *= 1. - .25 * pores;
-  // A warm lamp above and to the left, and the room falling off into the dark.
-  vec2 lamp = (p - vec2(uRes.x * .35 + uFrom.x, -uRes.y * .25 + uFrom.y)) / max(uRes.x, uRes.y);
-  c *= .55 + .75 * exp(-2.2 * dot(lamp, lamp));
-  // The plate: dark metal, brushed along, behind the lanes, with its corners rounded and a screw at each.
-  vec2 half_ = vec2(PLATE + 400., (${LANES}. * PITCH) * .5 + 26.);
-  vec2 q = p - vec2(-400., TOP + ${LANES}. * PITCH * .5);
-  vec2 b = abs(q) - half_ + 18.;
-  float edge = -(length(max(b, 0.)) + min(max(b.x, b.y), 0.) - 18.);
-  // Its shadow on the wood, then itself.
-  vec2 sb = abs(q - vec2(4., 9.)) - half_ + 18.;
-  c *= 1. - .55 * smoothstep(22., -4., length(max(sb, 0.)) + min(max(sb.x, sb.y), 0.) - 18.);
-  if (edge > -1.) {
-    float brush = noise(vec2(p.x / 60., p.y * 1.7)) * .5 + noise(vec2(p.x / 9., p.y * 3.1)) * .5;
-    vec3 metal = vec3(.2, .19, .18) * (.86 + .22 * brush) * (.75 + .4 * exp(-2. * dot(lamp, lamp)));
-    // A bevel: lit at the top and left, dark at the bottom and right.
-    float rim = smoothstep(3., 0., edge);
-    vec2 nrm = normalize(sign(q) * max(b, 0.) + 1e-4);
-    metal += vec3(.6, .55, .48) * rim * .4 * max(0., dot(-nrm, -LIGHT.xy));
-    metal *= 1. - rim * .4 * max(0., dot(nrm, -LIGHT.xy));
-    for (int k = 0; k < 2; k++) {
-      vec2 screw = vec2(PLATE - 22., k == 0 ? TOP - 8. : TOP + ${LANES}. * PITCH + 8.);
-      float d = length(p - screw);
-      vec3 head_ = vec3(.36, .35, .33) * (.85 + .3 * dot(normalize(p - screw + 1e-3), -LIGHT.xy) * smoothstep(2., 6., d));
-      head_ *= 1. - .7 * smoothstep(1.2, .3, abs(dot(p - screw, normalize(vec2(1., .4 + float(k))))) ) * step(d, 5.);
-      metal = mix(metal * (1. - .5 * smoothstep(9., 6., length(p - screw - vec2(1, 2)))), head_, smoothstep(6.6, 5.6, d));
-    }
-    c = mix(c, metal, smoothstep(-.6, .6, edge));
-  }
-  colour = vec4(c, 1.);
+  float px = 1. / uRatio;
+  // One warm lamp above and to the left, and the room falling off from it.
+  vec2 lamp = (p - uFrom - uRes * vec2(.3, -.1)) / max(uRes.x, uRes.y);
+  float lit = exp(-1.1 * dot(lamp, lamp));
+  // Paint, with the least tooth to it.
+  vec3 c = mix(vec3(.66, .645, .625), vec3(.915, .903, .882), lit) * (.988 + .024 * noise(p * .9));
+  float d = plate(p);
+  c *= 1. - .3 * smoothstep(16., -6., plate(p - vec2(3., 7.)));
+  float brush = noise(vec2(p.x / 70., p.y * 1.3)) * .6 + noise(vec2(p.x / 14., p.y * 2.3)) * .4;
+  vec3 metal = mix(vec3(.58, .575, .568), vec3(.835, .83, .82), lit) * (.98 + .04 * brush);
+  // Its edge is broken: bright towards the lamp, dark away from it.
+  float up = plate(p + vec2(0, 1)) - plate(p - vec2(0, 1));
+  metal -= smoothstep(1.6 + px, .4, -d) * up * .07;
+  c = mix(c, metal, smoothstep(px * .7, -px * .7, d));
+  colour = vec4(c + (hash(gl_FragCoord.xy) - .5) / 255., 1.);
 }
 `;
 
-/** Everything that moves: the loops of tape, their rollers and heads, and what hands do with them. */
+/** Everything that moves: the loops of tape, their reels and heads, and what hands do with them. */
 export const DECK_FRAG = /* glsl */ `
 ${COMMON}
 uniform sampler2D uGround, uPrint;
@@ -111,8 +94,6 @@ uniform float uBladeThere;
 uniform vec4 uHands[${HANDS}];
 out vec4 colour;
 
-const vec3 OXIDE = vec3(.2, .108, .062);
-const vec3 PRINTED = vec3(.62, .4, .22);
 float run_(float beats) { return max(0., (beats * BEAT - 2. * PI * R) * .5); }
 
 // The nearest point of a loop's path: how far outside it, how far along from the head, how long a run is, and which part it is on.
@@ -131,72 +112,140 @@ vec4 nearest(float beats, float yc, vec2 p, out vec2 dir) {
   return vec4(p.y - yc - R, q + p.x - HEAD, l, 2.);
 }
 
-// Tape: matt brown oxide, flat, with a satin sheen across it that moves as it bends. What is on it is printed along the middle,
-// as wide as it is loud, and every bar has a grease-pencil mark at its edge. 'across' runs -1..1 from the inside edge out.
-vec3 oxide(float across, vec2 dir, float u, float row, float px) {
-  float streak = noise(vec2(u * BEAT * .05, across * 7. + row * 7.)) * .6 + noise(vec2(u * BEAT * .8, across * 3.)) * .4;
-  vec3 c = OXIDE * (.9 + .14 * streak) * (.95 + .08 * dot(vec2(-dir.y, dir.x), -LIGHT.xy));
-  float printed = texture(uPrint, vec2(u * ${f(PRINT)} / ${f(PRINT_WIDTH)}, (row + .5) / ${f(PRINT_ROWS)})).r;
-  float reach = printed * .78;
-  float band = smoothstep(reach + px / W * 1.2, reach - px / W * 1.2, abs(across)) * step(.04, printed);
-  c = mix(c, PRINTED * (.85 + .2 * streak), band * (.42 + .3 * printed));
-  // The bar marks, across the tape.
-  float bar = abs(mod(u + 2., 4.) - 2.) * BEAT;
-  c = mix(c, vec3(.93, .88, .8), smoothstep(.9 + px, .2, bar) * smoothstep(.95, .7, abs(across)) * .55);
-  // Edges: dark where it is cut, with a thin bright line just inside the lit one.
-  float sheen = smoothstep(.5, 0., abs(across + .55)) * .12 + smoothstep(.16, 0., abs(across + .82)) * .18;
-  c += vec3(1., .86, .7) * sheen * (.7 + .3 * streak);
-  return c * (1. - .45 * smoothstep(.82, 1., abs(across)));
+// The tape: black and glossy, a hair cupped, so the lamp runs along it as a line that moves across it as it bends. 'p' is where
+// it is on the stage, where the lamp stays while the tape goes by, and 'across' runs -1..1 from the inside edge out.
+vec3 gloss(float across, vec2 dir, vec2 p, float px) {
+  float tilt = dot(vec2(-dir.y, dir.x), LIGHT.xy);
+  float line = tilt * 1.24 + .012 * sin(p.x * .013 + p.y * .05);
+  float lamp = .3 + .7 * exp(-sq((p.x - 640.) / 640.));
+  vec3 c = vec3(.04, .038, .039) + .17 * sq(smoothstep(.95, 0., abs(across - line))) * lamp;
+  c += vec3(1., .98, .94) * .88 * smoothstep(.07 + px * .8 / W, .035, abs(across - line)) * lamp;
+  return c;
 }
 
-// Splicing tape over each joint: clear, but for where the loop was closed, which is the colour of its part.
+// What is on it, as an editor would draw it: mirrored about the middle, a fine peak every couple of units under the loudness that
+// is printed there, brighter at its heart. Bar marks are ticks at the edges.
+vec3 sounding(vec3 c, vec3 tint, float across, float u, float row, float px) {
+  const float FINE = ${f(Math.round(DECK.beat / 1.5))};
+  float loud = texture(uPrint, vec2(u * ${f(PRINT)} / ${f(PRINT_WIDTH)}, (row + .5) / ${f(PRINT_ROWS)})).r;
+  float there = smoothstep(.03, .08, loud);
+  loud = .9 * pow(loud, .62);
+  float at = u * FINE, i = floor(at);
+  // Where a pixel is wider than a peak, only what they come to together.
+  float fine = .62 * smoothstep(1.6, .8, px * FINE / BEAT);
+  float slow = .72 + .28 * noise(vec2(at * .19, row * 9.));
+  float h0 = hash(vec2(i, row)), h1 = hash(vec2(i + 1., row));
+  float peak = loud * slow * (.69 + fine * (mix(h0, h1, at - i) - .5));
+  // How steep its outline is here, so that it is as sharp on a slope as on top.
+  float steep = loud * slow * fine * (h1 - h0) * W * FINE / BEAT;
+  float off = (peak - abs(across)) * W / sqrt(1. + steep * steep);
+  c = mix(c, tint, smoothstep(-px * .6, px * .6, off) * there);
+  c = mix(c, mix(tint, vec3(1), .35), smoothstep(-px, px, (loud * slow * slow * .36 - abs(across)) * W) * there);
+  float bar = abs(mod(u + 2., 4.) - 2.) * BEAT;
+  return mix(c, vec3(.93, .91, .87), smoothstep(.6 + px, .6, bar) * smoothstep(.72, .76, abs(across)) * .6);
+}
+
+// Splicing tape over each joint: pale, but for where the loop was closed, which is the colour of its part.
 vec3 spliced(vec3 c, float u, float side, float beats, int lane, float px) {
   int n = int(uSplices[lane]);
   for (int k = 0; k < ${SPLICES}; k++) {
     if (k >= n) break;
-    float du = mod(u - uSplice[lane * ${SPLICES} + k] + beats * .5, beats) - beats * .5;
-    float d = du * BEAT;
-    float patch_ = smoothstep(W * 1.25 + px, W * 1.25 - px, abs(d));
-    vec3 tint = k == 0 ? uColour[lane] : vec3(.86, .8, .7);
-    c = mix(c, mix(c, tint, k == 0 ? .7 : .2) + .05, patch_);
-    c *= 1. - .55 * smoothstep(1.1 + px, .3, abs(d - side * .6)) * step(abs(side), W);
+    float d = (mod(u - uSplice[lane * ${SPLICES} + k] + beats * .5, beats) - beats * .5) * BEAT;
+    float wide = W * (k == 0 ? .62 : .8);
+    vec3 tint = k == 0 ? uColour[lane] : vec3(.87, .85, .8);
+    c = mix(c, tint * (1.04 - .12 * side / W), smoothstep(px, -px, abs(d) - wide));
+    c = mix(c, vec3(.05), smoothstep(.5 + px, .4, abs(d - side * .4)) * step(abs(d), wide) * .8);
   }
   return c;
 }
 
-// A roller from above: a steel drum with a cap, turning, and three screws to see it turn by.
-vec3 roller(vec3 c, vec2 q, float turn, float idle) {
+// A reel is two flanges with the tape wound between them. First the tape, on edge, seen through the openings: near-black, each turn
+// a fine ring, with the lamp across it in the bow that wound tape has.
+vec3 wound(vec3 c, vec2 q, float size, float px) {
   float d = length(q);
-  float a = smoothstep(ROLLER + .8, ROLLER - .8, d);
+  float a = smoothstep(px, -px, d - min(R + W, size - 1.));
   if (a <= 0.) return c;
-  vec2 n2 = q / max(d, 1e-3);
-  float rim = smoothstep(ROLLER * .62, ROLLER, d);
-  vec3 steel = vec3(.5, .49, .47) * (.72 + .3 * dot(n2, -LIGHT.xy) * rim) * (1. - .25 * idle);
-  steel *= 1. - .35 * smoothstep(ROLLER - 2.5, ROLLER, d);
-  float cap = smoothstep(ROLLER * .5 + .6, ROLLER * .5 - .6, d);
-  steel = mix(steel, vec3(.7, .69, .66) * (.9 + .15 * dot(n2, -LIGHT.xy)) * (1. - .2 * idle), cap);
-  for (int k = 0; k < 3; k++) {
-    float b = turn + float(k) * 2.0944;
-    vec2 screw = vec2(cos(b), sin(b)) * ROLLER * .3;
-    steel *= 1. - .6 * smoothstep(ROLLER * .085 + .6, ROLLER * .085 - .4, length(q - screw));
-  }
+  float bow = pow(abs(dot(q / max(d, 1e-3), normalize(LIGHT.xy))), 6.);
+  float turns = noise(vec2(d * 1.1, 3.)) * .65 + noise(vec2(d * .45, 8.)) * .35;
+  vec3 t = vec3(.06, .057, .056) + vec3(1., .97, .93) * (.34 * bow + .1) * sq(turns);
+  return mix(c, t, a);
+}
+
+// How far outside a flange's metal a point is: a rim, three arms that widen to it and a middle, with wide openings between them, rounded at their corners.
+float metalOf(vec2 q, float turn, float size) {
+  float d = length(q);
+  float a = mod(atan(q.y, q.x) - turn + PI / 3., PI * 2. / 3.) - PI / 3.;
+  float arm = abs(d * sin(a));
+  float k = size * .1;
+  vec2 b = vec2(max(size * .4 - d, d - size * .86), size * .07 + d * .115 - arm) + k;
+  float opening = length(max(b, 0.)) + min(max(b.x, b.y), 0.) - k;
+  return max(d - size, -opening);
+}
+// Then the flange over it, satin metal, turned, so the lamp stays in it as the arms go round.
+vec3 flange(vec3 c, vec2 q, float turn, float size, float px) {
+  float d = length(q);
+  if (d > size + 8.) return c;
+  c *= 1. - .5 * smoothstep(1.5, -1.5, metalOf(q - vec2(1.6, 2.6), turn, size)) * step(d, size);
+  float m = metalOf(q, turn, size);
+  float a = smoothstep(px * .7, -px * .7, m);
+  if (a <= 0.) return c;
+  vec2 n = q / max(d, 1e-3);
+  float bow = dot(n, normalize(LIGHT.xy));
+  vec3 metal = vec3(.76, .755, .745) + vec3(.15, .148, .142) * (bow * bow * 2. - 1.);
+  // Its edges, broken: one gradient for the rim, the arms and the openings alike.
+  vec2 g = vec2(metalOf(q + vec2(.5, 0), turn, size) - metalOf(q - vec2(.5, 0), turn, size), metalOf(q + vec2(0, .5), turn, size) - metalOf(q - vec2(0, .5), turn, size));
+  metal += .22 * dot(g, normalize(LIGHT.xy)) * smoothstep(.7 + px, .2, -m);
+  // The hole in its middle, and the spindle it sits on, whose three keys turn it.
+  float b = mod(atan(q.y, q.x) - turn, PI * 2. / 3.) - PI / 3.;
+  float key = max(abs(d * sin(b)) - size * .04, d - size * .215);
+  metal = mix(metal, vec3(.12), smoothstep(px * .7, -px * .7, min(d - size * .155, key)));
+  metal = mix(metal, vec3(.68), smoothstep(px * .7, -px * .7, d - size * .095));
+  return mix(c, metal, a);
+}
+// The bare hub of a lane with nothing on it.
+vec3 hub(vec3 c, vec2 q, float px) {
+  float size = R * .52, d = length(q);
+  vec2 n = q / max(d, 1e-3);
+  float bow = dot(n, normalize(LIGHT.xy));
+  vec3 metal = vec3(.71, .705, .695) + .07 * (bow * bow * 2. - 1.) + .16 * bow * smoothstep(size - 1.6 - px, size - .4, d);
+  metal = mix(metal, vec3(.3), smoothstep(px, -px, d - size * .32));
+  metal = mix(metal, vec3(.66), smoothstep(px, -px, d - size * .19));
+  return mix(c, metal, smoothstep(px * .7, -px * .7, d - size));
+}
+
+// The head: polished, with its gap facing the tape, which warms a little with what it reads.
+vec3 head(vec3 c, vec2 q, float level, float idle, float px) {
+  vec2 b = abs(q) - vec2(HEAD_W, HEAD_H) * .5 + 3.;
+  float d = length(max(b, 0.)) + min(max(b.x, b.y), 0.) - 3.;
+  float a = smoothstep(px * .7, -px * .7, d);
+  if (a <= 0.) return c;
+  float y = q.y / HEAD_H + .5;
+  vec3 steel = mix(vec3(.93, .92, .9), vec3(.42, .415, .41), smoothstep(.1, .95, y));
+  steel += .12 * smoothstep(.04 + px / HEAD_H, .02, abs(y - .27));
+  steel += .12 * smoothstep(1.2 + px, .2, -d) * (y < .5 ? 1. : -1.);
+  steel = mix(steel, vec3(.72), idle * .45);
+  float gap = smoothstep(1.5 + px, 1.2, abs(q.x - HEAD_W * .5 + 3.4)) * smoothstep(HEAD_H * .3 + px, HEAD_H * .3, abs(q.y));
+  steel = mix(steel, vec3(.07) + vec3(1., .5, .16) * sqrt(level), gap);
   return mix(c, steel, a);
 }
 
-// The head: chrome, with its gap facing the tape, which glows a little with what it reads.
-vec3 head(vec3 c, vec2 q, float level, float idle) {
-  vec2 b = abs(q) - vec2(HEAD_W, HEAD_H) * .5 + 2.5;
-  float d = length(max(b, 0.)) + min(max(b.x, b.y), 0.) - 2.5;
-  float a = smoothstep(.8, -.8, d);
-  if (a <= 0.) return c;
-  float y = q.y / HEAD_H + .5;
-  vec3 chrome = mix(vec3(.82, .8, .76), vec3(.3, .29, .28), smoothstep(.15, .85, y));
-  chrome += .25 * smoothstep(.05, 0., abs(y - .3));
-  chrome *= .93 + .1 * (q.x / HEAD_W);
-  chrome *= 1. - .3 * idle;
-  float gap = smoothstep(1.2, .2, abs(q.x - HEAD_W * .5 + 1.4)) * smoothstep(HEAD_H * .3, HEAD_H * .24, abs(q.y));
-  chrome = mix(chrome, vec3(.05) + vec3(1., .62, .25) * level * 1.6, gap);
-  return mix(c, chrome, a);
+// Where a loop's two reels are, and how large: small if they would touch. One too short for two has one, in the middle.
+vec3 reels(float runs) {
+  return runs > R * .6 ? vec3(HEAD, HEAD + runs, min(FLANGE, runs * .5 - 1.)) : vec3(vec2(HEAD + runs * .5), FLANGE);
+}
+// The shadow of a lane's tape, reels and head, down and to the right.
+float shadow(int lane, vec2 p) {
+  if (lane < 0 || lane >= ${LANES}) return 0.;
+  float yc = TOP + PITCH * (float(lane) + .5), beats = uLane[lane].x;
+  p -= vec2(3., 5.) * (R / 30.);
+  vec2 b = abs(p - vec2(HEAD_X, yc)) - vec2(HEAD_W, HEAD_H) * .5 + 3.;
+  float d = length(max(b, 0.)) + min(max(b.x, b.y), 0.) - 3.;
+  if (beats <= 0.) return max(smoothstep(4., -4., d), smoothstep(4., -4., length(p - vec2(HEAD, yc)) - R * .52)) * .32;
+  vec2 dir;
+  vec3 at = reels(run_(beats));
+  d = min(d, abs(nearest(beats, yc, p, dir).x) - W);
+  d = min(d, min(length(p - vec2(at.x, yc)), length(p - vec2(at.y, yc))) - at.z);
+  return smoothstep(6., -5., d) * .5;
 }
 
 void main() {
@@ -205,6 +254,8 @@ void main() {
   vec3 c = texture(uGround, gl_FragCoord.xy / (uRes * uRatio)).rgb;
   int lane = int(floor((p.y - TOP) / PITCH));
   bool inside = lane >= 0 && lane < ${LANES};
+  // Shadows first: this lane's, and what falls into it from the one above.
+  c *= 1. - max(shadow(lane, p), shadow(lane - 1, p));
   if (inside) {
     float yc = TOP + PITCH * (float(lane) + .5);
     vec4 l = uLane[lane], m = uMove[lane];
@@ -213,44 +264,42 @@ void main() {
     float idle = here ? 0. : 1.;
     vec2 dir;
     float runs = here ? run_(beats) : 0.;
-    // Shadows first: of the tape, the rollers and the head, cast down and to the right.
-    vec2 sh = p - vec2(3., 5.) * (W / 8.);
-    float shade = 0.;
-    if (here) shade = max(shade, smoothstep(W + 5., W - 1., abs(nearest(beats, yc, sh, dir).x)) * .5);
-    shade = max(shade, smoothstep(ROLLER + 4., ROLLER - 2., length(sh - vec2(HEAD, yc))) * .55);
-    if (here) shade = max(shade, smoothstep(ROLLER + 4., ROLLER - 2., length(sh - vec2(HEAD + runs, yc))) * .55);
-    vec2 hb = abs(sh - vec2(HEAD_X, yc)) - vec2(HEAD_W, HEAD_H) * .5;
-    shade = max(shade, smoothstep(4., -2., max(hb.x, hb.y)) * .5);
-    c *= 1. - shade;
-    float turn = -(l.y * BEAT) / ROLLER;
-    c = roller(c, p - vec2(HEAD, yc), turn, idle);
+    vec3 at = reels(runs);
+    float size = at.z;
+    bool two = at.y > at.x;
+    vec2 near = vec2(at.x, yc), far = vec2(at.y, yc);
+    // A whole number of turns to a loop, so that nothing jumps where it closes.
+    float turn = -2. * PI * max(1., floor(beats + .5)) * l.y / max(beats, 1.) + float(lane) * .8;
     if (here) {
-      c = roller(c, p - vec2(HEAD + runs, yc), turn, 0.);
+      c = wound(c, p - near, size, px);
+      if (two) c = wound(c, p - far, size, px);
       vec4 n = nearest(beats, yc, p, dir);
       float side = n.x;
-      // Flutter: the free runs shiver a little as they go, most in the middle, not at all where they touch a roller.
+      // Flutter: the free runs shiver a little as they go, most in the middle, not at all where they touch a reel.
       if (n.w > 0. && runs > 1.) {
         float t = n.w == 1. ? (HEAD + runs - p.x) / runs : (p.x - HEAD) / runs;
-        side += m.z * sin(t * 3.14159) * sin(n.y * .05 - uTime * 21. * m.x) * W * .14;
+        side += m.z * sin(t * 3.14159) * sin(n.y * .05 - uTime * 21. * m.x) * W * .06;
       }
-      float a = smoothstep(W + px, W - px, abs(side));
+      float a = smoothstep(px * .7, -px * .7, abs(side) - W);
       if (a > 0.) {
         float u = mod(l.y - n.y / BEAT, beats);
-        vec3 t = oxide(side / W, dir, u, float(lane), px);
+        vec3 t = gloss(side / W, dir, p, px) + .09 * l.w;
+        t = sounding(t, uColour[lane], side / W, u, float(lane), px);
         t = spliced(t, u, side, beats, lane, px);
-        t *= 1. + .12 * l.w;
         c = mix(c, t, a);
       }
-    }
+      c = flange(c, p - near, turn, size, px);
+      if (two) c = flange(c, p - far, turn + 1.1, size, px);
+    } else c = hub(c, p - near, px);
     // A new loop, as it would be.
     if (uGhost.z > 0. && int(uGhost.x) == lane) {
       vec4 g = nearest(uGhost.y, yc, p, dir);
       float a = smoothstep(W + px, W - px, abs(g.x));
       float rim = smoothstep(1.4 + px, .2, abs(abs(g.x) - W + .8));
       float dash = step(.45, fract(g.y / (W * 2.2)));
-      c = mix(c, vec3(.9, .8, .64), uGhost.z * (a * .14 + rim * dash * .6));
+      c = mix(c, vec3(.1, .095, .09), uGhost.z * (a * .16 + rim * dash * .7));
     }
-    c = head(c, p - vec2(HEAD_X, yc), here ? l.z : 0., idle);
+    c = head(c, p - vec2(HEAD_X, yc), here ? l.z : 0., idle, px);
   }
   // Hands pressing on the tape: a fingertip's soft shadow, and a ring of light where it presses.
   for (int k = 0; k < ${HANDS}; k++) {
@@ -258,7 +307,8 @@ void main() {
     if (h.z <= 0.) continue;
     float d = length(p - h.xy);
     c *= 1. - .35 * h.z * smoothstep(W * 3.2, W * .8, length(p - h.xy - vec2(3, 6) * (W / 8.)));
-    c = mix(c, vec3(1., .9, .76), h.z * .55 * smoothstep(1.6 + px, 0., abs(d - W * 2.1)));
+    c = mix(c, vec3(.1), h.z * .5 * smoothstep(2.6 + px, 1., abs(d - W * 1.7)));
+    c = mix(c, vec3(1., .98, .94), h.z * smoothstep(1. + px, .4, abs(d - W * 1.7)));
   }
   // A piece in the hand, lifted, so its shadow falls further. It is shown as long as it is, up to a bar.
   if (uPiece.w > 0.) {
@@ -270,9 +320,9 @@ void main() {
     float a = smoothstep(W + px, W - px, abs(q.y)) * smoothstep(px, -px, abs(q.x) - half_);
     if (a > 0.) {
       float u = (q.x + half_) / (2. * half_) * min(uPiece.z, 4.);
-      vec3 t = oxide(-q.y / W, vec2(-1, 0), u, ${f(LANES)}, px) * 1.12;
+      vec3 t = sounding(gloss(-q.y / W, vec2(-1, 0), p, px) + .05, vec3(.87, .85, .8), -q.y / W, u, ${f(LANES)}, px);
       // Its cut ends, square, with a little splicing tape still on them.
-      t = mix(t, vec3(.86, .8, .7), smoothstep(W * .9 + px, W * .9 - px, half_ - abs(q.x)) * .3);
+      t = mix(t, vec3(.87, .85, .8), smoothstep(px, -px, half_ - abs(q.x) - W * .4));
       c = mix(c, t, a * uPiece.w);
     }
   }
@@ -281,7 +331,8 @@ void main() {
     vec2 ab = uBlade.zw - uBlade.xy, ap = p - uBlade.xy;
     float t = clamp(dot(ap, ab) / max(dot(ab, ab), 1e-3), 0., 1.);
     float d = length(ap - ab * t);
-    c = mix(c, vec3(1., .95, .86), uBladeThere * smoothstep(1.4 + px, 0., d) * (.25 + .75 * t));
+    c = mix(c, vec3(.1), uBladeThere * smoothstep(2.6 + px, 1., d) * (.15 + .45 * t));
+    c = mix(c, vec3(1., .98, .94), uBladeThere * smoothstep(1. + px, .2, d) * (.25 + .75 * t));
   }
   colour = vec4(c, 1.);
 }

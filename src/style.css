@@ -99,21 +99,20 @@ body[data-program='gears'] {
   color-scheme: dark;
 }
 body[data-program='tape'] {
-  --ink: #f6ebdd;
-  --ink-soft: #cdb8a2;
-  --haze: #2b1f17;
-  --haze-deep: #46342a;
-  --seed: #f0b46a;
-  --line: #8a6a52;
+  --ink: #211e1b;
+  --ink-soft: #4d4843;
+  --haze: #f0ede8;
+  --haze-deep: #dad6cf;
+  --seed: #a3500f;
+  --line: #a39d95;
   --panel: #17110d;
   --panel-up: #2a1f18;
   --panel-ink: #f6ebdd;
   --panel-soft: #c2aa92;
   --chip: #2c2019;
   --chip-up: #463428;
-  --halo: #120c08;
+  --halo: #f0ede8;
   color: var(--ink);
-  color-scheme: dark;
 }
 body[data-program='wire'] {
   --ink: #eceef1;
@@ -310,7 +309,7 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
 @media (max-width: 700px) { #gear-chooser { grid-template-columns: repeat(3, 72px); } #gear-chooser img { width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: reduce) { #gear-chooser, #gear-chooser img { transition: none; } }
 #tape canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: copy; }
-#tape canvas:focus-visible { outline: 3px solid #f0b46a; outline-offset: -3px; }
+#tape canvas:focus-visible { outline: 3px solid #a3500f; outline-offset: -3px; }
 /* A finger on the tape, a knife across it. */
 #tape canvas[data-cursor='tape'] { cursor: grab; }
 #tape canvas[data-cursor='hold'] { cursor: grabbing; }
@@ -322,22 +321,22 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
   position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 3px; height: 30px; padding: 0 10px 0 7px; pointer-events: auto;
   transform: translate(-100%, -50%) scale(var(--size, 1)); transform-origin: 100% 50%; border-radius: 15px;
   font-size: 14px; font-weight: 600; line-height: 1; white-space: nowrap; color: var(--trail);
-  background: #19140fcc; box-shadow: inset 0 0 0 1px #ffffff14, 0 1px 4px #0008; transition: background 0.15s, color 0.15s, opacity 0.15s, scale 0.12s;
+  background: #f6f4f0; box-shadow: 0 1px 3px #0005; transition: background 0.15s, color 0.15s, opacity 0.15s, scale 0.12s;
 }
 #tape-labels svg { flex: none; width: 18px; height: 18px; }
-#tape-labels span { margin-left: 4px; color: #f4e9dd; }
-#tape-labels button:hover { background: #2b211a; }
+#tape-labels span { margin-left: 4px; color: var(--ink); }
+#tape-labels button:hover { background: #fff; }
 #tape-labels button:active { scale: 0.94; }
-#tape-labels button[aria-expanded='true'] { background: #33271e; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--trail) 60%, transparent), 0 1px 4px #0008; }
+#tape-labels button[aria-expanded='true'] { background: #fff; box-shadow: inset 0 0 0 1.5px var(--trail), 0 1px 3px #0005; }
 #tape-labels button.off { opacity: 0.5; }
-#tape-labels button.empty { width: 30px; padding: 0; justify-content: center; color: #f4e9dd; opacity: 0.32; background: transparent; box-shadow: inset 0 0 0 1px #ffffff22; }
-#tape-labels button.empty:hover, #tape-labels button.empty[aria-expanded='true'], #tape-labels button.empty:focus-visible { opacity: 1; background: #19140fcc; }
+#tape-labels button.empty { width: 30px; padding: 0; justify-content: center; color: var(--ink); opacity: 0.6; background: transparent; box-shadow: inset 0 0 0 1px #0005; }
+#tape-labels button.empty:hover, #tape-labels button.empty[aria-expanded='true'], #tape-labels button.empty:focus-visible { opacity: 1; background: #f6f4f0; }
 #tape-labels.narrow button { transform: translate(0, -50%); transform-origin: 0 50%; padding: 0 6px; height: 26px; }
 #tape-labels.narrow button span { display: none; }
 /* The sounds to put on a tape, grown out of its label. */
 #tape-sounds {
   position: absolute; left: 0; top: 0; z-index: 3; display: grid; gap: 1px; min-width: 156px; padding: 6px; overflow-y: auto; overscroll-behavior: contain;
-  border-radius: 14px; background: color-mix(in srgb, #141210 96%, transparent); box-shadow: 0 18px 44px #000c, 0 4px 12px #0009, 0 0 0 1px #ffffff16 inset;
+  border-radius: 14px; background: #f6f4f0; box-shadow: 0 18px 44px #0005, 0 4px 12px #0003;
   transition: opacity 0.14s, scale 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 #tape-sounds[hidden] { display: none; }
@@ -347,14 +346,16 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
   font-size: 14px; font-weight: 600; color: var(--ink-soft); transition: background 0.12s, color 0.12s, scale 0.1s;
 }
 #tape-sounds svg { flex: none; width: 20px; height: 20px; }
-#tape-sounds button:hover, #tape-sounds button:focus-visible { color: var(--ink); background: #ffffff10; outline: none; }
+#tape-sounds button:hover, #tape-sounds button:focus-visible { color: var(--ink); background: #0000000f; outline: none; }
 #tape-sounds button:active { scale: 0.97; }
-#tape-sounds button[aria-checked='true'] { color: #1a110b; background: #e9b27a; }
+#tape-sounds button[aria-checked='true'] { color: #f6f4f0; background: #211e1b; }
 #tape-sounds button[aria-checked='true']::after { content: ''; width: 10px; height: 6px; margin-left: auto; border: solid currentColor; border-width: 0 0 2px 2px; rotate: -45deg; translate: 0 -2px; }
 @media (prefers-reduced-motion: reduce) { #tape-labels button, #tape-sounds, #tape-sounds button { transition: none; } #tape-labels button:active, #tape-sounds button:active { scale: none; } }
 /* Down in the free ground under the lanes, just above the tabs, out of the way of the loops and their heads. */
-body[data-program='tape'] #hint { inset: auto calc(var(--left, 0px) + 24px) calc(var(--drawer, 0px) + 44px); }
+body[data-program='tape'] #hint { color: var(--panel-ink); inset: auto calc(var(--left, 0px) + 24px) calc(var(--drawer, 0px) + 44px); }
 @media (max-width: 700px) { body[data-program='tape'] #hint { bottom: calc(max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)) + 150px); } }
+/* Clear of the reel it stands by. */
+body[data-program='tape'] #tapes button { margin: -4px 0 0 8px; }
 body[data-program='tape']:has(#notices > *) #hint { visibility: hidden; }
 #mic[aria-pressed='true'] { color: #ffd1c2; }
 #mic.rolling::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 7px; border-radius: 50%; background: #ff5a4a; vertical-align: 1px; animation: rolling 1s steps(2) infinite; }
