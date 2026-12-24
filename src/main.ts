@@ -7,6 +7,7 @@ import { connectMidi } from './midi';
 import { buildPanel } from './panel';
 import { Pieces } from './pieces';
 import type { Program, Shell } from './program';
+import { LAB } from './lab';
 import { PROGRAMS } from './programs';
 import { Recording, tell } from './recording';
 import { load, save, type Common } from './settings';
@@ -156,6 +157,7 @@ async function choose(next: ProgramId) {
 }
 
 const programs = $('programs');
+document.documentElement.toggleAttribute('data-public', !LAB);
 for (const [key, { name, about, fresh }] of Object.entries(PROGRAMS)) {
   const b = Object.assign(document.createElement('button'), { type: 'button', role: 'menuitemradio' });
   b.dataset.program = key;

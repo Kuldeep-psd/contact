@@ -3,7 +3,7 @@ import { LAYERS, SOURCES, type Instrument, type Sounder } from '../synth/instrum
 import { Reverb } from '../synth/reverb';
 import { CHUNK } from '../synth/voice';
 import { GEARS_SOUND, KITS, SOUNDS, type GearsEvent, type GearsParams } from './events';
-import { extras } from './extras';
+import { EXTRAS, extras, REAL, recorded } from './extras';
 import { MAKES } from './kits';
 
 type Hit = Extract<GearsEvent, { type: 'hit' }>;
@@ -277,10 +277,10 @@ class Voice implements Sounder {
         break;
       case EXTRA:
         this.bit = clamp(Math.round(e.bit ?? 0), 0, this.pack.length - 1);
-        this.f = tune;
+        this.f = tune * 2 ** (p.bend / 12);
         break;
       case BELL:
-        this.f = hz(e.pitch);
+        this.f = hz(e.pitch + p.bend);
         for (let k = 0; k < 2; k++) this.metal[k] = noise.next() * 0.5 + 0.5;
         this.filter.set(2640, 1.1, sr);
         this.env = 0.6;
@@ -633,8 +633,10 @@ export class GearsEngine implements Instrument<GearsEvent> {
   private room = 1;
   private cutting = false;
 
+  private readonly pack: Float32Array[];
+
   constructor(readonly sampleRate: number, reverb: BufferSource) {
-    const pack = extras(sampleRate);
+    const pack = (this.pack = extras(sampleRate));
     this.voices = Array.from({ length: VOICES }, () => new Voice(sampleRate, pack));
     this.reverb = new Reverb(reverb, sampleRate, CHUNK);
     this.master = new Master(sampleRate);
@@ -673,6 +675,9 @@ export class GearsEngine implements Instrument<GearsEvent> {
       case 'params':
         Object.assign(this.p, e.values);
         if ('space' in e.values || 'tone' in e.values) this.furnish();
+        return;
+      case 'pack':
+        EXTRAS.forEach((name, i) => REAL[name] && (this.pack[i] = recorded(e.data, name, this.sampleRate)));
         return;
       case 'panic':
         while (this.waiting) this.drop(this.waiting - 1);

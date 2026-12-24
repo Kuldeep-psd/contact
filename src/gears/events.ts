@@ -36,5 +36,7 @@ export type GearsEvent =
   | { type: 'level'; source: number; level: number }
   /** Lets go of a note that a key holds: the 808 and the keys fade, a hat closes. Others ignore it. */
   | { type: 'damp'; id: number }
+  /** The recordings of the pack, end to end, as extras.flac has them. */
+  | { type: 'pack'; data: Float32Array }
   | { type: 'params'; values: Partial<GearsParams> }
   | { type: 'panic' };

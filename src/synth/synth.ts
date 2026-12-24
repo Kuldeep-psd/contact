@@ -1,3 +1,4 @@
+import packUrl from '../gears/extras.flac?url';
 import reverbUrl from './reverb.wasm?url';
 import type { Taped } from './tape';
 import type { AnyEvent, FromWorklet, ProgramId, ToWorklet } from './worklet';
@@ -84,6 +85,12 @@ export class Synth {
       this.onReport(data);
     };
     node.onprocessorerror = () => this.onFail();
+    // Its recordings come a moment later, and are silent until then.
+    if (program === 'gears')
+      void fetch(packUrl).then((r) => r.arrayBuffer()).then((b) => this.ctx.decodeAudioData(b)).then((a) => {
+        const data = a.getChannelData(0).slice();
+        node.port.postMessage({ events: [{ type: 'pack', data }] } satisfies ToWorklet, [data.buffer]);
+      });
     const made = { node, fader: new GainNode(this.ctx, { gain: 0 }) };
     node.connect(made.fader);
     this.nodes.set(program, made);

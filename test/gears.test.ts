@@ -1,4 +1,5 @@
-import { EXTRAS, extras } from '../src/gears/extras';
+import { readFileSync } from 'node:fs';
+import { EXTRAS, extras, HOME, REAL, recorded } from '../src/gears/extras';
 import { expect, test } from 'vitest';
 import { BeadsEngine } from '../src/beads/engine';
 import type { BeadsEvent } from '../src/beads/events';
@@ -10,7 +11,7 @@ import { HALF, LEAN, boss, lifted, partAt, shorter, ticker, turned } from '../sr
 import { chord, feeling, HATS, named, rung, sounds, steps, title } from '../src/gears/notes';
 import { pans } from '../src/gears/pan';
 import { snapped, START } from '../src/gears/start';
-import { angleOf, BAR, grown, MOST, nearest, place, SIZES, slotAt, Train, weight, whole } from '../src/gears/train';
+import { angleOf, aside, BAR, grown, MOST, nearest, place, SIZES, slotAt, Train, weight, whole } from '../src/gears/train';
 import { Noise } from '../src/synth/effects';
 import { LAYERS, SOURCES } from '../src/synth/instrument';
 import { edges, SPREAD } from '../src/gears/stamps';
@@ -133,16 +134,59 @@ test('a gear can play in every other bar, and what it rings for knows it', () =>
   expect([train.gap(one, 0), train.gap(one, 1)]).toEqual([BAR / 2, BAR * 1.5]);
 });
 
+test('the ticker meets every tooth that sounds, and none in a bar the gear sits out', () => {
+  for (const teeth of SIZES) for (const swing of [0.5, 0.66]) for (const bars of [1, 2]) {
+    const train = new Train();
+    const g = train.add(6, teeth, 0, -1e-9)!;
+    [g.bars, train.swing] = [bars, swing];
+    for (let bar = 0; bar < 4; bar++) for (let k = 0; k < teeth; k++) {
+      const at = bar + place(teeth, k, swing);
+      const sounds = train.teeth(g, at * BAR - 1e-6, at * BAR + 1e-6).length;
+      expect(aside(g, at, swing, 0.15), `${teeth} teeth, bar ${bar}, tooth ${k}`).toBeCloseTo(1 - sounds, 9);
+    }
+  }
+});
+
 test('the pack is there, each of it in range and none of it silent', () => {
   const pack = extras(48000);
   expect(pack).toHaveLength(EXTRAS.length);
   for (const [i, bit] of pack.entries()) {
+    if (REAL[EXTRAS[i]]) {
+      expect(bit).toHaveLength(0);
+      continue;
+    }
+    const most = top(bit);
     expect(bit.every(Number.isFinite), EXTRAS[i]).toBe(true);
-    const most = bit.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
     expect(most, EXTRAS[i]).toBeGreaterThan(0.4);
     expect(most, EXTRAS[i]).toBeLessThanOrEqual(1.0001);
     expect(Math.abs(bit.at(-1)!)).toBeLessThan(0.02);
   }
+  for (const name of [...Object.keys(HOME), ...Object.keys(REAL)]) expect(EXTRAS).toContain(name);
+});
+
+test('the recordings lie end to end over the whole of their file, and play once they are there', () => {
+  // How long a FLAC file is, is in its first block: a rate of 20 bits, and at the end of the same eight bytes 36 bits of samples.
+  const head = readFileSync('src/gears/extras.flac').readBigUInt64BE(18);
+  const seconds = Number(head & 0xfffffffffn) / Number(head >> 44n);
+  let at = 0;
+  for (const [from, long] of Object.values(REAL).map((r) => r!)) {
+    expect(from).toBeCloseTo(at, 9);
+    at = from + long;
+  }
+  expect(seconds).toBeCloseTo(at, 2);
+  const all = Float32Array.from({ length: Math.round(at * SR) }, (_, i) => 0.5 * Math.sin(i / 10));
+  expect(recorded(all, 'Uhh', SR)).toHaveLength(Math.round(0.54 * SR));
+  const engine = new GearsEngine(SR, REVERB);
+  const heard = () => {
+    engine.send(hit(engine.time, SOUNDS.indexOf('extra'), { bit: EXTRAS.indexOf('Uhh'), source: 2 }));
+    const [l, r] = [new Float32Array(SR / 5 - (SR / 5) % 128), new Float32Array(SR / 5 - (SR / 5) % 128)];
+    engine.process(l, r);
+    engine.time += l.length / SR;
+    return top(l);
+  };
+  expect(heard()).toBeLessThan(1e-6);
+  engine.send({ type: 'pack', data: all });
+  expect(heard()).toBeGreaterThan(0.05);
 });
 
 test('a gear made bigger or smaller keeps its groove, and is as it was when it comes back to a size', () => {
@@ -755,7 +799,7 @@ test('the keys play in tune', () => {
 
 test('every sound starts without a click and ends in silence', () => {
   for (const kit of KITS.keys()) for (let sound = 0; sound < SOUNDS.length; sound++) {
-    const { layers, e } = render(4, [[0, hit(0.1, sound, { pitch: sound === BASS ? 33 : sound === KEYS ? 60 : sound === BELL ? 66 : 0, length: 0.5, source: 2, kit })]], { space: 0 });
+    const { layers, e } = render(4, [[0, hit(0.1, sound, { pitch: sound === BASS ? 33 : sound === KEYS ? 60 : sound === BELL ? 66 : 0, length: 0.5, source: 2, kit, bit: 1 })]], { space: 0 });
     const x = own(layers, 2);
     // Nothing before it, and it rises from next to nothing.
     expect(top(x.slice(0, 0.1 * SR))).toBe(0);
@@ -767,7 +811,7 @@ test('every sound starts without a click and ends in silence', () => {
 
 test('a hit starts at its own level wherever in a block it falls, and an 808 that slides does not jump', () => {
   for (let sound = 0; sound < SOUNDS.length; sound++) {
-    const peak = (n: number) => top(own(render(0.5, [[0, hit(n / SR, sound, { pitch: sound === BASS ? 38 : sound === KEYS ? 62 : sound === BELL ? 66 : 0, length: 0.4, source: 2 })]], { space: 0 }).layers, 2));
+    const peak = (n: number) => top(own(render(0.5, [[0, hit(n / SR, sound, { pitch: sound === BASS ? 38 : sound === KEYS ? 62 : sound === BELL ? 66 : 0, length: 0.4, source: 2, bit: 1 })]], { space: 0 }).layers, 2));
     // Noise differs a little from one start to another.
     expect(Math.abs(db(peak(0) / peak(100))), SOUNDS[sound]).toBeLessThan(1.5);
   }
@@ -825,6 +869,14 @@ test('Heavy plays one bell to a chord, evens its drums out, and its 808 is heard
   const under = (kit: number) => db(rms(low(kit, true), 0.31 * SR, 0.36 * SR) / rms(low(kit), 0.31 * SR, 0.36 * SR));
   expect(under(0)).toBeCloseTo(0, 9);
   expect(under(HEAVY)).toBeLessThan(-3);
+});
+
+test('the bells and the pack are tuned with everything else', () => {
+  const up = (sound: number, pitch: number, bend: number) => own(render(0.5, [[0, hit(0, sound, { pitch, bit: 1, length: 0.4, source: 2 })]], { space: 0, bend }).layers, 2);
+  for (const [sound, pitch] of [[BELL, 66], [SOUNDS.indexOf('extra'), 0]]) {
+    const [bent, higher] = [up(sound, pitch, 5), up(sound, pitch + 5, 0)];
+    expect(top(bent.map((x, i) => x - higher[i])), SOUNDS[sound]).toBeLessThan(1e-3);
+  }
 });
 
 test('Crunchy stops a chord at the seventh and cuts it short, and Dark holds three notes that rise slowly', () => {

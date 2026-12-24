@@ -63,6 +63,21 @@ export interface Gear {
 /** Whether a gear plays in a bar, counted from where the first began. */
 export const plays = (g: Gear, bar: number) => !g.bars || (((bar % 2) + 2) % 2) === g.bars - 1;
 
+/**
+ * How far out of a gear's way its ticker is at a turn of the drive, 0..1, as it sits out the bars the gear does. It goes and comes
+ * back between a bar's last tooth and the next bar's first, in no more than `most` of a turn, so that it only meets teeth that sound.
+ */
+export function aside(g: Gear, turn: number, swing: number, most: number) {
+  const bar = Math.floor(turn);
+  const [here, then] = [plays(g, bar), plays(g, bar + 1)];
+  if (here === then) return +!here;
+  const teeth = teethOf(g);
+  const lead = Math.min(most, 0.6 * (1 - place(teeth, teeth - 1, swing)));
+  const x = Math.max(0, (turn - bar - 1 + lead) / lead);
+  const gone = x * x * (3 - 2 * x);
+  return here ? gone : 1 - gone;
+}
+
 /** Whether a tooth is there. */
 export const whole = (g: Gear, k: number) => !((g.snapped[g.size] >> k) & 1);
 export const teethOf = (g: Gear) => SIZES[g.size];

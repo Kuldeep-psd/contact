@@ -1,6 +1,6 @@
 import { Chord, Note } from 'tonal';
 import type { Tuning } from '../tuning';
-import { EXTRAS, TUNED } from './extras';
+import { EXTRAS, HOME } from './extras';
 import { SOUNDS, type Kind, type Kit } from './events';
 import { BAR } from './train';
 
@@ -34,6 +34,9 @@ export function chord(tuning: Tuning, step: number, most = 6) {
   return [root, ...found.filter((s) => s !== undefined).map((s) => tuning.tune(near + s))];
 }
 
+/** The most notes a chord has in a kit, where that is not all of them: Crunchy's stop at the seventh, and Dark's strings at the fifth. */
+export const VOICED: Partial<Record<Kit, number>> = { crunchy: 4, dark: 3 };
+
 /** Its name, for the header. */
 export const named = (pitches: number[]) => Chord.detect(pitches.map((p) => Note.pitchClass(Note.fromMidi(Math.round(p)))))[0] ?? '';
 
@@ -46,8 +49,7 @@ export function steps(kind: Kind, bass: Tuning, keys: Tuning): [number, number] 
 }
 
 /**
- * What a gear plays at its step. Each is a sound and a pitch. Heavy's keys are bells, which play a chord's root alone, an octave up;
- * Crunchy's stop at the seventh, and Dark's strings at the fifth.
+ * What a gear plays at its step. Each is a sound and a pitch. Heavy's keys are bells, which play a chord's root alone, an octave up.
  */
 export function sounds(kind: Kind, step: number, bass: Tuning, keys: Tuning, kit: Kit = 'classic'): { sound: number; pitch: number; bit?: number }[] {
   const [low, high] = steps(kind, bass, keys);
@@ -57,10 +59,12 @@ export function sounds(kind: Kind, step: number, bass: Tuning, keys: Tuning, kit
       return [{ sound: sound('bass'), pitch: bass.note(bass.size + at).pitch }];
     case 'keys':
       if (kit === 'heavy') return [{ sound: sound('keys'), pitch: keys.note(at + keys.size).pitch }];
-      return chord(keys, at, kit === 'crunchy' ? 4 : kit === 'dark' ? 3 : undefined).map((pitch) => ({ sound: sound('keys'), pitch }));
-    case 'extra':
-      // The tuned ones go to the key note the nearest way from C.
-      return [{ sound: sound('extra'), pitch: TUNED.includes(EXTRAS[at]) ? ((keys.note(0).pitch + 6) % 12) - 6 : 0, bit: at }];
+      return chord(keys, at, VOICED[kit]).map((pitch) => ({ sound: sound('keys'), pitch }));
+    case 'extra': {
+      // The tuned ones go to the key note the nearest way.
+      const home = HOME[EXTRAS[at]];
+      return [{ sound: sound('extra'), pitch: home === undefined ? 0 : ((keys.note(0).pitch - home + 6) % 12) - 6, bit: at }];
+    }
     case 'perc':
       if (at > 2) {
         // Cowbells, on the key note from F#4 up to F5, and two steps of the scale over it.

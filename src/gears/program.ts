@@ -13,12 +13,12 @@ import { KINDS, KITS, SOUNDS, type GearsEvent, type Kind, type Kit } from './eve
 import { boss, HALF, LEAN, lifted, partAt, shorter, ticker, turned, type Spot } from './float';
 import { force } from './kits';
 import { EXTRAS } from './extras';
-import { chord, columns, feeling, HATS, PERC, rung, sounds, steps, title } from './notes';
+import { chord, columns, feeling, HATS, PERC, rung, sounds, steps, title, VOICED } from './notes';
 import { pans } from './pan';
 import { Scene, type ChipLook, type GearLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { snapped, START } from './start';
-import { angleOf, BAR, MOST, place, plays, SIZES, slotAt, teethOf, Train, weight, whole, type Gear } from './train';
+import { angleOf, aside, BAR, MOST, place, SIZES, slotAt, teethOf, Train, weight, whole, type Gear } from './train';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#gears canvas')!;
 const signsEl = document.getElementById('wheels')!;
@@ -107,7 +107,7 @@ const FRESH: Record<Kind, { size: number; teeth?: number[] }> = {
 };
 /** The same drums the General MIDI map puts on these notes, for a pad or a keyboard while a drum is chosen. */
 const PADS: Record<number, [Kind, number]> = {
-  35: ['kick', 0.3], 36: ['kick', 0.5], 37: ['perc', 0.5], 38: ['snare', 0.5], 39: ['perc', 0.16], 40: ['snare', 0.65], 42: ['hat', 0.5], 44: ['hat', 0.4], 46: ['hat', 0.5], 70: ['perc', 0.84], 82: ['perc', 0.9],
+  35: ['kick', 0.3], 36: ['kick', 0.5], 37: ['perc', 0.3], 38: ['snare', 0.5], 39: ['perc', 0.1], 40: ['snare', 0.65], 42: ['hat', 0.5], 44: ['hat', 0.4], 46: ['hat', 0.5], 56: ['perc', 0.7], 70: ['perc', 0.5], 82: ['perc', 0.54],
 };
 /** A resize cursor for each way out from the axle. */
 const RESIZE = ['ns', 'nesw', 'ew', 'nwse'];
@@ -149,6 +149,8 @@ interface Motion {
   lone: number;
   /** How far its ticker has swung clear of its teeth, 0 to 1, and how fast it is swinging. */
   away: number;
+  /** The same for a bar the gear sits out. */
+  out: number;
   swing: number;
   /** Where it is drawn, lifted or not, and how big its parts are then. */
   at?: Spot;
@@ -181,7 +183,7 @@ export function gears(shell: Shell): Program {
   const motion = (g: Gear) => {
     let m = motions.get(g);
     if (!m) {
-      motions.set(g, (m = { x: next.x, y: next.y, r: RADII[g.size] * S * 0.6, rv: 0, turn: 0, still: 0, grow: -1, grew: 0, changed: -1, changedAt: 0, born: clock(), lone: 0, away: settings.turning ? 0 : 1, swing: 0, float: 0, landed: -Infinity }));
+      motions.set(g, (m = { x: next.x, y: next.y, r: RADII[g.size] * S * 0.6, rv: 0, turn: 0, still: 0, grow: -1, grew: 0, changed: -1, changedAt: 0, born: clock(), lone: 0, out: 0, away: settings.turning ? 0 : 1, swing: 0, float: 0, landed: -Infinity }));
     }
     return m;
   };
@@ -626,7 +628,7 @@ export function gears(shell: Shell): Program {
       const x = across(w, at.x);
       let y = at.y;
       if (y + h > foot) y = even.shown(0, m.y - m.r - 12 * S).y - h;
-      return put(x, Math.max(8, Math.min(foot - h, y)), [at.x - x, 0]);
+      return put(x, Math.max(top, Math.min(foot - h, y)), [at.x - x, 0]);
     }
     // For the next gear, right by its outline, however big it gets: on whichever side it hides least of the gears.
     const { scale } = even.frame();
@@ -642,7 +644,7 @@ export function gears(shell: Shell): Program {
       return (beside ? [[side('x', 1), down], [side('x', -1) - w, down]] : [[across(w, c.x), side('y', -1) - h], [across(w, c.x), side('y', 1)]]).map(([x, y]) => {
         const out = Math.max(0, 8 - x, x + w + 8 - box.width, top - y, y + h - foot);
         const hides = about.reduce((a, g) => a + Math.max(0, g.r - Math.hypot(g.x - Math.max(x, Math.min(x + w, g.x)), g.y - Math.max(y, Math.min(y + h, g.y)))), 0);
-        return { beside, x: Math.max(8, Math.min(box.width - w - 8, x)), y: Math.max(8, Math.min(foot - h, y)), w, h, cost: 100 * out + hides };
+        return { beside, x: Math.max(8, Math.min(box.width - w - 8, x)), y: Math.max(top, Math.min(foot - h, y)), w, h, cost: 100 * out + hides };
       });
     });
     const { beside, x, y, w, h } = tries.reduce((a, t) => (t.cost < a.cost - 1 ? t : a));
@@ -1006,11 +1008,11 @@ export function gears(shell: Shell): Program {
   const shiftBy = { col: 0, row: 0 };
   const damp = (id: number) => synth.send({ type: 'damp', id });
   const drum = (kind: Kind) => kind !== 'bass' && kind !== 'keys';
-  /** A drum played from the keys, tuned by `at`, 0..1 from low to high: Perc is a clap, a rim or a shaker by it. */
+  /** A drum played from the keys, tuned by `at`, 0..1 from low to high: Perc is a clap, a rim, a shaker or a bell by it, and Extra one of its pack. */
   const drumAt = (kind: Kind, at: number) => {
     if (kind === 'extra') return sounds('extra', Math.floor(at * EXTRAS.length), bass, keys);
-    const third = Math.min(2, Math.floor(at * 3));
-    return kind === 'perc' ? sounds('perc', third, bass, keys).map((s) => ({ ...s, pitch: (at * 3 - third - 0.5) * 4 })) : sounds(kind, 0, bass, keys).map((s) => ({ ...s, pitch: (at - 0.5) * 6 }));
+    const which = Math.min(PERC.length - 1, Math.floor(at * PERC.length));
+    return kind === 'perc' ? sounds('perc', which, bass, keys).map((s) => ({ ...s, pitch: s.pitch || (at * PERC.length - which - 0.5) * 4 })) : sounds(kind, 0, bass, keys).map((s) => ({ ...s, pitch: (at - 0.5) * 6 }));
   };
   /** Plays sounds at once, held until the key comes up: an 808 or a chord fades then, and a hat closes. */
   function play(key: string, all: { sound: number; pitch: number; bit?: number }[], vel: number, at: number) {
@@ -1094,7 +1096,7 @@ export function gears(shell: Shell): Program {
         const [c, home] = [even.shown(d.x, d.y), even.shown(m.x, m.y)];
         return {
           x: c.x + view.left, y: c.y + view.top, r: d.r * scale, s: d.u * scale, home: { x: home.x + view.left, y: home.y + view.top, r: m.r * scale }, float: m.float,
-          hub: boss(d.r, d.u) * scale, step: g.step, teeth: teethOf(g), cut: g.snapped[g.size], held: g.held, bars: g.bars, turn: m.turn, strike: m.strike, by: m.by && train.gears.indexOf(m.by), cell: g.cell, swing: train.swing, kind: KINDS[g.kind],
+          hub: boss(d.r, d.u) * scale, step: g.step, teeth: teethOf(g), cut: g.snapped[g.size], held: g.held, bars: g.bars, out: m.out, turn: m.turn, strike: m.strike, by: m.by && train.gears.indexOf(m.by), cell: g.cell, swing: train.swing, kind: KINDS[g.kind],
         };
       }),
       // The outline of the next gear, in the window, and how much of it is there.
@@ -1155,7 +1157,7 @@ export function gears(shell: Shell): Program {
       const g = chosen.gear;
       if (chooserHover) return g ? `Swap it for ${ONE[chooserHover]}` : `Add ${ONE[chooserHover]}`;
       if (!g) return 'What goes here?';
-      return { bass: 'Pick a note', keys: 'Pick a chord', perc: 'Pick a sound', hat: 'Pick a sound' }[kindOf(g) as 'bass'] ?? `Swap the ${lower(g)} for something else`;
+      return { bass: 'Pick a note', keys: 'Pick a chord', perc: 'Pick a sound', hat: 'Pick a sound', extra: 'Pick a sound' }[kindOf(g) as 'bass'] ?? `Swap the ${lower(g)} for something else`;
     }
     if (signed) {
       const g = signed.gear;
@@ -1218,9 +1220,13 @@ export function gears(shell: Shell): Program {
         if (drum(as)) return play(key, drumAt(as, at), vel, at);
         play(key, kind === 'bass' ? note('bass', bass.tune(midi - 24)) : note('keys', keys.tune(midi)), vel, clamp((midi - 36) / 60));
       },
-      // While a drum is chosen, the rows are kick, snare, hat and perc, tuned from left to right. Otherwise the 808's notes, or a chord on each step of the scale.
+      // While a drum is chosen, the rows are kick, snare, hat and perc, tuned from left to right, or for an Extra its pack. Otherwise the 808's notes, or a chord on each step of the scale.
       place(key, col, row, vel) {
         const { kind } = settings;
+        if (kind === 'extra') {
+          const at = (((col + shiftBy.col) % EXTRAS.length) + 0.5) / EXTRAS.length;
+          return play(key, drumAt(kind, at), vel, at);
+        }
         if (drum(kind)) {
           const at = clamp((col + shiftBy.col + 0.5) / 12);
           return play(key, drumAt(KINDS[Math.min(3, row + shiftBy.row)], at), vel, at);
@@ -1228,7 +1234,7 @@ export function gears(shell: Shell): Program {
         const tuning = kind === 'bass' ? bass : keys;
         const i = Math.max(0, col + shiftBy.col + (row + shiftBy.row) * tuning.size);
         const at = clamp(((i % columns(tuning)) + 0.5) / columns(tuning));
-        play(key, kind === 'bass' ? note('bass', tuning.note(i).pitch) : settings.kit === 'heavy' ? note('keys', keys.note(i + keys.size).pitch) : chord(keys, i).flatMap((p) => note('keys', p)), vel, at);
+        play(key, kind === 'bass' ? note('bass', tuning.note(i).pitch) : settings.kit === 'heavy' ? note('keys', keys.note(i + keys.size).pitch) : chord(keys, i, VOICED[settings.kit]).flatMap((p) => note('keys', p)), vel, at);
       },
       shift(cols, rows) {
         shiftBy.col = Math.max(0, Math.min(keys.size - 1, shiftBy.col + cols));
@@ -1451,17 +1457,20 @@ export function gears(shell: Shell): Program {
           const long = Math.max(SHORTEST * S, clear + (CATCHES - less / 2) * S);
           const flick = calm || since < 0 || m.float > 0 ? LEAN : ticker(long, clear, since * round - half, round / seconds(BAR), S);
           // Taken off, it springs round to the side, away from this gear and from the one across the link, one ticker after another.
-          // It does so as well in a bar the gear sits out, and is back in time for its first tooth.
-          const off = settings.turning === now - swung < i * RIPPLE || (!g.held && !plays(g, Math.floor(m.turn + 0.04)));
+          const off = settings.turning === now - swung < i * RIPPLE;
           if (calm) m.away = +off;
           else {
             m.swing += ((+off - m.away) * 420 - m.swing * 24) * step;
             m.away += m.swing * step;
           }
+          // It does so as well for the bars the gear sits out, and quickly when they are changed.
+          const out = g.held ? 0 : aside(g, turns + half / round, train.swing, 0.25 / seconds(BAR));
+          m.out += Math.max(-25 * step, Math.min(25 * step, out - m.out));
+          const away = Math.max(m.away, m.out);
           const to = dirOf(mark.L, m);
           const across = m.by ? fract(dirOf(mark.L, motion(m.by)) - to) : 0;
           const clearOf = (across < 0.501 ? across - 1 : across) * SIDE;
-          tickers.push({ ...PLAIN, x: mark.L.x, y: mark.L.y, r: long, pointer: to - (flick / (2 * Math.PI)) * (1 - m.away) + clearOf * m.away, there: mark.there, unit: S, style: 7, fine: 0, light: dim });
+          tickers.push({ ...PLAIN, x: mark.L.x, y: mark.L.y, r: long, pointer: to - (flick / (2 * Math.PI)) * (1 - away) + clearOf * away, there: mark.there, unit: S, style: 7, fine: 0, light: dim });
         }
         if (m.float < 0.001) return looks.push(look);
         // Lifted, it is drawn over everything, and its shadow breathes as it hovers; its axle stays on the bench.

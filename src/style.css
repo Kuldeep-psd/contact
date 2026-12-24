@@ -860,3 +860,6 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
   body:has(#notices > *) #hands-corner { translate: 0 -76px; }
 }
 @media (prefers-reduced-motion: reduce) { #hands-corner, #hands, #hands svg, #hands-view, #hands-view li, #silk .tug { transition: none; animation: none; } #hands:hover svg { animation: none; } #hands:active { scale: none; } }
+
+/* What is still being made is only in the version for trying things out. */
+[data-public] [data-lab] { display: none !important; }

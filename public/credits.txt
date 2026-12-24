@@ -10,6 +10,7 @@ Contact is made with the work of these people. Thank you.
 - highpass and svf, from the Faust libraries
 - Instrument Sans
 - Phosphor Icons
+- Recordings from Freesound, all given to the public domain (CC0), by guitarguy1985, BigDumbWeirdo, ZeSoundResearchInc., MultiMax2121, unfa, Sadiquecat and 8bitmyketison
 
 ========================================================================
 
