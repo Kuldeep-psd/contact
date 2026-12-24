@@ -584,6 +584,8 @@ document.addEventListener('visibilitychange', () => document.hidden && leave());
 try {
   const handed = handOver();
   for (const a of handed ? [JSON.parse(handed)] : JSON.parse(sessionStorage.getItem(LEFT) ?? '[]')) {
+    // One of a program that is not in this version is passed over, and the rest are still there.
+    if (!(a?.program in PROGRAMS)) continue;
     const was = read(JSON.stringify(a), PROGRAMS);
     // What was made for the other stage would sound different on this one.
     if (was.stage === STAGE_NAME) left.set(was.program, was);

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "lab": "VITE_LAB=1 vite --port 5198",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
