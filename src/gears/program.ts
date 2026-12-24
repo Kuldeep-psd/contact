@@ -1267,26 +1267,26 @@ export function gears(shell: Shell): Program {
       };
       const pitch = (g: Gear) => ({ x: motion(g).x, y: motion(g).y, p: motion(g).r - PITCH * S, n: FINE[g.size] });
       const stands = joints.map((j) => ({ j, L: between(pitch(j.a), pitch(j.b), j.lam, j.side) }));
-      /** Where the link stands that a gear on its own has, for its ticker: straight above it, half its size. */
-      const above = (g: Gear) => {
+      /** Where the link stands that a gear on its own has, for its ticker: at its right, half its size. */
+      const beside = (g: Gear) => {
         const { x, y, p } = pitch(g);
-        return { x, y: y - 1.5 * p, ra: p / 2, rb: p / 2 };
+        return { x: x + 1.5 * p, y, ra: p / 2, rb: p / 2 };
       };
       /** Where each gear is struck: on a link, how far that reaches towards it, and how much of it is there. */
       const marks = new Map<Gear, { L: { x: number; y: number }; r: number; there: number }>();
       train.gears.forEach((g, i) => {
         const m = motion(g);
-        // It is struck by the link to its earliest neighbour, and by that one until it goes; alone, by one of its own at the top.
+        // It is struck by the link to its earliest neighbour, and by that one until it goes; alone, by one of its own at the right.
         const mine = l.links.filter((k) => k.a === i || k.b === i).map((k) => train.gears[k.a === i ? k.b : k.a]);
         if (!m.by || !mine.includes(m.by)) m.by = mine.sort((p, q) => train.gears.indexOf(p) - train.gears.indexOf(q))[0];
         const s = m.by && stands.find(({ j }) => (j.a === g && j.b === m.by) || (j.b === g && j.a === m.by));
         m.lone = towards(m.lone, mine.length ? -0.01 : 1, 12);
-        const to = s ? dirOf(m, s.L) : 0;
+        const to = s ? dirOf(m, s.L) : 0.25;
         m.strike ??= to;
         const off = to - m.strike - Math.round(to - m.strike);
         m.strike = towards(m.strike, m.strike + off, 9);
         if (s) marks.set(g, { L: s.L, r: s.j.a === g ? s.L.ra : s.L.rb, there: s.j.there * (1 - smooth(Math.abs(off) * 30)) });
-        else if (m.lone > 0) marks.set(g, { L: above(g), r: above(g).ra, there: m.lone });
+        else if (m.lone > 0) marks.set(g, { L: beside(g), r: beside(g).ra, there: m.lone });
         const at = turns + m.strike;
         // Stopped, it stands still, its first tooth at the top. Started again, it spins quickly on, forwards, to where
         // the drive has got to. Otherwise the drive turns it.
@@ -1359,7 +1359,7 @@ export function gears(shell: Shell): Program {
       };
       const home = (g: Gear): Home => ({ ...pitch(g), turn: turns + (motion(g).strike ?? 0) });
       for (const { j, L } of stands) link(home(j.a), home(j.b), L, j.n, smooth(j.there), dim);
-      for (const g of train.gears) if (motion(g).lone > 0) link(home(g), home(g), above(g), [FINE[g.size] / 2, FINE[g.size] / 2], smooth(motion(g).lone), dim);
+      for (const g of train.gears) if (motion(g).lone > 0) link(home(g), home(g), beside(g), [FINE[g.size] / 2, FINE[g.size] / 2], smooth(motion(g).lone), dim);
       if (ghosted) {
         const G: Home = { x: next.x, y: next.y, p: (next.r - PITCH) * S, n: FINE[next.size], turn: turns };
         for (const k of next.links) {
