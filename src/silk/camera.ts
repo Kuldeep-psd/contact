@@ -11,7 +11,7 @@ let seeing: Promise<HandLandmarker> | undefined;
 async function make() {
   const { HandLandmarker } = await import('@mediapipe/tasks-vision');
   const files = { wasmLoaderPath: loader, wasmBinaryPath: binary };
-  const options = (delegate: 'GPU' | 'CPU') => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO' as const, numHands: 2 });
+  const options = (delegate: 'GPU' | 'CPU') => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO' as const, numHands: 2, minHandDetectionConfidence: 0.7 });
   try {
     return await HandLandmarker.createFromOptions(files, options('GPU'));
   } catch {

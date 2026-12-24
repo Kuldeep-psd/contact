@@ -167,6 +167,10 @@ body.drawn { background: var(--panel); }
 /* A hand the camera sees. It tightens when thumb and finger close. */
 #silk .glow { position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; border-radius: 50%; pointer-events: none; border: 1.5px solid #ffe7c499; background: radial-gradient(closest-side, #ffd9a038, #ffd9a000); box-shadow: 0 0 20px #ffd9a02a, inset 0 0 14px #ffd9a022; transition: scale 0.12s ease-out, border-color 0.12s, background 0.12s; }
 #silk .glow.pinched { scale: 0.42; border-color: #ffe7c4; background: radial-gradient(closest-side, #ffd9a08c, #ffd9a000); box-shadow: 0 0 22px #ffd9a055; }
+/* The thread from where the silk was picked up to the fingers that have it. */
+#silk .tug { position: absolute; left: 0; top: -1px; height: 2px; border-radius: 1px; pointer-events: none; opacity: 0; transform-origin: 0 50%; background: linear-gradient(90deg, #ffd9a040, #ffe7c4); box-shadow: 0 0 10px #ffd9a080; transition: opacity 0.12s; }
+#silk .tug.held { opacity: 1; }
+#silk .tug::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ffd9a0; }
 #hands[data-waiting] { animation: waiting 1.2s ease-in-out infinite alternate; }
 @keyframes waiting { to { opacity: 0.45; } }
 
@@ -798,14 +802,23 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 }
 @media (max-width: 1100px) { body:has(#notices > *) #hands-corner { translate: 0 -60px; } }
 #hands {
-  display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 14px; border-radius: 20px; pointer-events: auto;
-  font-weight: 600; color: var(--panel-ink); background: color-mix(in srgb, var(--panel) 86%, transparent);
-  border: 1px solid color-mix(in srgb, var(--seed) 40%, transparent); box-shadow: 0 4px 18px #0006; transition: scale 0.1s ease-out, background 0.15s;
+  position: relative; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 10px 0 5px; border-radius: 22px; pointer-events: auto;
+  font-weight: 650; color: var(--panel-ink); border: 1.5px solid transparent;
+  /* Edged in the silk's own colours, which run round it. */
+  background: linear-gradient(var(--panel), var(--panel)) padding-box, conic-gradient(from var(--turn), #ff4d6d, #ffb45e, #ffe7c4, #d6489b, #7a3cff, #ff4d6d) border-box;
+  box-shadow: 0 4px 18px #0006, 0 0 22px #ff6b6b40; transition: scale 0.1s ease-out, box-shadow 0.2s; animation: silken 6s linear infinite;
 }
-/* A light that is lit while the camera is on. */
-#hands::before { content: ''; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--seed); transition: background 0.15s, box-shadow 0.15s; }
-#hands[aria-pressed='true']::before { background: var(--seed); box-shadow: 0 0 8px var(--seed); }
-#hands:hover { background: var(--panel-up); }
+@property --turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes silken { to { --turn: 360deg; } }
+#hands svg {
+  width: 32px; height: 32px; padding: 6px; border-radius: 50%; fill: none; stroke: var(--panel); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+  background: linear-gradient(135deg, #ffe7c4, #ffb45e 45%, #ff5d73); transition: box-shadow 0.2s; transform-origin: 50% 80%;
+}
+/* Lit while the camera is on. */
+#hands[aria-pressed='true'] svg { fill: #fff6; box-shadow: 0 0 0 3px #ffb45e40, 0 0 16px #ffb45e; }
+#hands:hover { box-shadow: 0 4px 18px #0006, 0 0 30px #ff6b6b80; }
+#hands:hover svg { animation: wave 0.7s ease-in-out; }
+@keyframes wave { 25% { rotate: -16deg; } 60% { rotate: 14deg; } }
 #hands:active { scale: 0.95; }
 #hands .beta {
   padding: 2px 7px; border-radius: 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
@@ -827,4 +840,4 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
   /* A notice is as wide as the screen here, and often two lines. */
   body:has(#notices > *) #hands-corner { translate: 0 -76px; }
 }
-@media (prefers-reduced-motion: reduce) { #hands-corner, #hands, #hands::before, #hands-view { transition: none; } #hands:active { scale: none; } }
+@media (prefers-reduced-motion: reduce) { #hands-corner, #hands, #hands svg, #hands-view, #silk .tug { transition: none; animation: none; } #hands:hover svg { animation: none; } #hands:active { scale: none; } }

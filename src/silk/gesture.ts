@@ -1,5 +1,5 @@
-/** A point the camera saw on a hand, each a part of its picture: 0 to 1 across from its left, and down from its top. */
-export interface Mark { x: number; y: number }
+/** A point the camera saw on a hand, each a part of its picture: 0 to 1 across from its left, and down from its top. `z` is how far behind the wrist it is, in the same measure as `x`. */
+export interface Mark { x: number; y: number; z?: number }
 
 /** The wrist and the knuckles of the four fingers, whose middle is the middle of the palm. */
 const PALM = [0, 5, 9, 13, 17];
@@ -7,9 +7,17 @@ const THUMB = 4;
 const FINGER = 8;
 /** How near the tips of thumb and finger come, for the size of the hand, to close on the cloth, and to open again. Two, so that it does not flicker. */
 export const CLOSE = 0.28;
-export const OPEN = 0.45;
-/** The part of the picture at each side that a hand cannot comfortably reach. The rest is the whole stage. */
-const EDGE = 0.12;
+export const OPEN = 0.5;
+/** The same with depth, which is only roughly known: farther apart than this, one is just in front of the other. */
+const DEEP = 0.55;
+/** Seconds they must stay closed to count, as a hand that only passes through that shape does not. */
+export const SURE = 0.06;
+/** Seconds they must stay open to let go: a single blurred picture of a moving hand does not drop what it holds. */
+export const LOOSE = 0.1;
+/** The parts of the picture that fingers cannot comfortably reach: at each side, above, and below, where the hand under them needs room. The rest is the whole stage. */
+const SIDE = 0.12;
+const TOP = 0.1;
+const FOOT = 0.24;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const far = (a: Mark, b: Mark) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -41,19 +49,45 @@ export const palm = (marks: Mark[]) => ({
   y: PALM.reduce((a, i) => a + marks[i].y, 0) / PALM.length,
 });
 
-/** One hand the camera follows: where it is on the stage, and whether thumb and finger are closed. */
+/** One hand the camera follows: where its thumb and finger are on the stage, and whether they are closed. */
 export class Gesture {
   pinched = false;
   private x = new Steady();
   private y = new Steady();
+  private at = { x: 0, y: 0 };
+  /** Since when they have been open though they held something, and closed though they do not yet. */
+  private loose?: number;
+  private closing?: number;
+  /** Whether they were seen open since they last held something: only a hand that closes in front of the camera pinches. */
+  private ready = false;
   /** `wide` is the picture's width for its height: the marks are parts of each, so a hand turned would otherwise seem to pinch more or less. */
   read(marks: Mark[], time: number, stage: { width: number; height: number }, wide = 1) {
-    const flat = (a: Mark, b: Mark) => Math.hypot((a.x - b.x) * wide, a.y - b.y);
-    const gap = flat(marks[THUMB], marks[FINGER]) / (flat(marks[0], marks[9]) || 1e-6);
-    this.pinched = gap < (this.pinched ? OPEN : CLOSE);
-    const { x, y } = palm(marks);
-    const reach = (a: number) => clamp((a - EDGE) / (1 - 2 * EDGE));
-    return { x: this.x.next(reach(x), time) * stage.width, y: this.y.next(reach(y), time) * stage.height, pinched: this.pinched };
+    const far = (a: number, b: number, deep = 0) => Math.hypot((marks[a].x - marks[b].x) * wide, marks[a].y - marks[b].y, ((marks[a].z ?? 0) - (marks[b].z ?? 0)) * wide * deep);
+    // Its length or its breadth, whichever is less foreshortened: a hand tipped towards the camera looks short.
+    const size = Math.max(far(0, 9), 1.3 * far(5, 17)) || 1e-6;
+    const gap = far(THUMB, FINGER) / size;
+    if (gap < OPEN) this.loose = undefined;
+    else this.loose ??= time;
+    // In a fist the fingertip is folded back past its knuckle.
+    const fist = far(0, FINGER) < far(0, 5);
+    if (gap < CLOSE && far(THUMB, FINGER, 1) / size < DEEP && !fist) this.closing ??= time;
+    else this.closing = undefined;
+    if (this.pinched) this.pinched = this.loose === undefined || time - this.loose < LOOSE;
+    else if (gap >= OPEN) this.ready = true;
+    else if (this.ready && this.closing !== undefined && time - this.closing >= SURE) {
+      this.pinched = true;
+      this.ready = false;
+    }
+    // Fingers that are opening stay where they were, so that what they let go of is left there.
+    if (!this.pinched || this.loose === undefined) {
+      const x = 1 - (marks[THUMB].x + marks[FINGER].x) / 2;
+      const y = (marks[THUMB].y + marks[FINGER].y) / 2;
+      this.at = {
+        x: this.x.next(clamp((x - SIDE) / (1 - 2 * SIDE)), time) * stage.width,
+        y: this.y.next(clamp((y - TOP) / (1 - TOP - FOOT)), time) * stage.height,
+      };
+    }
+    return { ...this.at, pinched: this.pinched };
   }
 }
 
