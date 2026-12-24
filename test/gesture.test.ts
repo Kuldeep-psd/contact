@@ -132,3 +132,18 @@ test('in a picture wider than it is tall, a hand on its side pinches as an uprig
   expect(pinches(closed, wide)).toBe(true);
   expect(pinches(closed.map(turn), wide)).toBe(true);
 });
+
+test('fingers that hold something go on past the stage, and a swinging hand that seems to open holds on', () => {
+  const g = new Gesture();
+  g.read(hand(0.5, 0.5, 1), 0, STAGE);
+  g.read(hand(0.5, 0.5, 0), 0.03, STAGE);
+  g.read(hand(0.5, 0.5, 0), 0.03 + SURE, STAGE);
+  let last = { x: 0, y: 0, pinched: false };
+  // Across the picture in half a second, looking half open all the way.
+  for (let i = 0; i <= 15; i++) last = g.read(hand(0.5 - i * 0.03, 0.5, i > 3 ? OPEN * 1.2 : 0), 0.12 + i / 30, STAGE);
+  expect(last.pinched).toBe(true);
+  expect(last.x).toBeGreaterThan(STAGE.width);
+  // Still again, it is let go.
+  for (let i = 0; i < 20; i++) last = g.read(hand(0.05, 0.5, OPEN * 1.2), 0.65 + i / 30, STAGE);
+  expect(last.pinched).toBe(false);
+});

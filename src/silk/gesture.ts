@@ -8,6 +8,12 @@ const FINGER = 8;
 /** How near the tips of thumb and finger come, for the size of the hand, to close on the cloth, and to open again. Two, so that it does not flicker. */
 export const CLOSE = 0.28;
 export const OPEN = 0.5;
+/** How much wider they may seem at full speed and still hold on: a hand that swings tilts and blurs, and one that lets go is nearly still. */
+const SWING = 0.3;
+/** Seconds that fingers which hold something are placed ahead of where they were seen, as looking takes about that long. */
+const AHEAD = 0.03;
+/** What counts as full speed, in pictures a second. */
+const FAST = 0.6;
 /** The same with depth, which is only roughly known: farther apart than this, one is just in front of the other. */
 const DEEP = 0.55;
 /** Seconds they must stay closed to count, as a hand that only passes through that shape does not. */
@@ -27,7 +33,7 @@ const far = (a: Mark, b: Mark) => Math.hypot(a.x - b.x, a.y - b.y);
  */
 export class Steady {
   private value?: number;
-  private speed = 0;
+  speed = 0;
   private time = 0;
   constructor(private still = 1.2, private quick = 14) {}
   next(x: number, time: number) {
@@ -66,7 +72,8 @@ export class Gesture {
     // Its length or its breadth, whichever is less foreshortened: a hand tipped towards the camera looks short.
     const size = Math.max(far(0, 9), 1.3 * far(5, 17)) || 1e-6;
     const gap = far(THUMB, FINGER) / size;
-    if (gap < OPEN) this.loose = undefined;
+    const swing = this.pinched ? SWING * Math.min(1, Math.hypot(this.x.speed, this.y.speed) / FAST) : 0;
+    if (gap < OPEN + swing) this.loose = undefined;
     else this.loose ??= time;
     // In a fist the fingertip is folded back past its knuckle.
     const fist = far(0, FINGER) < far(0, 5);
@@ -82,9 +89,11 @@ export class Gesture {
     if (!this.pinched || this.loose === undefined) {
       const x = 1 - (marks[THUMB].x + marks[FINGER].x) / 2;
       const y = (marks[THUMB].y + marks[FINGER].y) / 2;
+      // Fingers that hold something can pull on past the stage, as a pointer can past the window.
+      const within = (a: number, speed: number) => (this.pinched ? a + speed * AHEAD : clamp(a));
       this.at = {
-        x: this.x.next(clamp((x - SIDE) / (1 - 2 * SIDE)), time) * stage.width,
-        y: this.y.next(clamp((y - TOP) / (1 - TOP - FOOT)), time) * stage.height,
+        x: within(this.x.next((x - SIDE) / (1 - 2 * SIDE), time), this.x.speed) * stage.width,
+        y: within(this.y.next((y - TOP) / (1 - TOP - FOOT), time), this.y.speed) * stage.height,
       };
     }
     return { ...this.at, pinched: this.pinched };

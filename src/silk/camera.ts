@@ -1,23 +1,18 @@
-import type { HandLandmarker } from '@mediapipe/tasks-vision';
-import loader from '@mediapipe/tasks-vision/vision_wasm_internal.js?url';
-import binary from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?url';
 import type { Mark } from './gesture';
 
-/** Google's model of hands. Fetched only when the camera is first turned on, and kept by the browser after that. */
-const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-
 /** What looks at hands: made once, and only when first wanted. */
-let seeing: Promise<HandLandmarker> | undefined;
-async function make() {
-  const { HandLandmarker } = await import('@mediapipe/tasks-vision');
-  const files = { wasmLoaderPath: loader, wasmBinaryPath: binary };
-  const options = (delegate: 'GPU' | 'CPU') => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO' as const, numHands: 2, minHandDetectionConfidence: 0.7 });
-  try {
-    return await HandLandmarker.createFromOptions(files, options('GPU'));
-  } catch {
-    return await HandLandmarker.createFromOptions(files, options('CPU'));
-  }
-}
+let seeing: Promise<Worker> | undefined;
+const make = (delegate: 'GPU' | 'CPU') =>
+  new Promise<Worker>((ok, no) => {
+    const watcher = new Worker(new URL('./watcher.ts', import.meta.url), { type: 'module' });
+    const fail = (why: unknown) => {
+      watcher.terminate();
+      no(why);
+    };
+    watcher.onerror = fail;
+    watcher.onmessage = ({ data }) => (data.ready ? ok(watcher) : fail(data.failed));
+    watcher.postMessage({ delegate });
+  });
 
 /** The camera facing you, and the hands in it. What it sees is looked at here, on this device, and goes nowhere. */
 export class Camera {
@@ -54,17 +49,36 @@ export class Camera {
     this.stream = stream;
     this.video.srcObject = stream;
     try {
-      const [hands] = await Promise.all([(seeing ??= make()), this.video.play()]);
+      const [watcher] = await Promise.all([(seeing ??= make('GPU').catch(() => make('CPU'))), this.video.play()]);
       if (turn !== this.turn) return;
       let last = -1;
-      const look = () => {
-        this.frame = requestAnimationFrame(look);
-        if (this.video.readyState < 2 || this.video.currentTime === last) return;
-        last = this.video.currentTime;
-        const now = performance.now();
-        this.seen(hands.detectForVideo(this.video, now).landmarks, now / 1000);
+      // One picture at a time, so that it is always the newest that is looked at.
+      let busy = false;
+      watcher.onmessage = ({ data }) => {
+        busy = false;
+        if (turn !== this.turn) return;
+        if (data.hands) this.seen(data.hands, data.time / 1000);
+        // `seen` may have turned the camera off.
+        if (turn === this.turn) look();
       };
-      look();
+      const each = () => {
+        this.frame = requestAnimationFrame(each);
+        look();
+      };
+      const look = async () => {
+        if (busy || this.video.readyState < 2 || this.video.currentTime === last) return;
+        busy = true;
+        last = this.video.currentTime;
+        const time = performance.now();
+        try {
+          const picture = await createImageBitmap(this.video);
+          watcher.postMessage({ picture, time }, [picture]);
+        } catch {
+          // The camera stopped, or had no picture just then.
+          busy = false;
+        }
+      };
+      each();
     } catch {
       if (turn !== this.turn) return;
       seeing = undefined;
