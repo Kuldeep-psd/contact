@@ -392,6 +392,7 @@ export function silk(shell: Shell): Program {
       if (s.from && !early() && Math.hypot(x - s.from.x, y - s.from.y) > DRAG * cloth.slack) {
         down(id, s.from, settings.pinOn, true);
         s.from = undefined;
+        steps.hidden = true;
         document.body.classList.remove('fresh');
       }
       const h = hands.get(id);
@@ -402,8 +403,10 @@ export function silk(shell: Shell): Program {
       }
     });
     sketch(marked, found, closed);
-    const says = !found.length ? 'Show a hand' : [...seen.keys()].some((id) => hands.has(id)) ? 'Holding the silk' : closed.some(Boolean) ? 'Now drag' : 'Pinch and drag';
+    const says = !found.length ? 'Show a hand' : [...seen.keys()].some((id) => hands.has(id)) ? 'Holding the silk' : closed.some(Boolean) ? 'Now drag' : 'Fingertips together';
     if (caption.textContent !== says) caption.textContent = says;
+    // The step to do now.
+    [...steps.children].forEach((li, i) => li.classList.toggle('now', i === (!found.length ? 0 : closed.some(Boolean) ? 2 : 1)));
   }
   function gone(id: number) {
     lift(id, false, true);
@@ -417,6 +420,8 @@ export function silk(shell: Shell): Program {
   const marked = document.querySelector<HTMLCanvasElement>('#hands-view canvas')!;
   const caption = document.querySelector('#hands-view figcaption')!;
   marked.before(camera.video);
+  /** How to hold the silk, step by step, until a hand has done it. */
+  const steps = document.querySelector<HTMLElement>('#hands-view ol')!;
   async function setCamera(on: boolean) {
     handsButton.setAttribute('aria-pressed', String(on));
     if (!on) {
@@ -428,6 +433,7 @@ export function silk(shell: Shell): Program {
     }
     handsButton.dataset.waiting = '';
     caption.textContent = 'Starting the camera';
+    for (const li of steps.children) li.classList.remove('now');
     try {
       await camera.start();
     } catch (e) {

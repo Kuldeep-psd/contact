@@ -837,11 +837,21 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 /* Turned as in a mirror, the picture and what is drawn on it together. */
 #hands-view div { position: relative; aspect-ratio: 4 / 3; scale: -1 1; background: #000; }
 #hands-view :is(video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+/* The steps, with the one to do now lit. */
+#hands-view ol:not([hidden]) { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; padding: 10px 6px 0; list-style: none; text-align: center; font-size: 12px; }
+/* They say it themselves, so the words under them are only for screen readers then. */
+#hands-view:has(ol:not([hidden]) .now) { ol { padding-bottom: 10px; } figcaption { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } }
+#hands-view li { opacity: 0.4; transition: opacity 0.2s; }
+#hands-view li.now { opacity: 1; font-weight: 600; }
+#hands-view b { display: block; font-size: 26px; line-height: 1.25; font-weight: 400; }
+#hands-view i { font-size: 16px; font-style: normal; vertical-align: 4px; }
 #hands-view figcaption { padding: 7px 12px 8px; font-size: 13px; color: var(--panel-soft); }
 @media (max-width: 700px) {
   #hands-corner { right: max(12px, env(safe-area-inset-right)); bottom: calc(max(calc(74px + env(safe-area-inset-bottom)), var(--drawer, 0px)) + 46px); }
   #hands-view { width: 156px; }
+  #hands-view b { font-size: 21px; }
+  #hands-view ol { font-size: 11px; }
   /* A notice is as wide as the screen here, and often two lines. */
   body:has(#notices > *) #hands-corner { translate: 0 -76px; }
 }
-@media (prefers-reduced-motion: reduce) { #hands-corner, #hands, #hands svg, #hands-view, #silk .tug { transition: none; animation: none; } #hands:hover svg { animation: none; } #hands:active { scale: none; } }
+@media (prefers-reduced-motion: reduce) { #hands-corner, #hands, #hands svg, #hands-view, #hands-view li, #silk .tug { transition: none; animation: none; } #hands:hover svg { animation: none; } #hands:active { scale: none; } }
