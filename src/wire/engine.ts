@@ -149,8 +149,13 @@ class Bus {
   readonly air = new Float64Array(CHUNK);
   /** How hard plucks are knocking the instrument's body. */
   readonly knock = new Float64Array(CHUNK);
+  /** What a hand lies on, and how hard it is knocked: a muted stroke is mostly the body's thump. */
+  readonly thudL = new Float64Array(CHUNK);
+  readonly thudR = new Float64Array(CHUNK);
   clear() {
     this.knock.fill(0);
+    this.thudL.fill(0);
+    this.thudR.fill(0);
     this.l.fill(0);
     this.r.fill(0);
     this.plucked.fill(0);
@@ -353,7 +358,9 @@ class Str implements Sounder {
     const thick = kind === 1 ? 2.4 : 1;
     this.exLen = Math.max(4, Math.min(this.period / (kind === 1 ? 1.5 : 3), this.voice.finger * thick * sr * (0.0021 - 0.0017 * hard) * (1 + 0.1 * noise.next())));
     // Plucked near the middle it is round; near the end, thin and bright.
-    const at = clamp(Math.min(e.at, 1 - e.at), 0.04, 0.5);
+    const near = clamp(Math.min(e.at, 1 - e.at), 0.04, 0.5);
+    // Left to ring, an acoustic is only ever plucked over its box, well short of the middle, where it would sound hollow.
+    const at = this.voice.knock && !MUTE[kind] && near > 0.2 ? 0.2 + 0.15 * (near - 0.2) : near;
     this.exGap = Math.max(1, Math.round(at * this.period));
     this.exAmp = 0.5 * force ** 1.25 * (kind === 1 ? 1.6 : 1);
     const [soft, hard2] = this.voice.soft;
@@ -490,6 +497,7 @@ class Str implements Sounder {
     }
     const forget = jawari ? Math.exp(-1 / (sr * 8)) : 1;
     const twin = this.voice.twin;
+    const thud = knock > 0 && this.mute > 0;
     const exTail = soft ? Math.round(5 / this.exK) : 0;
     let ring = this.ring;
     let sing = this.sing;
@@ -509,6 +517,10 @@ class Str implements Sounder {
           if (k >= exEnd) this.exSum = 0;
         }
         if (knock) bus.knock[i] += knock * e * g;
+        if (thud) {
+          bus.thudL[i] += KNOCK * knock * e * g;
+          bus.thudR[i] += KNOCK * knock * e * g;
+        }
         if (k >= exEnd + exTail) this.exFrom = -1;
       }
       const read = buf[(this.w - this.whole) & MASK];
@@ -555,6 +567,10 @@ class Str implements Sounder {
       const out = heard * g;
       l[i] += out * this.panL;
       r[i] += out * this.panR;
+      if (thud) {
+        bus.thudL[i] += out * this.panL;
+        bus.thudR[i] += out * this.panR;
+      }
       kind[i] += out;
       own[i] += out;
     }
@@ -732,20 +748,24 @@ class Taraf {
   }
 }
 
-/** An acoustic guitar's box: its air, its top, and what rings in them above, each a moment: hertz, how sharp, and how loud in dB. */
-const MODES: [number, number, number][] = [
-  [101, 18, 0], [194, 25, -2], [231, 25, -6], [262, 30, -9], [315, 30, -12], [385, 30, -12], [481, 30, -12], [749, 35, -16], [1000, 35, -18], [1400, 35, -18],
+/** An acoustic guitar's box: its air, its top, and what rings in them above, each a moment: hertz, how sharp, and how loud in dB, under strings left to ring and under muted ones. */
+const MODES: [number, number, number, number][] = [
+  [101, 18, -14, 0], [194, 25, -9, -2], [231, 25, -9, -6], [262, 30, -9, -9], [315, 30, -12, -12], [385, 30, -12, -12], [481, 30, -12, -12], [749, 35, -16, -16], [1000, 35, -18, -18], [1400, 35, -18, -18],
 ];
+/** How much of a pluck goes straight into the box. */
+const KNOCK = 12;
 
 /**
  * The wooden body of an instrument with no amp. An acoustic's box rings under every note, and knocks with every pluck; it is
- * heard as a good recording hears it, a little of the mud and the box taken out, and air above. A sitar's gourd lets no
+ * heard as a good recording hears it, the boom of the box held down under notes that ring, and clear above. A sitar's gourd lets no
  * lows through and sings in a nasal middle; sympathetic strings under the main ones, tuned to the notes of the scale, ring on.
  */
 class Body {
   private readonly eq = [new Biquad(), new Biquad(), new Biquad(), new Biquad(), new Biquad()];
   private readonly modes = MODES.map(() => new Biquad());
   private readonly weights = MODES.map(([, , d]) => 10 ** (d / 20));
+  /** How much more of each a muted string wakes. */
+  private readonly thumps = MODES.map(([, , d, muted]) => 10 ** (muted / 20) - 10 ** (d / 20));
   private readonly tarafs = Array.from({ length: 8 }, () => new Taraf());
   /** A sitar's drone: the root and its fifth, struck again and again while it is played, quietly, under it. */
   private readonly drones = [new Taraf(), new Taraf()];
@@ -766,10 +786,10 @@ class Body {
     const { sr, side, eq } = this;
     const lift = 3 * (tone - 0.5);
     if (voice === 1) {
-      eq[0].highpass(80, 0.7, sr);
+      eq[0].highpass(90, 0.7, sr);
       eq[1].peak(240, 1.5, -3, sr);
       eq[2].peak(850, 1.4, -2, sr);
-      eq[3].shelf(10000, 1.5 + lift, true, sr);
+      eq[3].shelf(2200, 5 + lift, true, sr);
       eq[4].lowpass(8000 * 2 ** (0.5 * (tone - 0.5)), 0.6, sr);
       this.gain = 1.25;
     } else {
@@ -806,11 +826,11 @@ class Body {
     }
   }
 
-  run(x: number, knock: number) {
+  run(x: number, knock: number, thud: number) {
     let y = x;
     if (this.boxed) {
-      const into = x + 12 * knock;
-      for (let k = 0; k < MODES.length; k++) y += 2 * this.weights[k] * this.modes[k].run(into);
+      const into = x + KNOCK * knock;
+      for (let k = 0; k < MODES.length; k++) y += 2 * this.modes[k].run(this.weights[k] * into + this.thumps[k] * thud);
     }
     for (const b of this.eq) y = b.run(y);
     if (this.strings) {
@@ -1088,8 +1108,8 @@ export class WireEngine implements Instrument<WireEvent> {
     for (let i = 0; i < CHUNK; i++) {
       // The speck of noise keeps fading tails out of denormal numbers, which are very slow to compute.
       const floor = this.noise.next() * 1e-9;
-      let l = wood ? bodyL.run(bus.l[i] + floor, bus.knock[i]) : left.run(bus.l[i] + floor);
-      let r = wood ? bodyR.run(bus.r[i] - floor, bus.knock[i]) : right.run(bus.r[i] - floor);
+      let l = wood ? bodyL.run(bus.l[i] + floor, bus.knock[i], bus.thudL[i]) : left.run(bus.l[i] + floor);
+      let r = wood ? bodyR.run(bus.r[i] - floor, bus.knock[i], bus.thudR[i]) : right.run(bus.r[i] - floor);
       if (wood) {
         const a = Math.max(Math.abs(l), Math.abs(r));
         this.glued += (a > this.glued ? GLUE_IN : GLUE_OUT) * (a - this.glued);

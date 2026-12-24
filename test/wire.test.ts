@@ -391,6 +391,12 @@ describe('the wire engine', () => {
     // An acoustic: partials falling away above the note, as a real pluck's do; its highs gone long before it; and steady.
     const low = one(1, 40);
     expect(db(at(low, 0.1, hz(40) * 8))).toBeLessThan(db(at(low, 0.1, hz(40))) - 8);
+    // Struck in the middle it is not hollow: its octave is there. And no note is swallowed by the hum of its box.
+    const middle = render(1, [[0, tune(0, 45)], [0.05, { ...pluck(0, 0.05, 1), at: 0.5 } as WireEvent]], { instrument: 1, space: 0 }).L;
+    expect(db(at(middle, 0.1, hz(45) * 2))).toBeGreaterThan(db(at(middle, 0.1, hz(45))) - 12);
+    // A dead stroke keeps the thump of the box: low, under the note.
+    const dead = render(1, [[0, tune(0, 57)], [0.05, { ...pluck(0, 0.05, 0.7), kind: 2 } as WireEvent]], { instrument: 1, space: 0 }).L;
+    expect(db(at(dead, 0.06, 101))).toBeGreaterThan(db(at(dead, 0.06, hz(57))));
     const mid = one(1, 52);
     expect(t60(mid, hz(52) * 8)).toBeLessThan(0.6 * t60(mid, hz(52)));
     expect(drift(mid, hz(52))).toBeLessThanOrEqual(6);

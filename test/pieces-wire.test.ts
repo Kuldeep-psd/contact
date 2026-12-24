@@ -14,14 +14,15 @@ const STAGES = { wide: { root: 1600, least: 84, width: 1920, height: 1012 }, tal
 /** The notes each piece's wires sound, on both stages. */
 const NOTES: Record<string, string[]> = {
   star: ['D2', 'D2', 'D2', 'D2', 'D2', 'A2', 'A2', 'A2', 'A2', 'A2', 'D3', 'D3'],
+  fingerpicked: ['Bb2', 'D3', 'F3', 'A3', 'D4', 'F4', 'G4', 'A4', 'Bb4', 'C5', 'D5'],
   'twelve-spokes': ['A2', 'B2', 'C3', 'D3', 'E3', 'F3', 'G#3', 'A3', 'C4', 'D4', 'E4', 'F4'],
   'feedback-choir': ['E1', 'B1', 'E2', 'F2', 'G2', 'B2'],
   'raga-rising': ['D3', 'A3', 'B3', 'C#4', 'D4', 'E4', 'F#4', 'G#4', 'A4', 'B4', 'D5'],
   'glass-rain': ['E5', 'D6', 'E6', 'F6', 'A6', 'B6', 'D7', 'E7'],
   'dead-strings': ['A2', 'D3', 'E3', 'F3', 'A3', 'D4', 'G4', 'B4'],
 };
-/** Where in the beat each piece's strokes may begin: on a sixteenth, or a thirty-second for a tremolo, or a third for swing. */
-const GRID: Record<string, number> = { 'glass-rain': 8, 'dead-strings': 12 };
+/** Where in the beat each piece's strokes may begin: on a sixteenth, or a thirty-second for a tremolo, a third for swing, or a sixteenth swung a little. */
+const GRID: Record<string, number> = { 'glass-rain': 8, 'dead-strings': 12, fingerpicked: 24 };
 type Ends = { ax: number; ay: number; bx: number; by: number };
 type KeptMagnet = { slot: number; wire: number; at: number; pulse: number; start: number };
 type KeptStrum = Ends & { slot: number; kind: string; beats: number; start: number; moves: number[] };
@@ -108,7 +109,8 @@ for (const slug of Object.keys(NOTES))
 
 test('the pieces between them go to every limit, and no two are alike', () => {
   const all = Object.keys(NOTES).map((slug) => ({ s: open(slug, 'wide').settings as Settings, k: open(slug, 'wide').kept as Kept }));
-  const tempos = all.map(({ s }) => s.bpm).sort((x, y) => x - y);
+  // Fingerpicked keeps the tempo it was written at, for the video.
+  const tempos = Object.keys(NOTES).filter((slug) => slug !== 'fingerpicked').map((slug) => (open(slug, 'wide').settings as Settings).bpm).sort((x, y) => x - y);
   expect(tempos[0]).toBe(40);
   expect(tempos.at(-1)).toBe(160);
   for (let i = 1; i < tempos.length; i++) expect(tempos[i] - tempos[i - 1]).toBeGreaterThanOrEqual(15);
