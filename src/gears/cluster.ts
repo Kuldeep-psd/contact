@@ -30,7 +30,7 @@ export interface Cluster {
   links: Link[];
   /** Where each gear is on the stage. */
   at: { x: number; y: number }[];
-  /** Round everything, names too. */
+  /** Round everything. */
   bounds: Rect;
 }
 interface Circle { x: number; y: number; r: number }
@@ -48,8 +48,6 @@ const PAD = 3;
 const ROOM = 6;
 /** How much nearer a free place counts for each gear beside it. */
 const NOOK = 35;
-/** Room for a name under its gear, below its tips. */
-const NAME = 44;
 /** The fewest teeth a link's smaller wheel has, and how far its bigger one keeps from the middle of the gear it passes under. */
 const FEWEST = 10;
 const MIDDLE = 8;
@@ -382,8 +380,8 @@ export function layout(items: Item[], area: Rect, unit: number, most = Infinity,
   if (seen) return seen;
   const { cells, gears, links } = stand(items, cellsFor(items, area));
   let [x0, y0, x1, y1] = items.length ? [Infinity, Infinity, -Infinity, -Infinity] : [0, 0, 0, 0];
-  const round = (x: number, y: number, r: number, below = 0) => ([x0, y0, x1, y1] = [Math.min(x0, x - r), Math.min(y0, y - r), Math.max(x1, x + r), Math.max(y1, y + r + below)]);
-  for (const g of gears) round(g.x, g.y, g.r, NAME);
+  const round = (x: number, y: number, r: number) => ([x0, y0, x1, y1] = [Math.min(x0, x - r), Math.min(y0, y - r), Math.max(x1, x + r), Math.max(y1, y + r)]);
+  for (const g of gears) round(g.x, g.y, g.r);
   for (const l of links) round(l.x, l.y, reach(gears, l));
   const spare = items.length < most ? 2 * SPARE : 0;
   let k = Math.min(LARGEST, area.w / ((x1 - x0 + spare) * unit), area.h / ((y1 - y0 + spare) * unit));
@@ -463,41 +461,3 @@ export const onward = (all: Place[], from: Place, dx: number, dy: number) =>
   least(all.filter((p) => (p.x - from.x) * dx + (p.y - from.y) * dy > 20), (p) => Math.hypot(p.x - from.x, p.y - from.y) + 1.5 * Math.abs((p.x - from.x) * dy - (p.y - from.y) * dx));
 /** The place that keeps the cluster most compact. */
 export const compact = (c: Cluster, all: Place[], area: Rect) => least(all, (p) => spread(c.cells, area, c.cells.length + 1)(p.cell));
-
-// ---- Names ----
-
-/**
- * Where each gear's name hangs: its middle, from the gear's, before scaling. It hangs under its gear, or as little to one side
- * of that as keeps it off the other gears, the links, the other names and, above all, `marks`, such as where gears are struck.
- * `size` is each name's width and height, before scaling.
- */
-export function names(c: Cluster, size: (readonly [w: number, h: number])[], marks: Point[]): Point[] {
-  const { gears, links } = c;
-  const [left, top] = [(c.bounds.x - c.x) / c.s, (c.bounds.y - c.y) / c.s];
-  const [right, bottom] = [left + c.bounds.w / c.s, top + c.bounds.h / c.s];
-  const out: Point[] = [];
-  // Twice, as the first to be hung did not know of the rest.
-  for (let n = 0; n < 2 * gears.length; n++) {
-    const i = n % gears.length;
-    const g = gears[i];
-    const [w, h] = [size[i][0] / 2, size[i][1] / 2];
-    /** How far something round reaches in under a name in the middle of `p`. */
-    const under = (p: Point, o: Point, r: number) => Math.max(0, r - Math.hypot(Math.max(0, Math.abs(o.x - p.x) - w), Math.max(0, Math.abs(o.y - p.y) - h)));
-    const all = Array.from({ length: 23 }, (_, n) => {
-      const a = (((n + 1) >> 1) * (n % 2 ? 1 : -1) * Math.PI) / 12;
-      const by = g.r + 12 + w * Math.abs(Math.sin(a)) + h * Math.abs(Math.cos(a));
-      return { a, x: Math.sin(a) * by, y: Math.cos(a) * by };
-    });
-    const { x, y } = least(all, (o) => {
-      const p = { x: g.x + o.x, y: g.y + o.y };
-      const off = Math.max(0, left - SPARE - p.x + w) + Math.max(0, p.x + w - right - SPARE) + Math.max(0, top - p.y + h) + Math.max(0, p.y + h - bottom);
-      return 45 * Math.abs(o.a) + 3 * off
-        + marks.reduce((a, m) => a + 10 * under(p, m, 14), 0)
-        + gears.reduce((a, q, j) => a + (j === i ? 0 : 1.5 * under(p, q, q.r + 4)), 0)
-        + links.reduce((a, l) => a + under(p, l, reach(gears, l)), 0)
-        + out.reduce((a, q, j) => a + (j === i ? 0 : 6) * Math.max(0, Math.min(w + size[j][0] / 2 + 6 - Math.abs(gears[j].x + q.x - p.x), h + size[j][1] / 2 + 6 - Math.abs(gears[j].y + q.y - p.y))), 0);
-    })!;
-    out[i] = { x, y };
-  }
-  return out;
-}

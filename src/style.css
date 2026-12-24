@@ -231,43 +231,39 @@ body[data-program='wire'] #readout.coach { font-size: 18px; color: var(--ink-sof
 #gears canvas[data-cursor='ew'] { cursor: ew-resize; }
 #gears canvas[data-cursor='nesw'] { cursor: nesw-resize; }
 #gears canvas[data-cursor='nwse'] { cursor: nwse-resize; }
-/* A stopped gear's dial, to take hold of and turn. */
-#gears canvas[data-cursor='dial'] { cursor: grab; }
-#gears canvas[data-cursor='turning'] { cursor: grabbing; }
 /* The readout teaching what is next is quieter than one saying what the hand does. */
 body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-soft); }
 @media (max-width: 700px) { body[data-program='gears'] #readout.coach { font-size: 14px; } }
-/* A gear's name hangs under it, quiet: its name and its ×. Its colour is on the gear itself. Nothing in it moves on hover. */
-#wheels .sign {
-  position: absolute; left: 0; top: 0; display: flex; align-items: center; height: 24px; padding: 0 2px 0 9px; pointer-events: auto;
-  border-radius: 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-soft); white-space: nowrap;
-  background: color-mix(in srgb, #0d0c0a 62%, transparent); transition: background 0.15s, color 0.15s, opacity 0.3s;
-}
-#wheels .sign:hover, #wheels .sign:focus-within { color: var(--ink); background: color-mix(in srgb, #0d0c0a 86%, transparent); z-index: 1; }
-#wheels .sign button {
-  position: static; height: 24px; padding: 0 3px; transform: none; border-radius: 6px; background: none; box-shadow: none !important;
-  font: inherit; color: inherit; line-height: 1; transition: color 0.12s, background 0.12s;
-}
+/* A gear's name stands on the plate in its hub, with its note, chord or sound under it: a button, to change either. */
+#wheels .sign { position: absolute; left: 0; top: 0; width: var(--hub); height: var(--hub); color: #e9dfcb; transition: opacity 0.3s; }
+#wheels .sign button { position: absolute; left: 0; top: 0; transform: none; padding: 0; border-radius: 50%; background: none; box-shadow: none !important; font: inherit; line-height: 1; color: inherit; pointer-events: auto; }
 #wheels .sign button::before, #wheels .sign button::after { content: none; }
-#wheels .sign button:hover { color: #fff3dc; background: #ffffff14; }
-#wheels .sign button:active { scale: 0.92; }
-#wheels .sign button:focus-visible { outline: 2px solid #e3b86a; outline-offset: -2px; }
-#wheels .sign .take { width: 24px; font-size: 16px; font-weight: 500; opacity: 0.7; }
-#wheels .sign:hover .take, #wheels .sign:focus-within .take { opacity: 1; }
-/* The dial in the hub of the 808, the keys and Perc, for the keyboard: drawn on the gear, ringed while it has the keys. */
-#wheels .sign .dial { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none; outline: none; }
-#wheels .sign .dial[hidden] { display: none; }
-#wheels .sign .dial:focus-visible { box-shadow: 0 0 0 3px #e3b86a; }
+#wheels .sign .name {
+  width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--hub) * 0.05);
+  font-size: min(20px, var(--hub) * 0.24); font-weight: 650; letter-spacing: 0.01em; white-space: nowrap; transition: color 0.12s, background 0.12s, scale 0.12s;
+}
+/* With something to choose under it, that is what reads first. */
+#wheels .sign .name span:not(:only-child):first-child { font-size: max(8.5px, min(13px, var(--hub) * 0.17)); font-weight: 600; opacity: 0.66; }
+#wheels .sign .name span:last-child:not(:only-child) { font-size: min(23px, var(--hub) * 1.45 / var(--long)); }
+#wheels .sign .name:hover, #wheels .sign .name[aria-expanded='true'] { color: #fff8ea; background: radial-gradient(closest-side, #ffe9c226 70%, #ffe9c200 88%); }
+#wheels .sign .name:active { scale: 0.94; }
+#wheels .sign .name:focus-visible { outline: 2px solid #e3b86a; outline-offset: 1px; }
+#wheels .sign .take {
+  display: grid; place-items: center; width: 22px; height: 22px; margin: -11px 0 0 -11px; font-size: 18px; font-weight: 500; background: #14110ee6; box-shadow: 0 0 0 1px #ffffff24, 0 2px 6px #000a !important;
+  opacity: 0; pointer-events: none; transition: opacity 0.15s, background 0.12s, scale 0.12s;
+}
+#wheels .sign:is(.near, :focus-within) .take { opacity: 1; pointer-events: auto; }
+#wheels .sign .take:hover { background: #3a3027; color: #fff3dc; }
+#wheels .sign .take:active { scale: 0.88; }
+#wheels .sign .take:focus-visible { outline: 2px solid #e3b86a; }
+/* A muted gear's name is as quiet as it is. */
+#wheels .sign.off .name { opacity: 0.5; }
 /* A stopped gear's beats, numbered round it inside its rim. */
 #wheels .sign .beat {
   position: absolute; left: 0; top: 0; display: none; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none;
   font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; color: #f6e2b8; text-shadow: 0 1px 2px #000, 0 0 6px #000;
 }
 #wheels .sign.numbered .beat { display: block; }
-/* Smaller, when many gears are drawn small. */
-#wheels.many .sign { height: 20px; padding-left: 7px; border-radius: 10px; font-size: 11.5px; }
-#wheels.many .sign button { height: 20px; }
-#wheels.many .sign .take { width: 20px; font-size: 14px; }
 /* While a gear is lifted, the rest are in the dark, and those it hangs over are out of sight. */
 #wheels.dusk .sign:not(.held) { opacity: 0.22; }
 #wheels.dusk .sign.under { opacity: 0; }
@@ -275,7 +271,7 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
 #wheels .add { position: absolute; left: 0; top: 0; transform: none; padding: 0; border-radius: 50%; background: none; box-shadow: none; opacity: 0; pointer-events: none; }
 #wheels .add[hidden] { display: none; }
 #wheels .add::before, #wheels .add::after { content: none; }
-/* Under it, a name like every gear's. */
+/* Under it, what it does. */
 #wheels .add span {
   position: absolute; left: 50%; top: 100%; translate: -50% 10px; height: 24px; padding: 0 11px; border-radius: 12px;
   font-size: 13px; font-weight: 600; line-height: 24px; letter-spacing: 0.02em; white-space: nowrap; color: var(--ink);
@@ -300,6 +296,14 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
 #gear-chooser button:hover img { transform: rotate(-12deg) scale(1.08); }
 #gear-chooser button:active img { transform: rotate(-20deg) scale(0.96); }
 #gear-chooser button[aria-current='true'] { color: #1a140c; background: #e3b86a; }
+/* For a gear there already, what it plays comes first: every note, chord or sound, each a press. */
+#gear-chooser .options { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(var(--wide), minmax(0, 1fr)); gap: 4px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid #ffffff14; }
+#gear-chooser .options[hidden] { display: none; }
+#gear-chooser .options button { display: block; height: 42px; padding: 0 2px; border-radius: 9px; font-size: 15px; letter-spacing: 0; color: var(--ink); background: #ffffff0d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background 0.12s, color 0.12s, scale 0.12s; }
+#gear-chooser .options button:hover, #gear-chooser .options button:focus-visible { background: #ffffff24; }
+#gear-chooser .options button:active { scale: 0.95; }
+#gear-chooser .options button:focus-visible { outline: 2px solid #e3b86a; outline-offset: 1px; }
+#gear-chooser .options button[aria-checked='true'] { color: #1a140c; background: #e3b86a; }
 #gear-chooser.beside { grid-template-columns: repeat(2, 88px); }
 @media (max-width: 700px) { #gear-chooser { grid-template-columns: repeat(3, 72px); } #gear-chooser img { width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: reduce) { #gear-chooser, #gear-chooser img { transition: none; } }

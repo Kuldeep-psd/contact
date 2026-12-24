@@ -3,8 +3,8 @@ import { BeadsEngine } from '../src/beads/engine';
 import type { BeadsEvent } from '../src/beads/events';
 import { GearsEngine } from '../src/gears/engine';
 import { KINDS, SOUNDS, type GearsEvent, type GearsParams } from '../src/gears/events';
-import { cellsFor, closed, compact, fineOf, LARGEST, layout, linksAt, names, nearest as nearestPlace, onward, PITCH, places, type Cell, type Cluster, type Item } from '../src/gears/cluster';
-import { boss, detentAt, detentGap, lifted, partAt, turned } from '../src/gears/float';
+import { cellsFor, closed, compact, fineOf, LARGEST, layout, linksAt, nearest as nearestPlace, onward, PITCH, places, type Cell, type Cluster, type Item } from '../src/gears/cluster';
+import { boss, HALF, LEAN, lifted, partAt, ticker, turned } from '../src/gears/float';
 import { chord, degree, named, numeral, sounds, steps, title } from '../src/gears/notes';
 import { pans } from '../src/gears/pan';
 import { snapped, START } from '../src/gears/start';
@@ -477,16 +477,6 @@ test('where the next gear may stand is brought whole into view, and moves nothin
   expect(to.y + Math.min(...to.gears.map((g) => g.y - g.r)) * to.s).toBeGreaterThanOrEqual(WIDE.y - 1e-6);
 });
 
-test('a name hangs under its gear, or to one side of that when it would cover the mark of another', () => {
-  const one = layout(of([136]), WIDE, 1, MOST);
-  const [at] = names(one, [[80, 28]], []);
-  expect(at.x).toBeCloseTo(0, 9);
-  expect(at.y).toBeCloseTo(136 + 12 + 14, 9);
-  const mark = { x: one.gears[0].x, y: one.gears[0].y + 165 };
-  const [aside] = names(one, [[80, 28]], [mark]);
-  expect(Math.abs(aside.x) > 40 || Math.abs(aside.y - 165) > 14).toBe(true);
-});
-
 test('every gear sounds as far to the left or right as it did when they stood in rows', () => {
   expect(pans([192, 120, 152, 192, 96], MOST, false).map((x) => +x.toFixed(4)).slice(0, 5)).toEqual([0.3519, 0.5168, 0.6649, 0.3855, 0.5404]);
   expect(pans([], MOST, true)).toHaveLength(1);
@@ -555,16 +545,16 @@ test('a stopped gear lifts off its axle bigger and higher, and is pressed where 
   expect(up.y + up.r - (home.y + home.r)).toBeLessThan(0.15 * home.r);
   // A press is taken where it is drawn: past where its teeth were, but inside where they are now, is a tooth.
   const y = home.y - 135;
-  expect(partAt(home, 600, y, 16, true, false)).toBe('edge');
-  expect(partAt(up, 600, y, 16, true, false)).toBe('tooth');
-  // Just outside its teeth now is its edge; in its middle, its hub, or its dial if it has one.
-  expect(partAt(up, 600, up.y - up.r - 8, 16, true, false)).toBe('edge');
-  expect(partAt(up, 600, up.y + 5, 16, true, false)).toBe('body');
-  expect(partAt(up, 600, up.y + boss(up.r, up.u, true) - 2, 16, true, true)).toBe('dial');
-  expect(partAt(up, 600, up.y - up.r - 60, 16, true, false)).toBeUndefined();
-  // Turning, a gear is one target, but its dial is still its dial.
-  expect(partAt(home, 600, 500 - 100, 16, false, true)).toBe('body');
-  expect(partAt(home, 600, 500, 16, false, true)).toBe('dial');
+  expect(partAt(home, 600, y, 16, true)).toBe('edge');
+  expect(partAt(up, 600, y, 16, true)).toBe('tooth');
+  // Just outside its teeth now is its edge; in its middle, its hub, and right from there out, its teeth.
+  expect(partAt(up, 600, up.y - up.r - 8, 16, true)).toBe('edge');
+  expect(partAt(up, 600, up.y + 5, 16, true)).toBe('body');
+  expect(partAt(up, 600, up.y + boss(up.r, up.u) - 2, 16, true)).toBe('body');
+  expect(partAt(up, 600, up.y + boss(up.r, up.u) + 2, 16, true)).toBe('tooth');
+  expect(partAt(up, 600, up.y - up.r - 60, 16, true)).toBeUndefined();
+  // Turning, a gear is one target.
+  expect(partAt(home, 600, 500 - 100, 16, false)).toBe('body');
 });
 
 test('gears lifted together keep apart and inside the frame, and many are lifted less', () => {
@@ -587,20 +577,30 @@ test('gears lifted together keep apart and inside the frame, and many are lifted
   expect(lifted([homes[1]], [0.5], area)[0].r).toBeCloseTo(135, 9);
 });
 
-test('a dial clicks between its detents, the middle one at the top, and stops at its ends', () => {
-  // The 808 in a pentatonic scale: eleven detents, the root at the top.
-  expect(detentAt(5, 11)).toBe(0);
-  expect(detentAt(0, 11)).toBeCloseTo(-0.375, 9);
-  expect(detentAt(10, 11)).toBeCloseTo(0.375, 9);
-  // Few detents are never more than an eighth of a turn apart.
-  expect(detentGap(3)).toBe(0.125);
-  expect(detentAt(0, 3)).toBe(-0.125);
-  expect(detentGap(1)).toBe(0);
+test('a step stops at the ends of what there is', () => {
   expect(turned(0, 1, -5, 5)).toBe(1);
   expect(turned(4, 3, -5, 5)).toBe(5);
   expect(turned(-4, -3, -5, 5)).toBe(-5);
   expect(turned(2, 0.4, 0, 2)).toBe(2);
   expect(turned(1, -0.6, 0, 2)).toBe(0);
+});
+
+test('a ticker is touched as a tooth sounds, rides it, slips off and comes to rest', () => {
+  const at = (past: number) => ticker(27, 9, past, 320, 1);
+  // At rest until it is touched, within a few units, or hundredths of a second, of the tooth being there.
+  expect(at(-HALF)).toBe(LEAN);
+  expect(at(-5)).toBe(LEAN);
+  expect(at(0)).toBeGreaterThan(LEAN);
+  // Pushed further the further the tooth goes, and let go before the tooth has gone by.
+  expect(at(8)).toBeGreaterThan(at(0));
+  expect(at(12)).toBeGreaterThan(at(8));
+  expect(at(20)).toBeLessThan(at(12));
+  // It swings past where it rests, and is at rest again within a sixteenth at any tempo there is.
+  expect(Math.min(...Array.from({ length: 60 }, (_, i) => at(12 + i)))).toBeLessThan(LEAN);
+  expect(at(12 + 320 * 0.3)).toBeCloseTo(LEAN, 2);
+  // A tooth that passes right over its pin is no trouble, nor is one standing still.
+  expect(Number.isFinite(ticker(24, -9, 3, 320, 1))).toBe(true);
+  expect(ticker(27, 9, 40, 0, 1)).toBe(LEAN);
 });
 
 test('with note names hidden, the 808 is told by how far from the root it is, and a chord by its number', () => {

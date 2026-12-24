@@ -1,12 +1,11 @@
 /**
  * A stopped gear is lifted off its axle towards you, to be worked on: a little bigger, a little higher, kept clear of the
- * others lifted with it and inside the frame. And the dial in the hub of the 808, the keys and Perc. Everything here is in
- * units of the stage; `u` is the size a gear's parts are drawn at, which grows with it.
+ * others lifted with it and inside the frame. Everything here is in units of the stage; `u` is the size a gear's parts are drawn at, which grows with it.
  */
 import type { Rect } from './cluster';
 
 export interface Spot { x: number; y: number; r: number; u: number }
-export type Part = 'tooth' | 'edge' | 'dial' | 'body';
+export type Part = 'tooth' | 'edge' | 'body';
 
 /** How much bigger a lifted gear is, with few lifted and with many; how far up it goes, in its units. */
 const GROW = [0.25, 0.15];
@@ -14,8 +13,8 @@ const RISE = 8;
 /** The least room between two lifted gears. */
 const APART = 8;
 
-/** The boss in a gear's middle, to its edge: bigger where it holds a dial. The shaders draw by the same rule. */
-export const boss = (r: number, u: number, dial: boolean) => (dial ? Math.max(30 * u, 0.34 * r) : Math.max(19 * u, 0.2 * r));
+/** The boss in a gear's middle, to its edge, which its name stands on. The shaders draw by the same rule. */
+export const boss = (r: number, u: number) => Math.max(30 * u, 0.34 * r);
 
 /**
  * Where gears are drawn, each lifted off its axle at `homes` as far as `floats` says, 0 down to 1 up. Lifted, it grows and
@@ -28,7 +27,7 @@ export function lifted(homes: Spot[], floats: number[], area: Rect): Spot[] {
   const out = homes.map((h, i) => {
     const f = Math.max(0, floats[i] ?? 0);
     const k = 1 + grow * f;
-    // Half of what it grows goes upwards, so it clearly rises, and its foot (and the name under it) stays near the shaft.
+    // Half of what it grows goes upwards, so it clearly rises, and its foot stays near the shaft.
     return { x: h.x, y: h.y - RISE * h.u * f - (h.r * (k - 1)) / 2, r: h.r * k, u: h.u * k };
   });
   const up = out.map((_, i) => i).filter((i) => (floats[i] ?? 0) > 0);
@@ -54,21 +53,33 @@ export function lifted(homes: Spot[], floats: number[], area: Rect): Spot[] {
 }
 
 /**
- * Which part of a gear drawn at `at` a point is on, if any. Just outside its teeth is its edge, to size it by; a dial in its
- * hub is the dial; on a stopped gear, everything from the hub out to the tips is its teeth; the rest is the gear itself.
+ * Which part of a gear drawn at `at` a point is on, if any. Just outside its teeth is its edge, to size it by; on a stopped
+ * gear, everything from the hub out to the tips is its teeth; the rest is the gear itself.
  */
-export function partAt(at: Spot, x: number, y: number, near: number, held: boolean, dial: boolean): Part | undefined {
+export function partAt(at: Spot, x: number, y: number, near: number, held: boolean): Part | undefined {
   const r = Math.hypot(x - at.x, y - at.y);
   if (r > at.r + near + 14 * at.u) return undefined;
   if (r > at.r + at.u) return 'edge';
-  if (dial && r < boss(at.r, at.u, true) + 4 * at.u) return 'dial';
-  if (held && r > boss(at.r, at.u, false) + 10 * at.u) return 'tooth';
-  return 'body';
+  return held && r > boss(at.r, at.u) ? 'tooth' : 'body';
 }
 
-/** How far apart a dial's detents are, in turns: spread over three quarters of a turn, never more than an eighth apart. */
-export const detentGap = (n: number) => (n > 1 ? Math.min(0.75 / (n - 1), 0.125) : 0);
-/** Where detent `i` of `n` is, in turns clockwise from the top of the gear: the middle one at the top. */
-export const detentAt = (i: number, n: number) => (i - (n - 1) / 2) * detentGap(n);
-/** A dial turned `by` detents from `step`: it stops at its ends. */
+/** How far a ticker leans the way the teeth go, at rest, in radians; and half a tooth near its tip, in units. */
+export const LEAN = 0.35;
+export const HALF = 13;
+/**
+ * How far a ticker `long` is pushed aside, in radians from pointing straight at the gear, with the tooth that last came to it
+ * `past` its middle by so far along the rim, moving at `speed` a second, and the teeth's tips `clear` of its pin. It leans
+ * the way they go by about half a tooth, so that a tooth's front touches it as it sounds; it rides the tooth until its tip slips off, and springs back.
+ */
+export function ticker(long: number, clear: number, past: number, speed: number, u: number) {
+  const half = HALF * u;
+  const off = Math.min(1.2, Math.acos(Math.max(-1, Math.min(1, clear / long))));
+  const pushed = Math.asin(Math.max(-1, Math.min(1, (past + half) / long)));
+  const slips = long * Math.sin(off) - half;
+  if (past <= slips) return Math.max(LEAN, pushed);
+  if (speed <= 0) return LEAN;
+  const t = (past - slips) / speed;
+  return LEAN + (off - LEAN) * Math.exp(-20 * t) * Math.cos(2 * Math.PI * 10 * t);
+}
+/** A step moved `by`, kept between its ends. */
 export const turned = (step: number, by: number, low: number, high: number) => Math.max(low, Math.min(high, Math.round(step + by)));

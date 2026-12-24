@@ -8,9 +8,9 @@ import { even, STAGE, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline, type Kept } from '../timeline';
 import { Tuning } from '../tuning';
-import { axle, closed, compact, fineOf, layout, linksAt, names, nearest, onward, PITCH, placeIn, places, type Cell, type Cluster, type Link, type Place } from './cluster';
+import { axle, closed, compact, fineOf, layout, linksAt, nearest, onward, PITCH, placeIn, places, type Cell, type Cluster, type Link, type Place } from './cluster';
 import { KINDS, SOUNDS, type GearsEvent, type Kind } from './events';
-import { boss, detentGap, lifted, partAt, turned, type Spot } from './float';
+import { boss, HALF, LEAN, lifted, partAt, ticker, turned, type Spot } from './float';
 import { chord, columns, degree, numeral, PERC, sounds, steps, title } from './notes';
 import { pans } from './pan';
 import { Scene, type ChipLook, type GearLook } from './scene';
@@ -28,10 +28,8 @@ type Hand = { down: { x: number; y: number }; moved: boolean } & (
   | { has: 'nothing' }
   | { has: 'teeth'; there: boolean; last: string }
   | { has: 'edge'; gear: Gear; from: number; size: number; pin: { x: number; y: number }; hold: { k: number; x: number; y: number } }
-  /** Turning a dial: the step it was on, the detents turned since, as a fraction, and the hand's last angle round it and height. */
-  | { has: 'dial'; gear: Gear; from: number; acc: number; angle?: number; y: number; turned: boolean }
 );
-type Under = { gear: Gear } & ({ part: 'tooth'; k: number } | { part: 'edge' } | { part: 'body' } | { part: 'dial' });
+type Under = { gear: Gear } & ({ part: 'tooth'; k: number } | { part: 'edge' } | { part: 'body' });
 
 /** The size things are drawn at: the wide stage's, or the phone's. The cluster may draw them smaller or larger, to fit. */
 const U = narrow ? 0.36 : 1;
@@ -63,8 +61,6 @@ const CATCH = 0.18;
 /** Seconds a stopped gear takes to lift off its axle, and to come back down onto it. */
 const RISE = 0.35;
 const LAND = 0.25;
-/** Pixels a hand moves up or down for each detent of a dial. */
-const NOTCH = 14;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const inset = (r: { x: number; y: number; w: number; h: number }, by: number) => ({ x: r.x + by, y: r.y + by, w: r.w - 2 * by, h: r.h - 2 * by });
 const smooth = (x: number) => clamp(x) * clamp(x) * (3 - 2 * clamp(x));
@@ -79,15 +75,16 @@ type Home = { x: number; y: number; p: number; n: number; turn: number };
 const mesh = (L: { x: number; y: number }, G: Home, n: number) => dirOf(L, G) + (0.5 - fract((G.turn - dirOf(G, L)) * G.n)) / n;
 /** The parts of a look that a link wheel and an outline have nothing of. */
 const PLAIN: Omit<GearLook, 'x' | 'y' | 'r' | 'unit' | 'style' | 'fine'> = {
-  kind: 0, turn: 0, teeth: 0, there: 1, cut: 0, over: -1, ring: 0, hand: 0, colour: [0.5, 0.5, 0.5], flash: 0, struck: -1, grow: -1, age: 0,
-  changed: -1, since: 0, held: 0, bigger: 0, smaller: 0, collar: 0, light: 1, float: 0, dial: 0, pointer: 0, knob: 0, skew: 0,
+  kind: 0, turn: 0, teeth: 0, there: 1, cut: 0, over: -1, ring: 0, hand: 0, colour: [0.5, 0.5, 0.5], grow: -1, age: 0,
+  changed: -1, since: 0, held: 0, bigger: 0, smaller: 0, collar: 0, light: 1, float: 0, pointer: 0, knob: 0, skew: 0,
 };
 const colour = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
 const TINTS = TRAIL_COLOURS.map(colour);
 /** What each of the engine's sounds is called, in the Sound panel. */
 const SOUND_NAMES = ['Kick', 'Snare', 'Hat', 'Clap', 'Rim', 'Shaker', '808', 'Keys', ''];
-/** How far in from a link's teeth its mark for the gear it strikes is, before U. */
-const MARK = 17;
+/** How far a link's ticker reaches in past the tips of the teeth that flick it, and the shortest it is, before U. */
+const CATCHES = 18;
+const SHORTEST = 24;
 /** How dark everything but a lifted gear goes. */
 const DUSK = 0.7;
 /** What a kind is called. */
@@ -138,12 +135,6 @@ interface Motion {
   landed: number;
   /** Where it is drawn, lifted or not, and how big its parts are then. */
   at?: Spot;
-  /** Where its name hangs, from its middle, before scaling: as drawn, and where it is going. */
-  sign?: { x: number; y: number };
-  hang?: { x: number; y: number };
-  /** Where its dial's pointer is drawn, as detents from the lowest, and how fast it is moving. */
-  dial: number;
-  dialV: number;
 }
 /** A link as drawn: the gears it joins, how big it is beside them, which side of the line between them it stands, 1 to -1, its wheels' teeth, and how much of it is there. */
 interface Joint { a: Gear; b: Gear; lam: number; side: number; n: Link['n']; there: number }
@@ -168,8 +159,7 @@ export function gears(shell: Shell): Program {
   const motion = (g: Gear) => {
     let m = motions.get(g);
     if (!m) {
-      const dial = g.step - steps(kindOf(g), bass, keys)[0];
-      motions.set(g, (m = { x: next.x, y: next.y, r: RADII[g.size] * S * 0.6, rv: 0, turn: 0, still: 0, grow: -1, grew: 0, changed: -1, changedAt: 0, born: clock(), float: 0, landed: -Infinity, dial, dialV: 0 }));
+      motions.set(g, (m = { x: next.x, y: next.y, r: RADII[g.size] * S * 0.6, rv: 0, turn: 0, still: 0, grow: -1, grew: 0, changed: -1, changedAt: 0, born: clock(), float: 0, landed: -Infinity }));
     }
     return m;
   };
@@ -218,14 +208,16 @@ export function gears(shell: Shell): Program {
     if (settings.names === 'all') return title(kind, g.step, bass, keys, true).slice(title(kind, g.step, bass, keys, false).length + 1);
     return kind === 'bass' ? degree(bass.note(bass.size + g.step).pitch - bass.note(bass.size).pitch) : `chord ${numeral(g.step)}`;
   };
-  /** Where its dial is set, in words: "808 on the fifth", "808 up an octave", "Keys on chord IV", "Perc is a clap". */
+  /** What a kind of gear at a step is set to, as short as it goes: "F1", "Gm7", "Clap". */
+  const option = (kind: Kind, step: number) => (kind === 'perc' ? PERC[step] : title(kind, step, bass, keys, true).slice(title(kind, step, bass, keys, false).length + 1) || numeral(step)) ?? '';
+  /** What it is set to, in words: "808 on the fifth", "808 up an octave", "Keys on chord IV", "Perc is a clap". */
   const setAt = (g: Gear) => {
     const v = noteOf(g);
     if (kindOf(g) === 'perc') return `${label(g)} is a ${v}`;
     return `${label(g)} ${/^(up|down) /.test(v) ? v : settings.names === 'all' || v.startsWith('chord') ? `on ${v}` : `on the ${v}`}`;
   };
-  /** What its dial changes. */
-  const dialWhat = (g: Gear) => ({ bass: 'note', keys: 'chord', perc: 'sound' })[kindOf(g) as 'bass'] ?? '';
+  /** What its steps change. */
+  const stepWhat = (g: Gear) => ({ bass: 'note', keys: 'chord', perc: 'sound' })[kindOf(g) as 'bass'] ?? '';
   /** Its name, with its note if note names are shown. */
   const named = (g: Gear) => (settings.names === 'all' && stepped(g) && kindOf(g) !== 'perc' ? `${label(g)} ${noteOf(g)}` : label(g));
   /** As it is called in the middle of a sentence. */
@@ -304,11 +296,11 @@ export function gears(shell: Shell): Program {
   /** Whether a gear stands still: stopped, or started a moment ago and not yet heard. */
   const parked = (g: Gear) => g.held || beatHeard() < g.back;
 
-  // ---- The parts, and the names under the gears ----
+  // ---- The parts, and the names in the gears ----
 
   /** Who gets through: those soloed if there are any, otherwise those not muted. You always do. */
   const gains = Array<number>(SOURCES).fill(1);
-  const signs = new Map<Gear, { el: HTMLElement; name: HTMLButtonElement; off: HTMLButtonElement; dial: HTMLElement; beats: HTMLElement[] }>();
+  const signs = new Map<Gear, { el: HTMLElement; name: HTMLButtonElement; off: HTMLButtonElement; beats: HTMLElement[] }>();
   /** A part pointed at in the Sound panel, and a gear whose name is pointed at, and which of its buttons. */
   let pointed: number | undefined;
   let signed: { gear: Gear; what: 'name' | 'off' } | undefined;
@@ -336,17 +328,15 @@ export function gears(shell: Shell): Program {
       if (signsEl.children[i] !== sign.el) signsEl.insertBefore(sign.el, signsEl.children[i] ?? null);
       sign.el.style.setProperty('--trail', TRAIL_COLOURS[g.kind]);
       const name = label(g);
-      sign.name.textContent = name;
-      sign.name.title = sign.name.ariaLabel = `${name}: change it to another kind of gear`;
+      const set = stepped(g) ? option(kindOf(g), g.step) : '';
+      // On the plate, a chord without what is added over it, which there is no room for: "Dm7add11" is "Dm7", "FM" is "F".
+      const short = set.replace(/(add|\/).*/, '').replace(/M$/, '');
+      sign.name.replaceChildren(...[KIND_NAMES[kindOf(g)], short].filter(Boolean).map((t) => Object.assign(document.createElement('span'), { textContent: t })));
+      // Long chords are set smaller.
+      sign.name.style.setProperty('--long', String(Math.max(6, short.length)));
+      sign.name.ariaLabel = `${name}${set && `, ${set}`}: change it`;
       sign.el.dataset.kind = kindOf(g);
       sign.off.title = sign.off.ariaLabel = `Take the ${called(g)} off`;
-      // The dial in its hub, for the keyboard.
-      sign.dial.hidden = !stepped(g);
-      if (stepped(g)) {
-        const [low, high] = steps(kindOf(g), bass, keys);
-        sign.dial.ariaLabel = `${name} ${dialWhat(g)}`;
-        for (const [k, v] of [['min', low], ['max', high], ['now', g.step], ['text', noteOf(g)]]) sign.dial.setAttribute(`aria-value${k}`, String(v));
-      }
     });
     signsEl.append(addButton);
     scope.show(there, null, gains, (p) => KIND_NAMES[KINDS[p.slot]]);
@@ -357,7 +347,8 @@ export function gears(shell: Shell): Program {
     const name = button('name', '');
     const off = button('take', '×');
     el.append(name, off);
-    name.onclick = () => choose({ gear: g });
+    name.ariaHasPopup = 'menu';
+    name.onclick = () => choose(chosen?.gear === g ? undefined : { gear: g });
     off.onclick = () => takeOff(g);
     for (const [b, what] of [[name, 'name'], [off, 'off']] as const) {
       b.onpointerenter = () => {
@@ -366,10 +357,9 @@ export function gears(shell: Shell): Program {
       };
       b.onpointerleave = () => signed?.gear === g && (signed = undefined);
     }
-    // Over the gear's hub, its dial for the keyboard: the arrow keys turn it. The hand passes through it to the gear.
-    const dial = Object.assign(document.createElement('span'), { className: 'dial', tabIndex: 0 });
-    dial.setAttribute('role', 'slider');
-    dial.onkeydown = (e) => {
+    // The arrow keys, and a wheel, step an 808 up or down its scale, the keys through their chords, and Perc through its sounds.
+    name.onkeydown = (e) => {
+      if (!stepped(g)) return;
       const [low, high] = steps(kindOf(g), bass, keys);
       const by = ({ ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 } as Record<string, number>)[e.key];
       const to = e.key === 'Home' ? low : e.key === 'End' ? high : by === undefined ? undefined : turned(g.step, by, low, high);
@@ -378,31 +368,42 @@ export function gears(shell: Shell): Program {
       e.stopPropagation();
       setStep(g, to);
     };
-    el.append(dial);
+    name.onwheel = (e) => {
+      if (!stepped(g)) return;
+      e.preventDefault();
+      // A trackpad sends many small ones: a step for each notch's worth.
+      wheeled += e.deltaY;
+      if (Math.abs(wheeled) < 40) return;
+      setStep(g, g.step + (wheeled < 0 ? 1 : -1));
+      wheeled = 0;
+    };
     // The four beats, numbered round a stopped gear, so that its teeth read in order.
     const beats = [1, 2, 3, 4].map((b) => Object.assign(document.createElement('span'), { className: 'beat', textContent: String(b), ariaHidden: 'true' }));
     el.append(...beats);
-    const sign = { el, name, off, dial, beats };
+    const sign = { el, name, off, beats };
     signs.set(g, sign);
     return sign;
   }
   let wheeled = 0;
-  /** Turns the dial of an 808, keys or Perc to a step: up or down the scale, or to another sound. It clicks into place and plays once, so what was chosen is heard. */
+  const hear = (g: Gear) => {
+    for (const { sound, pitch } of voice(g)) send(sound, pitch, 0.6, seconds(0.5), pan(g));
+  };
+  /** Sets an 808, keys or Perc to a step: up or down the scale, or to another sound. It plays once, so what was chosen is heard. */
   function setStep(g: Gear, to: number) {
     const [low, high] = steps(kindOf(g), bass, keys);
     to = turned(to, 0, low, high);
     if (to === g.step) return;
     g.step = to;
     redo(g.kind);
-    tick(g, 1);
-    for (const { sound, pitch } of voice(g)) send(sound, pitch, 0.6, seconds(0.5), pan(g));
+    hear(g);
     prefer(kindOf(g));
     show();
+    if (chosen?.gear === g) listOptions(g);
     tell(setAt(g));
     shell.touched();
   }
   function takeOff(g: Gear) {
-    for (const [id, h] of hands) if ((h.has === 'edge' || h.has === 'dial') && h.gear === g) hands.delete(id);
+    for (const [id, h] of hands) if (h.has === 'edge' && h.gear === g) hands.delete(id);
     // The place the chooser is open for may not be one without it.
     choose(undefined);
     tell(`${label(g)} taken off`);
@@ -447,28 +448,58 @@ export function gears(shell: Shell): Program {
     if (!chosen) aimed = joining((all) => onward(all, keyed(), ...by)) ?? aimed;
   };
   const choices = new Map<Kind, HTMLButtonElement>();
+  /** Over the kinds, while it is open for an 808, keys or Perc: every note, chord or sound it can be, to press. */
+  const optionsEl = Object.assign(document.createElement('div'), { className: 'options', hidden: true });
+  optionsEl.setAttribute('role', 'group');
+  chooserEl.append(optionsEl);
+  function listOptions(g?: Gear) {
+    optionsEl.hidden = !g || !stepped(g);
+    if (!g || !stepped(g)) return optionsEl.replaceChildren();
+    const kind = kindOf(g);
+    const [low, high] = steps(kind, bass, keys);
+    optionsEl.ariaLabel = `${label(g)}: its ${stepWhat(g)}`;
+    // The 808's two octaves stand one over the other, the higher on top, each note over the same one below.
+    const wide = kind === 'bass' ? high + 1 : high + 1 > 8 ? 6 : high + 1;
+    optionsEl.style.setProperty('--wide', String(wide));
+    const all = Array.from({ length: high - low + 1 }, (_, i) => low + i);
+    const order = kind === 'bass' ? [...all.filter((s) => s >= 0), ...all.filter((s) => s < 0)] : all;
+    const had = optionsEl.contains(document.activeElement);
+    optionsEl.replaceChildren(...order.map((step) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: option(kind, step) });
+      b.setAttribute('role', 'menuitemradio');
+      b.ariaChecked = String(step === g.step);
+      b.onclick = () => {
+        if (step === g.step) hear(g);
+        else setStep(g, step);
+      };
+      return b;
+    }));
+    if (had) optionsEl.querySelector<HTMLElement>('[aria-checked=true]')?.focus();
+  }
   tune();
   for (const kind of KINDS) {
-    const [low, high] = steps(kind, bass, keys);
     const { size, teeth } = FRESH[kind];
     const b = Object.assign(document.createElement('button'), { type: 'button' });
     b.setAttribute('role', 'menuitem');
     const look: GearLook = {
       x: STAGE.width * 0.42, y: STAGE.height * 0.34, r: 120, kind: KINDS.indexOf(kind), turn: 0, teeth: SIZES[SIZES.indexOf(Math.min(size, 8))], there: 1,
-      cut: teeth ? snapped(teeth, size) : 0, over: -1, ring: 0, hand: 0, colour: TINTS[KINDS.indexOf(kind)], flash: 0, struck: -1, grow: -1, age: 0, unit: 1,
+      cut: teeth ? snapped(teeth, size) : 0, over: -1, ring: 0, hand: 0, colour: TINTS[KINDS.indexOf(kind)], grow: -1, age: 0, unit: 1,
       style: 1, changed: -1, since: 0, held: 0, bigger: 0, smaller: 0, fine: FINE[2], collar: 0, light: 1,
-      float: 0, dial: high > low ? high - low + 1 : 0, pointer: -low, knob: 0, skew: 0,
+      float: 0, pointer: 0, knob: 0, skew: 0,
     };
     b.append(Object.assign(document.createElement('img'), { src: scene.picture(look, 160), alt: '' }), Object.assign(document.createElement('span'), { textContent: KIND_NAMES[kind] }));
     b.onpointerenter = () => (chooserHover = kind);
     b.onpointerleave = () => chooserHover === kind && (chooserHover = undefined);
     b.onclick = (e) => {
       const { gear: target, at } = chosen ?? {};
-      choose(undefined);
+      // Made into one with notes, chords or sounds of its own, it stays open for them.
+      const more = target && kindOf(target) !== kind && ['bass', 'keys', 'perc'].includes(kind);
+      if (!more) choose(undefined);
       if (target) become(target, kind);
       else put(kind, at);
+      if (more) choose({ gear: target });
       // Chosen with the keyboard, the keys go back to where they were, or to the last gear there is room for.
-      if (!e.detail) (target ? signs.get(target)?.name : train.gears.length < MOST ? addButton : signs.get(train.gears.at(-1)!)?.name)?.focus();
+      if (!e.detail && !more) (target ? signs.get(target)?.name : train.gears.length < MOST ? addButton : signs.get(train.gears.at(-1)!)?.name)?.focus();
       shell.touched();
     };
     choices.set(kind, b);
@@ -487,15 +518,18 @@ export function gears(shell: Shell): Program {
     chooserHover = undefined;
     chooserEl.hidden = !what;
     addButton.ariaExpanded = String(!!what && !what.gear);
+    for (const [g, { name }] of signs) name.ariaExpanded = String(what?.gear === g);
     if (what) {
       const want = what.at && wanted();
       if (want) aim(want);
       const kind = what.gear && kindOf(what.gear);
       for (const [k, b] of choices) b.ariaCurrent = k === kind ? 'true' : null;
+      listOptions(what.gear);
       chooserEl.ariaLabel = what.gear ? `Change the ${called(what.gear)} to` : 'Gears to put on';
       placeChooser();
       // From the keyboard, the first choice takes the keys.
-      if (document.activeElement === addButton || (what.gear && signs.get(what.gear)?.name === document.activeElement)) choices.get(kind ?? 'kick')!.focus();
+      const from = document.activeElement;
+      if (from === addButton || (what.gear && signs.get(what.gear)?.name === from && from!.matches(':focus-visible'))) (optionsEl.querySelector<HTMLElement>('[aria-checked=true]') ?? choices.get(kind ?? 'kick')!).focus();
     }
   }
   function placeChooser() {
@@ -512,10 +546,10 @@ export function gears(shell: Shell): Program {
     const top = narrow ? 8 : HEAD - box.top;
     const foot = Math.min(box.bottom, ...[...document.querySelectorAll('#tabs, #notices > *')].map((e) => e.getBoundingClientRect()).filter((r) => r.height).map((r) => r.top)) - box.top - 8;
     if (m) {
-      // Below a gear's name, or above the gear if there is no room.
+      // Below the gear, or above it if there is no room.
       chooserEl.classList.remove('beside');
       const [w, h] = [chooserEl.offsetWidth, chooserEl.offsetHeight];
-      const at = even.shown(m.x, m.y + m.r + 34 * m.u);
+      const at = even.shown(m.x, m.y + m.r + 14 * m.u);
       const x = across(w, at.x);
       let y = at.y;
       if (y + h > foot) y = even.shown(0, m.y - m.r - 12 * S).y - h;
@@ -649,13 +683,12 @@ export function gears(shell: Shell): Program {
   /**
    * What is under a point on the stage, where it is drawn. A turning gear is one target, which stops it; a stopped one is
    * lifted over the rest, and is its teeth, all the way in from their tips to its hub, so that a press anywhere round it
-   * changes the tooth nearest, and its hub starts it. The 808's, the keys' and Perc's hub is a dial. Just outside its teeth is
-   * its edge, to size it by. How near that is, is how near it looks. While one is lifted, nothing else can be touched.
+   * changes the tooth nearest. Its hub is its name, which is a button of its own. Just outside its teeth is its edge, to size it by. How near that is, is how near it looks. While one is lifted, nothing else can be touched.
    */
   function under(x: number, y: number, touch: boolean): Under | undefined {
     const near = NEAR[touch ? 'touch' : 'mouse'] / even.frame().scale;
     const part = (g: Gear): Under | undefined => {
-      const at = partAt(drawn(g), x, y, near, g.held, stepped(g));
+      const at = partAt(drawn(g), x, y, near, g.held);
       return at === 'tooth' ? { gear: g, part: at, k: toothAt(g, x, y) } : at && { gear: g, part: at };
     };
     const up = train.gears.filter((g) => g.held);
@@ -713,9 +746,9 @@ export function gears(shell: Shell): Program {
   function showCursor() {
     const h = [...hands.values()].at(-1);
     let cursor = 'plate';
-    if (h) cursor = h.has === 'edge' ? resizeAt(h.gear) : h.has === 'teeth' ? 'tooth' : h.has === 'dial' ? 'turning' : 'plate';
+    if (h) cursor = h.has === 'edge' ? resizeAt(h.gear) : h.has === 'teeth' ? 'tooth' : 'plate';
     else if (asked) cursor = 'tooth';
-    else if (hover) cursor = hover.part === 'edge' ? resizeAt(hover.gear) : hover.part === 'dial' && hover.gear.held ? 'dial' : 'tooth';
+    else if (hover) cursor = hover.part === 'edge' ? resizeAt(hover.gear) : 'tooth';
     if (canvas.dataset.cursor !== cursor) canvas.dataset.cursor = cursor;
   }
   /** The resize cursor that points out from a gear's axle to where the hand is. */
@@ -799,11 +832,6 @@ export function gears(shell: Shell): Program {
         const hold = { k: zoom, x: m.x, y: m.y };
         hands.set(e.pointerId, { ...base, has: 'edge', gear: g, from: Math.hypot(x - d.x, y - d.y), size: g.size, pin: { x: d.x, y: d.y }, hold });
         tell(`${named(g)} · ${sized(g)}`);
-      } else if (at.part === 'dial' && g.held) {
-        // A stopped gear's dial is taken hold of to be turned. Let go without turning it, it was a click, which starts the gear.
-        const d = drawn(g);
-        const far = Math.hypot(x - d.x, y - d.y) > boss(d.r, d.u, true) * 0.5;
-        hands.set(e.pointerId, { ...base, has: 'dial', gear: g, from: g.step, acc: 0, angle: far ? Math.atan2(x - d.x, -(y - d.y)) / (2 * Math.PI) : undefined, y, turned: false });
       } else {
         // Clicked, it stops so that its teeth can be changed; clicked again, it starts.
         if (g.held) {
@@ -841,27 +869,6 @@ export function gears(shell: Shell): Program {
         h.last = key as string;
         if (train.set(at.gear, at.k, h.there)) toothChanged(at.gear, at.k);
       }
-    } else if (h.has === 'dial') {
-      // Round it, the dial turns as a knob does, with the hand; near its middle, up turns it up and down down.
-      const g = h.gear;
-      const d = drawn(g);
-      const [low, high] = steps(kindOf(g), bass, keys);
-      if (Math.hypot(x - d.x, y - d.y) > boss(d.r, d.u, true) * 0.5) {
-        const a = Math.atan2(x - d.x, -(y - d.y)) / (2 * Math.PI);
-        if (h.angle !== undefined) h.acc += (a - h.angle - Math.round(a - h.angle)) / detentGap(high - low + 1);
-        h.angle = a;
-      } else {
-        h.acc += (h.y - y) / (NOTCH / even.frame().scale);
-        h.angle = undefined;
-      }
-      h.y = y;
-      // Turned past an end, it stays there, and comes back at once.
-      h.acc = Math.max(low - h.from - 0.5, Math.min(high - h.from + 0.5, h.acc));
-      const to = turned(h.from, h.acc, low, high);
-      if (to !== g.step) {
-        setStep(g, to);
-        h.turned = true;
-      }
     } else if (h.has === 'edge') {
       // Every size is the same pull further on, whatever its radius.
       const g = h.gear;
@@ -881,10 +888,6 @@ export function gears(shell: Shell): Program {
     if (!h) return;
     hands.delete(e.pointerId);
     if (h.has === 'edge') rest();
-    if (h.has === 'dial' && !h.turned && !h.moved) {
-      release(h.gear);
-      tell(`${named(h.gear)} started`);
-    }
     if (e.pointerType === 'touch') hover = hoverAt = undefined;
     else point();
     showCursor();
@@ -895,18 +898,6 @@ export function gears(shell: Shell): Program {
     if (!hands.size) hover = hoverAt = undefined;
   };
   canvas.oncontextmenu = (e) => e.preventDefault();
-  // A wheel over any gear's dial turns it, stopped or turning.
-  canvas.onwheel = (e) => {
-    const { x, y } = even.at(e);
-    const at = under(x, y, false);
-    if (at?.part !== 'dial') return;
-    e.preventDefault();
-    // A trackpad sends many small ones: a step for each notch's worth.
-    wheeled += e.deltaY;
-    if (Math.abs(wheeled) < 40) return;
-    setStep(at.gear, at.gear.step + (wheeled < 0 ? 1 : -1));
-    wheeled = 0;
-  };
   // A press anywhere else closes the chooser too. One on the gears is theirs to take, and does only that.
   document.addEventListener('pointerdown', (e) => {
     const on = e.target as Node;
@@ -987,31 +978,13 @@ export function gears(shell: Shell): Program {
     train.gears.forEach((g, i) => (g.cell = cells[i]));
     aimed = undefined;
   }
-  /** Finds where each gear's name hangs, when anything there has changed. */
-  let hung = '';
-  function hang() {
-    const { scale } = even.frame();
-    const size = train.gears.map((g) => signs.get(g)!.el).map((e) => [e.offsetWidth / (shown.s * scale), e.offsetHeight / (shown.s * scale)] as const);
-    const by = train.gears.map((g) => train.gears.indexOf(motion(g).by!));
-    const key = JSON.stringify([shown.gears, by, size]);
-    // New gears can stand just where the old ones did, as when Default is opened again.
-    if (key === hung && train.gears.every((g) => motion(g).hang)) return;
-    hung = key;
-    const marks = by.flatMap((b, i) => shown.links.filter((l) => (l.a === i && l.b === b) || (l.b === i && l.a === b)).map((l) => {
-      const g = shown.gears[i];
-      const k = ((g.r - PITCH) * l.lam - MARK) / Math.max(1, Math.hypot(g.x - l.x, g.y - l.y));
-      return { x: l.x + (g.x - l.x) * k, y: l.y + (g.y - l.y) * k };
-    }));
-    // Off the middle of every free place too, where a hand goes to add a gear.
-    names(shown, size, train.gears.length < MOST ? [...marks, ...room()] : marks).forEach((at, i) => (motion(train.gears[i]).hang = at));
-  }
   /** Puts everything where it is laid out at once, as on opening. */
   function settle() {
     rest();
     shown = arrange();
     zoom = shown.k;
     S = U * zoom;
-    train.gears.forEach((g, i) => Object.assign(motion(g), { ...shown.at[i], r: RADII[g.size] * S, rv: 0, born: -Infinity, strike: undefined, sign: undefined }));
+    train.gears.forEach((g, i) => Object.assign(motion(g), { ...shown.at[i], r: RADII[g.size] * S, rv: 0, born: -Infinity, strike: undefined }));
     joints = shown.links.map((l) => ({ ...l, a: train.gears[l.a], b: train.gears[l.b], there: 1 }));
   }
   tune();
@@ -1026,7 +999,7 @@ export function gears(shell: Shell): Program {
         const [c, home] = [even.shown(d.x, d.y), even.shown(m.x, m.y)];
         return {
           x: c.x + view.left, y: c.y + view.top, r: d.r * scale, s: d.u * scale, home: { x: home.x + view.left, y: home.y + view.top, r: m.r * scale }, float: m.float,
-          dial: stepped(g) ? boss(d.r, d.u, true) * scale : 0, step: g.step, teeth: teethOf(g), cut: g.snapped[g.size], held: g.held, turn: m.turn, strike: m.strike, by: m.by && train.gears.indexOf(m.by), cell: g.cell, swing: train.swing, kind: KINDS[g.kind],
+          hub: boss(d.r, d.u) * scale, step: g.step, teeth: teethOf(g), cut: g.snapped[g.size], held: g.held, turn: m.turn, strike: m.strike, by: m.by && train.gears.indexOf(m.by), cell: g.cell, swing: train.swing, kind: KINDS[g.kind],
         };
       }),
       // The outline of the next gear, in the window, and how much of it is there.
@@ -1051,16 +1024,14 @@ export function gears(shell: Shell): Program {
   // ---- Drawing ----
 
   let lastClock = clock();
-  /** The tooth that last played, for a gear the drive has turned `turn` turns, and how brightly it still glows. Only one that is heard does. */
-  function struck(g: Gear, turn: number) {
-    const n = teethOf(g);
-    let [since, k] = [1, -1];
-    for (let i = 0; i < n; i++) {
-      const s = (((turn - place(n, i, train.swing)) % 1) + 1) % 1;
-      if (whole(g, i) && s < since) [since, k] = [s, i];
+  /** How far a gear the drive has turned `turn` turns has gone on since a tooth of it was last at its link, in turns, or -1 if it has none. */
+  function passed(g: Gear, turn: number) {
+    let since = -1;
+    for (let i = 0; i < teethOf(g); i++) if (whole(g, i)) {
+      const s = fract(turn - place(teethOf(g), i, train.swing));
+      if (since < 0 || s < since) since = s;
     }
-    if (calm || k < 0 || !settings.turning || parked(g) || !gains[g.kind + 2]) return { flash: 0, k: -1 };
-    return { flash: Math.exp(-seconds(since * BAR) * 7) * weight(n, k), k };
+    return since;
   }
 
   // ---- The readout ----
@@ -1083,29 +1054,26 @@ export function gears(shell: Shell): Program {
     const key = [...held.values()].at(-1);
     if (key) return key.sound === SOUNDS.indexOf('bass') || key.sound === SOUNDS.indexOf('keys') ? keys.spell(key.pitch) : SOUND_NAMES[key.sound];
     const h = [...hands.values()].at(-1);
-    if (h?.has === 'dial') return setAt(h.gear);
     if (h?.has === 'edge') return `${named(h.gear)} · ${sized(h.gear)} · out for more, in for fewer`;
     if (h?.has === 'teeth') return h.there ? 'Putting teeth back' : 'Snapping teeth off';
     if (chosen) {
       const g = chosen.gear;
       if (chooserHover) return g ? `Make the ${called(g)} a ${KIND_NAMES[chooserHover].toLowerCase()}` : `Put on a ${KIND_NAMES[chooserHover].toLowerCase()}`;
-      return g ? `What the ${called(g)} becomes` : 'Choose a gear to put on';
+      return g ? (stepped(g) ? `Choose a ${stepWhat(g)} for the ${called(g)}, or another gear` : `What the ${called(g)} becomes`) : 'Choose a gear to put on';
     }
     if (signed) {
       const g = signed.gear;
       if (signed.what === 'off') return `Take the ${called(g)} off`;
-      return `${named(g)} · click to make it another kind`;
+      return `${stepped(g) ? setAt(g) : named(g)} · click to change ${stepped(g) ? `its ${stepWhat(g)}` : 'it'}`;
     }
     if (!hover || !hoverAt) {
       const still = train.gears.find((g) => g.held);
-      if (still) return `${named(still)} stopped · ${finger ? 'tap' : 'click'} its middle, or anywhere off it, to start it`;
+      if (still) return `${named(still)} stopped · ${finger ? 'tap' : 'click'} anywhere off it to start it`;
       return asked && train.gears.length ? 'Click to add a gear here' : coach();
     }
     const g = hover.gear;
     const name = named(g);
     if (hover.part === 'edge') return `${name} · ${sized(g)} · drag out or in to change its rhythm`;
-    if (hover.part === 'dial')
-      return g.held ? `${setAt(g)} · turn the dial to change its ${dialWhat(g)}, or ${finger ? 'tap' : 'click'} it to start the ${called(g)}` : `${finger ? 'Tap' : 'Click'} to stop the ${called(g)} · scroll on its dial to change its ${dialWhat(g)}`;
     if (hover.part === 'tooth') return `${name} on ${counted(teethOf(g), hover.k)} · ${finger ? 'tap' : 'click'} to ${whole(g, hover.k) ? 'snap it off' : 'put it back'}`;
     const press = finger ? 'tap' : 'click';
     if (g.held) return `${name} stopped · ${press} here to start it`;
@@ -1211,8 +1179,8 @@ export function gears(shell: Shell): Program {
       S = U * zoom;
       const looks: GearLook[] = [];
       const floats: GearLook[] = [];
-      const jewels: GearLook[] = [];
-      const seen = (g: Gear) => (gains[g.kind + 2] ? 1 : 0.4) * (pointed !== undefined && pointed !== g.kind ? 0.55 : 1) * (signed && signed.gear !== g ? 0.8 : 1);
+      const tickers: GearLook[] = [];
+      const seen = (g: Gear) => (gains[g.kind + 2] ? 1 : 0.4) * (pointed !== undefined && pointed !== g.kind ? 0.55 : 1);
       // While a gear is stopped, it is lifted into the light, and all the rest goes dark.
       const benched = train.gears.some((g) => g.held);
       dusk = towards(dusk, +benched, 10);
@@ -1252,7 +1220,7 @@ export function gears(shell: Shell): Program {
       };
       const pitch = (g: Gear) => ({ x: motion(g).x, y: motion(g).y, p: motion(g).r - PITCH * S, n: FINE[g.size] });
       const stands = joints.map((j) => ({ j, L: between(pitch(j.a), pitch(j.b), j.lam, j.side) }));
-      /** Where each gear is struck: on a link, how far that reaches towards it, and how nearly the gear is turned to it. */
+      /** Where each gear is struck: on a link, how far that reaches towards it, and how much of it is there. */
       const marks = new Map<Gear, { L: { x: number; y: number }; r: number; there: number }>();
       train.gears.forEach((g, i) => {
         const m = motion(g);
@@ -1348,45 +1316,38 @@ export function gears(shell: Shell): Program {
       train.gears.forEach((g, i) => {
         const m = motion(g);
         const d = drawn(g);
-        const h = [...hands.values()].find((h) => (h.has === 'edge' || h.has === 'dial') && h.gear === g);
+        const h = [...hands.values()].find((h) => h.has === 'edge' && h.gear === g);
         const on = !hands.size && !chosen && hover?.gear === g ? hover : undefined;
-        const hit = struck(g, m.turn - (m.strike ?? 0));
         const age = now - m.grew;
         if (m.grow >= 0 && age > 0.4) m.grow = -1;
         // A hand on it shows a faint collar round it, where to take hold to size it; near its edge, or pulling it, the collar
         // brightens, with the sizes either side of it.
         const sizing = h?.has === 'edge' || on?.part === 'edge';
         const ghost = (i: number) => (sizing && i >= 0 && i < RADII.length ? RADII[i] * d.u : 0);
-        const collar = sizing ? 1 : on ? 0.4 : 0;
-        // Its dial's pointer springs to where it is set, a little way towards a hand turning it, and clicks over to the next.
-        const [low, high] = steps(kindOf(g), bass, keys);
-        const turning = h?.has === 'dial' ? h : undefined;
-        const set = g.step - low + (turning ? 0.3 * Math.max(-0.5, Math.min(0.5, turning.acc - (g.step - turning.from))) : 0);
-        if (calm) m.dial = set;
-        for (let t = step; t > 0 && !calm; t -= 1 / 120) {
-          const dt = Math.min(t, 1 / 120);
-          m.dialV += ((set - m.dial) * 900 - m.dialV * 36) * dt;
-          m.dial += m.dialV * dt;
-        }
+        const collar = sizing ? 1 : on || (signed?.gear === g && !chosen) ? 0.4 : 0;
         const look: GearLook = {
           x: d.x, y: d.y, r: d.r, kind: g.kind, turn: m.turn, teeth: teethOf(g), there: seen(g) * smooth((now - m.born) / 0.25 + 0.2),
           cut: g.snapped[g.size], over: on?.part === 'tooth' ? on.k : -1, ring: collar ? d.r + 12 * d.u : 0, hand: h ? 2 : on || signed?.gear === g || chosen?.gear === g ? 1 : 0, colour: TINTS[g.kind],
-          flash: hit.flash, struck: hit.k, grow: m.grow, age, unit: d.u, style: 0,
+          grow: m.grow, age, unit: d.u, style: 0,
           changed: now - m.changedAt < 0.6 ? m.changed : -1, since: now - m.changedAt, held: m.still, bigger: ghost(g.size + 1), smaller: ghost(g.size - 1),
           fine: FINE[g.size], collar, light: dim + (1 + 0.15 * dusk - dim) * Math.min(1, m.float),
-          float: 0, dial: high > low ? high - low + 1 : 0, pointer: m.dial, knob: turning ? 2 : on?.part === 'dial' ? 1 : 0, skew: 0,
+          float: 0, pointer: 0, knob: 0, skew: 0,
         };
-        // Where it is struck, a jewel stands still on the link while the wheels turn under it, and lights up with each tooth.
+        // Where it is struck, a sprung steel finger on the link's axle reaches in among its teeth. Each flicks it as it plays.
         const mark = marks.get(g);
         if (mark) {
-          const a = 2 * Math.PI * dirOf(mark.L, m);
-          const r = mark.r - Math.min(MARK * S, 0.45 * mark.r);
-          jewels.push({ ...PLAIN, x: mark.L.x + Math.sin(a) * r, y: mark.L.y - Math.cos(a) * r, r: 7 * S, there: mark.there * (g.held ? 0.5 : 1), colour: TINTS[g.kind], flash: hit.flash, unit: S, style: 7, fine: 0, light: dim });
+          const clear = mark.r - PITCH * S;
+          const long = Math.max(SHORTEST * S, clear + CATCHES * S);
+          // Taken from when a tooth first touches it, a little before it is there.
+          const [round, half] = [2 * Math.PI * m.r, HALF * S];
+          const since = passed(g, m.turn - (m.strike ?? 0) + half / round);
+          const flick = calm || since < 0 || m.float > 0 ? LEAN : ticker(long, clear, since * round - half, settings.turning ? round / seconds(BAR) : 0, S);
+          tickers.push({ ...PLAIN, x: mark.L.x, y: mark.L.y, r: long, pointer: dirOf(mark.L, m) - flick / (2 * Math.PI), there: mark.there, unit: S, style: 7, fine: 0, light: dim });
         }
         if (m.float < 0.001) return looks.push(look);
         // Lifted, it is drawn over everything, and its shadow breathes as it hovers; its axle stays on the bench.
         floats.push({ ...look, style: 3, float: m.float * (calm ? 1 : 1 - 0.08 * Math.sin(now * 1.7 + i * 1.9)) });
-        looks.push({ ...look, x: m.x, y: m.y, r: m.r, unit: S, style: 2, ring: 0, bigger: 0, smaller: 0, dial: 0, light: dim });
+        looks.push({ ...look, x: m.x, y: m.y, r: m.r, unit: S, style: 2, ring: 0, bigger: 0, smaller: 0, light: dim });
       });
       if (ghosted)
         looks.push({ ...PLAIN, x: next.x, y: next.y, r: next.r * S, turn: turns, teeth: chooserHover ? FRESH[chooserHover].size : 8, there: ghosted.there, hand: ghosted.hand, unit: S, style: 4, fine: FINE[next.size] });
@@ -1408,29 +1369,30 @@ export function gears(shell: Shell): Program {
         fallen.push({ x: c.x, y: c.y, angle: c.angle, unit: c.unit * (1 - 0.25 * age), kind: c.kind, there: 1 - smooth((age - 0.3) / 0.4) });
       }
       drawnLinks = wheels;
-      scene.draw(dt, train.swing, dusk, looks, floats, fallen, wheels, jewels);
+      scene.draw(dt, train.swing, dusk, looks, floats, fallen, wheels, tickers);
 
       const { scale } = even.frame();
       signsEl.classList.toggle('dusk', benched);
-      // Many gears are small, and their names with them.
-      signsEl.classList.toggle('many', S * scale < 0.55 && !narrow);
       addButton.hidden = benched || train.gears.length >= MOST;
-      hang();
       const up = train.gears.find((g) => g.held);
       for (const [g, sign] of signs) {
         const m = motion(g);
         const d = drawn(g);
-        // By its rim, wherever it is drawn.
-        m.sign = calm || !m.sign ? { ...m.hang! } : { x: towards(m.sign.x, m.hang!.x), y: towards(m.sign.y, m.hang!.y) };
-        const { x, y } = even.shown(d.x + m.sign.x * d.u, d.y + m.sign.y * d.u);
-        const [w, h] = [sign.el.offsetWidth, sign.el.offsetHeight];
-        const [left, top] = [x - w / 2, y - h / 2];
+        // In its hub, wherever it is drawn.
+        const { x, y } = even.shown(d.x, d.y);
+        const half = boss(d.r, d.u) * scale;
+        const [left, top] = [x - half, y - half];
         // While another is lifted, a press on this one's name is one off that, and it does not show over it.
         sign.el.inert = !!up && up !== g;
         const over = up && up !== g ? drawn(up) : undefined;
         const mid = over && even.shown(over.x, over.y);
-        sign.el.classList.toggle('under', !!mid && Math.hypot(Math.max(0, Math.abs(mid.x - x) - w / 2), Math.max(0, Math.abs(mid.y - y) - h / 2)) < (over!.r + 14 * over!.u) * scale);
+        sign.el.classList.toggle('under', !!mid && Math.hypot(mid.x - x, mid.y - y) < (over!.r + 14 * over!.u) * scale + half);
         sign.el.style.translate = `${left.toFixed(1)}px ${top.toFixed(1)}px`;
+        sign.el.style.setProperty('--hub', `${(2 * half).toFixed(1)}px`);
+        // Its × is on its rim, up to the right, while a hand is on it.
+        const out = half + Math.max((d.r - 49 * d.u) * scale, half + 11) * Math.SQRT1_2;
+        sign.off.style.translate = `${out.toFixed(1)}px ${(2 * half - out).toFixed(1)}px`;
+        sign.el.classList.toggle('near', g.held || (!hands.size && !chosen && (hover?.gear === g || signed?.gear === g)));
         sign.el.classList.toggle('off', !gains[g.kind + 2]);
         sign.el.classList.toggle('held', g.held);
         // A stopped gear, once it has come to rest, has its four beats numbered round it, inside its rim.
@@ -1440,16 +1402,10 @@ export function gears(shell: Shell): Program {
           sign.beats.forEach((b, i) => {
             const a = angleOf(4, i, m.turn, 0) * 2 * Math.PI;
             // On the web, clear of the hub and of the teeth.
-            const r = Math.max(d.r - 66 * d.u, (boss(d.r, d.u, stepped(g)) + d.r - 49 * d.u) / 2);
+            const r = Math.max(d.r - 66 * d.u, (boss(d.r, d.u) + d.r - 49 * d.u) / 2);
             const p = even.shown(d.x + Math.sin(a) * r, d.y - Math.cos(a) * r);
             b.style.translate = `${(p.x - left).toFixed(1)}px ${(p.y - top).toFixed(1)}px`;
           });
-        if (stepped(g)) {
-          const c = even.shown(d.x, d.y);
-          const size = 2 * boss(d.r, d.u, true) * scale;
-          sign.dial.style.translate = `${(c.x - left - size / 2).toFixed(1)}px ${(c.y - top - size / 2).toFixed(1)}px`;
-          sign.dial.style.width = sign.dial.style.height = `${size.toFixed(1)}px`;
-        }
       }
       const a = even.shown(next.x, next.y);
       const size = 2 * next.r * S * scale;
