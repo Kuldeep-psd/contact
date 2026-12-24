@@ -1,8 +1,9 @@
+import { EXTRAS, extras } from '../src/gears/extras';
 import { expect, test } from 'vitest';
 import { BeadsEngine } from '../src/beads/engine';
 import type { BeadsEvent } from '../src/beads/events';
 import { GearsEngine } from '../src/gears/engine';
-import { KINDS, KITS, SOUNDS, type GearsEvent, type GearsParams } from '../src/gears/events';
+import { KINDS, KITS, SOUNDS, type GearsEvent, type GearsParams, type Kit } from '../src/gears/events';
 import { force } from '../src/gears/kits';
 import { apart, cellsFor, closed, compact, fineOf, LARGEST, layout, linksAt, nearest as nearestPlace, onward, PITCH, places, type Cell, type Cluster, type Item } from '../src/gears/cluster';
 import { HALF, LEAN, boss, lifted, partAt, shorter, ticker, turned } from '../src/gears/float';
@@ -18,7 +19,7 @@ import { Tuning } from '../src/tuning';
 import { db, mag, REVERB, rms, SR } from './helpers';
 
 type Timed = [number, GearsEvent];
-const [KICK, SNARE, HAT, CLAP, RIM, SHAKER, BASS, KEYS] = SOUNDS.map((_, i) => i);
+const [KICK, SNARE, HAT, CLAP, RIM, SHAKER, BASS, KEYS, , BELL] = SOUNDS.map((_, i) => i);
 let ids = 0;
 const hit = (time: number, sound: number, more: object = {}): GearsEvent => ({ type: 'hit', id: ++ids, time, sound, pitch: 0, vel: 0.8, length: 0.2, x: 0.5, ...more });
 const top = (x: Float32Array) => x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
@@ -115,6 +116,33 @@ test('a snapped tooth is a rest, and comes back when put back', () => {
   expect([train.rings(one, 0), train.rings(two, 1)]).toEqual([BAR / 2, BAR / 2]);
   two.held = true;
   expect(train.rings(one, 0)).toBe(BAR);
+});
+
+test('a gear can play in every other bar, and what it rings for knows it', () => {
+  const train = new Train();
+  const one = train.add(5, 2, 0b10, -1e-9)!;
+  const two = train.add(5, 2, 0b10, -1e-9)!;
+  one.bars = 1;
+  two.bars = 2;
+  const heard: [number, number][] = [];
+  train.due(16 - 1e-6, (g, _k, beat) => heard.push([train.gears.indexOf(g), Math.round(beat)]));
+  expect(heard).toEqual([[0, 0], [0, 8], [1, 4], [1, 12]]);
+  expect(train.gap(one, 0)).toBe(2 * BAR);
+  expect(train.rings(one, 0, 0)).toBe(BAR);
+  one.snapped[one.size] = 0;
+  expect([train.gap(one, 0), train.gap(one, 1)]).toEqual([BAR / 2, BAR * 1.5]);
+});
+
+test('the pack is there, each of it in range and none of it silent', () => {
+  const pack = extras(48000);
+  expect(pack).toHaveLength(EXTRAS.length);
+  for (const [i, bit] of pack.entries()) {
+    expect(bit.every(Number.isFinite), EXTRAS[i]).toBe(true);
+    const most = bit.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
+    expect(most, EXTRAS[i]).toBeGreaterThan(0.4);
+    expect(most, EXTRAS[i]).toBeLessThanOrEqual(1.0001);
+    expect(Math.abs(bit.at(-1)!)).toBeLessThan(0.02);
+  }
 });
 
 test('a gear made bigger or smaller keeps its groove, and is as it was when it comes back to a size', () => {
@@ -727,7 +755,7 @@ test('the keys play in tune', () => {
 
 test('every sound starts without a click and ends in silence', () => {
   for (const kit of KITS.keys()) for (let sound = 0; sound < SOUNDS.length; sound++) {
-    const { layers, e } = render(4, [[0, hit(0.1, sound, { pitch: sound === BASS ? 33 : sound === KEYS ? 60 : 0, length: 0.5, source: 2, kit })]], { space: 0 });
+    const { layers, e } = render(4, [[0, hit(0.1, sound, { pitch: sound === BASS ? 33 : sound === KEYS ? 60 : sound === BELL ? 66 : 0, length: 0.5, source: 2, kit })]], { space: 0 });
     const x = own(layers, 2);
     // Nothing before it, and it rises from next to nothing.
     expect(top(x.slice(0, 0.1 * SR))).toBe(0);
@@ -739,7 +767,7 @@ test('every sound starts without a click and ends in silence', () => {
 
 test('a hit starts at its own level wherever in a block it falls, and an 808 that slides does not jump', () => {
   for (let sound = 0; sound < SOUNDS.length; sound++) {
-    const peak = (n: number) => top(own(render(0.5, [[0, hit(n / SR, sound, { pitch: sound === BASS ? 38 : sound === KEYS ? 62 : 0, length: 0.4, source: 2 })]], { space: 0 }).layers, 2));
+    const peak = (n: number) => top(own(render(0.5, [[0, hit(n / SR, sound, { pitch: sound === BASS ? 38 : sound === KEYS ? 62 : sound === BELL ? 66 : 0, length: 0.4, source: 2 })]], { space: 0 }).layers, 2));
     // Noise differs a little from one start to another.
     expect(Math.abs(db(peak(0) / peak(100))), SOUNDS[sound]).toBeLessThan(1.5);
   }
@@ -790,12 +818,21 @@ test('Heavy plays one bell to a chord, evens its drums out, and its 808 is heard
     expect(force('classic', 'kick', w)).toBe(w);
     expect(force('heavy', 'kick', w)).toBeCloseTo(Math.max(w, 0.9), 9);
   }
+  const HEAVY = KITS.indexOf('heavy');
   const low = (kit: number, kick = false) => own(render(0.6, [[0, hit(0, BASS, { pitch: 30, length: 1, source: 6, kit })], ...(kick ? [[0, hit(0.3, KICK, { source: 2, kit })] as Timed] : [])], { space: 0 }).layers, 6);
   const highs = (x: Float32Array) => [7, 9, 11].reduce((a, k) => a + mag(x, 0.1 * SR, 0.2 * SR, hz(30) * k), 0);
-  expect(db(highs(low(1)) / highs(low(0)))).toBeGreaterThan(6);
+  expect(db(highs(low(HEAVY)) / highs(low(0)))).toBeGreaterThan(6);
   const under = (kit: number) => db(rms(low(kit, true), 0.31 * SR, 0.36 * SR) / rms(low(kit), 0.31 * SR, 0.36 * SR));
   expect(under(0)).toBeCloseTo(0, 9);
-  expect(under(1)).toBeLessThan(-3);
+  expect(under(HEAVY)).toBeLessThan(-3);
+});
+
+test('Crunchy stops a chord at the seventh and cuts it short, and Dark holds three notes that rise slowly', () => {
+  const t = (octave: number) => new Tuning({ key: 'A', scale: 'minor', octave, temperament: 'equal' });
+  expect([undefined, 'crunchy', 'dark'].map((kit) => sounds('keys', 0, t(1), t(3), kit as Kit).length)).toEqual([4, 4, 3]);
+  const at = (kit: Kit, from: number, to: number) => rms(own(render(1.4, [[0, hit(0, KEYS, { pitch: 57, length: 1, source: 7, kit: KITS.indexOf(kit) })]], { space: 0 }).layers, 7), from * SR, to * SR);
+  expect(at('crunchy', 0.45, 0.6)).toBeLessThan(at('crunchy', 0.1, 0.25) / 30);
+  expect(at('dark', 0, 0.05)).toBeLessThan(at('dark', 0.4, 0.6) / 3);
 });
 
 test('the opening is about as loud as Beads, and nothing is lost to the limiter', () => {

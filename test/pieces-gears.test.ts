@@ -8,12 +8,13 @@ import { MOST, SIZES, Train } from '../src/gears/train';
 import { Tuning } from '../src/tuning';
 
 const PROGRAMS = { grass: 1, ice: 1, silk: 1, beads: 1, ink: 1, gears: 1, tape: 1, wire: 1 };
-type Saved = { kind: Kind; teeth: number; snapped: number[]; step?: number; stopped?: boolean };
-const SLUGS = ['boom-bap', 'lo-fi', 'half-time', 'ambient', 'broken', 'trap'];
+type Saved = { kind: Kind; teeth: number; snapped: number[]; step?: number; bars?: number; stopped?: boolean };
+const SLUGS = ['boom-bap', 'lo-fi', 'half-time', 'ambient', 'broken', 'trap', 'crates', 'memphis', 'jersey', 'drill'];
+const KIT: Record<string, Kit> = { trap: 'heavy', crates: 'crunchy', memphis: 'dark', jersey: 'heavy', drill: 'heavy' };
 const open = (slug: string, stage: 'wide' | 'tall') => read(readFileSync(`public/pieces/gears/${slug}.${stage}.contact`, 'utf8'), PROGRAMS);
 const gearsOf = (slug: string) => (open(slug, 'wide').kept as { gears: Saved[] }).gears;
 
-/** One bar of a piece as the program plays it: every sound each gear makes, and whether a pitch is in the piece's key. */
+/** Two bars of a piece as the program plays it: every sound each gear makes, and whether a pitch is in the piece's key. */
 function bar(slug: string) {
   const settings = open(slug, 'wide').settings as Settings;
   const [bass, keys] = [1, 3].map((octave) => new Tuning({ ...settings, octave }));
@@ -22,9 +23,10 @@ function bar(slug: string) {
   for (const s of gearsOf(slug)) {
     const g = train.add(KINDS.indexOf(s.kind), s.teeth, s.snapped[SIZES.indexOf(s.teeth)], -1e-9, s.step ?? 0)!;
     g.held = s.stopped === true;
+    g.bars = s.bars ?? 0;
   }
   const hits: { gear: number; beat: number; sound: string; pitch: number }[] = [];
-  train.due(4 - 1e-9, (g, _k, beat) => {
+  train.due(8 - 1e-9, (g, _k, beat) => {
     for (const { sound, pitch } of sounds(KINDS[g.kind], g.step, bass, keys, (open(slug, 'wide').kept as { kit?: Kit }).kit)) hits.push({ gear: train.gears.indexOf(g), beat, sound: SOUNDS[sound], pitch });
   });
   const scale = Array.from({ length: keys.size }, (_, i) => Math.round(keys.note(i).pitch) % 12);
@@ -40,7 +42,7 @@ for (const slug of SLUGS)
       // The set of sounds is not set in the panel, so it comes along with the gears.
       expect(fit(a.settings, DEFAULTS, GROUPS)).toEqual({ ...a.settings, kit: DEFAULTS.kit });
       const { gears, kit } = a.kept as { gears: Saved[]; kit?: Kit };
-      expect(kit).toBe(slug === 'trap' ? 'heavy' : undefined);
+      expect(kit).toBe(KIT[slug]);
       expect(gears.length).toBeGreaterThan(0);
       expect(gears.length).toBeLessThanOrEqual(MOST);
       for (const g of gears) {
@@ -62,7 +64,7 @@ for (const slug of SLUGS)
     const gears = gearsOf(slug);
     const { hits, inKey } = bar(slug);
     gears.forEach((g, i) => expect(hits.some((h) => h.gear === i), `gear ${i}`).toBe(g.stopped !== true));
-    for (const h of hits) if (h.sound === 'bass' || h.sound === 'keys') expect(inKey(h.pitch), `${h.sound} ${h.pitch}`).toBe(true);
+    for (const h of hits) if (h.sound === 'bass' || h.sound === 'keys' || h.sound === 'bell') expect(inKey(h.pitch), `${h.sound} ${h.pitch}`).toBe(true);
     const first = new Map<string, number>();
     for (const h of hits) {
       const same = `${h.beat.toFixed(4)} ${h.sound} ${h.pitch}`;

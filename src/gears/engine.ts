@@ -3,15 +3,16 @@ import { LAYERS, SOURCES, type Instrument, type Sounder } from '../synth/instrum
 import { Reverb } from '../synth/reverb';
 import { CHUNK } from '../synth/voice';
 import { GEARS_SOUND, KITS, SOUNDS, type GearsEvent, type GearsParams } from './events';
+import { extras } from './extras';
 import { MAKES } from './kits';
 
 type Hit = Extract<GearsEvent, { type: 'hit' }>;
 
-const [KICK, SNARE, HAT, CLAP, RIM, SHAKER, BASS, KEYS, TICK] = SOUNDS.map((_, i) => i);
+const [KICK, SNARE, HAT, CLAP, RIM, SHAKER, BASS, KEYS, TICK, BELL, EXTRA] = SOUNDS.map((_, i) => i);
 /** Which part of the sound each is shown in: kick, snare and perc, hats, bass and keys. The room is the fifth. */
-const LAYER = [0, 1, 2, 1, 1, 2, 3, 3, 1];
+const LAYER = [0, 1, 2, 1, 1, 2, 3, 3, 1, 1, 1];
 /** How far from the middle each may be heard. The low end stays in the middle, as it is mixed. */
-const WIDTH = [0, 0.12, 0.55, 0.3, 0.5, 0.7, 0, 0.45, 0.5];
+const WIDTH = [0, 0.12, 0.55, 0.3, 0.5, 0.7, 0, 0.45, 0.5, 0.4, 0.4];
 /** The six square waves of an 808's hats, in Hz. */
 const METAL = [205.3, 304.4, 369.6, 522.7, 540, 800];
 
@@ -151,10 +152,16 @@ class Voice implements Sounder {
   make = MAKES.classic;
   /** Samples from one strike of a roll to the next, or 0. */
   private roll = 0;
+  /** What a gritty drum last held, and how near it is to looking again. */
+  private held = 0;
+  private look = 1;
   /** How far it was let through for the kick, at the end of the last chunk. */
   private way = 1;
 
-  constructor(private readonly sr: number) {
+  /** Which of the pack it plays. */
+  bit = 0;
+
+  constructor(private readonly sr: number, private readonly pack: Float32Array[]) {
     this.hpK = 1 - Math.exp((-TAU * 1800) / sr);
     this.lpK = 1 - Math.exp((-TAU * 150) / sr);
   }
@@ -170,7 +177,9 @@ class Voice implements Sounder {
     const vel = clamp(e.vel * (1 + 0.05 * noise.next()), 0.05, 1);
     const tune = 2 ** (clamp(e.pitch, -24, 24) / 12);
     Object.assign(this, { active: true, ending: false, id: e.id, sound, vel, source: e.source ?? 0, pitch: e.pitch, x: clamp(e.x, 0, 1), from, t: 0, fade: 1, gain: level * vel * this.strength(sound), tone: p.tone });
-    this.stop = held ? 0 : Math.max(0.02, e.length) * sr;
+    this.stop = held ? 0 : clamp(e.length, 0.02, this.longest(sound)) * sr;
+    this.held = 0;
+    this.look = 1;
     this.ph = this.ph2 = 0;
     this.pe = 1;
     this.rise = 0;
@@ -261,6 +270,23 @@ class Voice implements Sounder {
         this.clickKeep = keep(0.016, sr);
         this.rising = 1 / (sr * make.keys.rise);
         this.release = keep(make.keys.fade, sr);
+        if (make.keys.saw) {
+          for (let k = 0; k < 3; k++) this.metal[k] = noise.next() * 0.5 + 0.5;
+          this.filter.set(500 + 1200 * p.tone, 0.7, sr);
+        }
+        break;
+      case EXTRA:
+        this.bit = clamp(Math.round(e.bit ?? 0), 0, this.pack.length - 1);
+        this.f = tune;
+        break;
+      case BELL:
+        this.f = hz(e.pitch);
+        for (let k = 0; k < 2; k++) this.metal[k] = noise.next() * 0.5 + 0.5;
+        this.filter.set(2640, 1.1, sr);
+        this.env = 0.6;
+        this.envKeep = keep(0.012, sr);
+        this.env2 = 0.4;
+        this.env2Keep = keep(0.09, sr);
         break;
       case TICK:
         this.f = 2500 * tune;
@@ -293,12 +319,16 @@ class Voice implements Sounder {
   again(e: Hit, held: boolean, p: GearsParams) {
     this.strike(clamp(e.vel, 0.05, 1), p);
     Object.assign(this, { id: e.id, pitch: e.pitch, to: hz(e.pitch + p.bend), ending: false, fade: 1 });
-    this.stop = held ? 0 : this.t + Math.max(0.02, e.length) * this.sr;
+    this.stop = held ? 0 : this.t + clamp(e.length, 0.02, this.longest(BASS)) * this.sr;
   }
 
   /** Whether a roll still has strikes to come. */
   get rolling() {
     return this.t < ROLL.length * this.roll;
+  }
+
+  private longest(sound: number) {
+    return (sound === BASS ? this.make.bass.most : sound === KEYS ? this.make.keys.most : undefined) ?? Infinity;
   }
 
   private strength(sound: number) {
@@ -356,6 +386,7 @@ class Voice implements Sounder {
           else this.env *= this.envKeep;
           const low = Math.sin(TAU * this.ph) * this.env;
           s = softclip(low * this.drive) / softclip(this.drive);
+          if (make.bass.over) s += (make.bass.over[0] * Math.sin(TAU * 2 * this.ph) + make.bass.over[1] * Math.sin(TAU * 3 * this.ph)) * this.env * this.env;
           if (make.bass.dirt) {
             const torn = softclip(low * 10);
             this.lp += this.lpK * (torn - this.lp);
@@ -435,6 +466,20 @@ class Voice implements Sounder {
         }
         case KEYS: {
           this.f += (this.to - this.f) * glide;
+          if (make.keys.saw) {
+            let saws = 0;
+            for (let k = 0; k < 3; k++) {
+              const dt = (this.f * (1 + (k - 1) * 0.0035)) / sr;
+              const p = (this.metal[k] + dt) % 1;
+              this.metal[k] = p;
+              saws += 2 * p - 1 - blep(p, dt);
+            }
+            this.filter.run(saws / 3);
+            this.env *= this.t >= this.stop ? this.release : this.envKeep;
+            s = this.filter.low * this.env * 1.7;
+            loud = this.env;
+            break;
+          }
           this.ph += this.f / sr;
           this.ph2 += (this.f * make.keys.ratio) / sr;
           const index = 0.15 + (0.5 + 1.5 * this.vel) * (0.55 + 0.9 * this.tone) * this.env2 * make.keys.index * clamp((sr * 0.45 - this.f) / (3 * this.f * make.keys.ratio), 0, 1);
@@ -449,6 +494,30 @@ class Voice implements Sounder {
           loud = this.env;
           break;
         }
+        case EXTRA: {
+          const bit = this.pack[this.bit];
+          const at = Math.floor(this.ph);
+          const [a, b] = [bit[at] ?? 0, bit[at + 1] ?? 0];
+          s = a + (b - a) * (this.ph - at);
+          this.ph += this.f;
+          loud = +(at < bit.length);
+          break;
+        }
+        case BELL: {
+          let sq = 0;
+          for (let k = 0; k < 2; k++) {
+            const dt = (this.f * (k ? 1.48 : 1)) / sr;
+            const p = (this.metal[k] + dt) % 1;
+            this.metal[k] = p;
+            sq += (p < 0.5 ? 1 : -1) + blep(p, dt) - blep(p < 0.5 ? p + 0.5 : p - 0.5, dt);
+          }
+          this.filter.run(sq * 0.5);
+          loud = this.env + this.env2;
+          s = (this.filter.band + 0.25 * this.filter.low) * loud * 1.5;
+          this.env *= this.envKeep;
+          this.env2 *= this.env2Keep;
+          break;
+        }
         case TICK: {
           this.ph += this.f / sr;
           s = Math.sin(TAU * this.ph) * this.env;
@@ -457,12 +526,20 @@ class Voice implements Sounder {
           break;
         }
       }
+      if (make.grit && this.sound !== BASS && this.sound !== KEYS && this.sound !== TICK) {
+        this.look += make.grit[0] / sr;
+        if (this.look >= 1) {
+          this.look -= 1;
+          this.held = Math.round(s * make.grit[1]) / make.grit[1];
+        }
+        s = this.held;
+      }
       // An 808 rises inside its own envelope, from wherever the last note left it.
       out[i] = this.sound === BASS ? s : s * this.rise;
     }
     this.from = 0;
     // Wrapped, so that a phase never grows past what a float holds exactly.
-    this.ph %= 1;
+    if (this.sound !== EXTRA) this.ph %= 1;
     this.ph2 %= 1;
 
     if (this.ending) this.fade = Math.max(0, this.fade - CHUNK / (sr * CLOSE));
@@ -502,7 +579,7 @@ class Voice implements Sounder {
   }
 }
 /** How loud each is, against the others. */
-const GAIN = [0.32, 0.32, 0.22, 0.16, 0.18, 0.09, 0.2, 0.033, 0.009];
+const GAIN = [0.32, 0.32, 0.22, 0.16, 0.18, 0.09, 0.2, 0.033, 0.009, 0.2, 0.17];
 
 /** What the engine is doing right now, for display. */
 export interface GearsInside {
@@ -557,7 +634,8 @@ export class GearsEngine implements Instrument<GearsEvent> {
   private cutting = false;
 
   constructor(readonly sampleRate: number, reverb: BufferSource) {
-    this.voices = Array.from({ length: VOICES }, () => new Voice(sampleRate));
+    const pack = extras(sampleRate);
+    this.voices = Array.from({ length: VOICES }, () => new Voice(sampleRate, pack));
     this.reverb = new Reverb(reverb, sampleRate, CHUNK);
     this.master = new Master(sampleRate);
     this.slow = ease(0.05, sampleRate);
@@ -640,6 +718,8 @@ export class GearsEngine implements Instrument<GearsEvent> {
     if (ringing >= RINGING) quietest!.ending = true;
     // One hat closes the last, though only another roll cuts a roll short.
     if (sound === HAT) for (const v of this.voices) if (v.active && v.sound === HAT && v.source === source && (e.roll || !v.rolling)) v.ending = true;
+    // As on a sampler's pad, one of the pack played again starts over.
+    if (sound === EXTRA) for (const v of this.voices) if (v.active && v.sound === EXTRA && v.source === source && v.bit === (e.bit ?? 0)) v.ending = true;
     if (sound === KICK) this.kicked = Math.max(this.kicked, make.duck * level);
     free.start(e, from, held, level, this.p, this.noise, sound === BASS ? 1 - this.ducked : 1);
     return true;

@@ -12,8 +12,8 @@ uniform float uSwing;
 uniform vec2 uStage;
 // How big the parts are drawn: 1 on a wide stage, less on a phone's.
 uniform float uUnit;
-// How far the stage has turned from Classic's to Heavy's, 0 to 1.
-uniform float uHeavy;
+// How much the stage is Crunchy's, Heavy's and Dark's. What is left is Classic's.
+uniform vec3 uLook;
 // Not pow(x, 2.), which is undefined below 0.
 float sq(float x) { return x * x; }
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .103, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -27,8 +27,9 @@ const float TAU = 6.2831853;
 // Towards the lamp, which is high on the left: in the plane, and as it falls.
 const vec2 LIGHT = normalize(vec2(-.56, -.83));
 const vec3 KEY = normalize(vec3(-.36, -.55, .75));
-// Warm over Classic's bench, and cold over Heavy's.
-#define LAMP mix(vec3(1., .91, .78), vec3(.76, .88, 1.08), uHeavy)
+// Of each: a warm lamp, a low sun, a cold one, and a red one.
+vec3 each(vec3 classic, vec3 crunchy, vec3 heavy, vec3 dark) { return classic * (1. - uLook.x - uLook.y - uLook.z) + crunchy * uLook.x + heavy * uLook.y + dark * uLook.z; }
+#define LAMP each(vec3(1., .91, .78), vec3(1.06, .93, .66), vec3(.76, .88, 1.08), vec3(1.10, .76, .66))
 // Two shapes' overlap, with its corners rounded by k.
 float meet(float a, float b, float k) { vec2 v = max(vec2(a, b) + k, 0.); return length(v) + min(max(a, b) + k, 0.) - k; }
 // Two shapes joined, with a fillet of k where they meet.
@@ -42,13 +43,13 @@ float lamp(vec2 p) {
 }
 `;
 
-/** The metal each kind of gear is cut from: a gold kick, a copper snare, a pale hat, bronze for Perc, dark steel for the 808 and silver for the keys. */
+/** The metal each kind of gear is cut from: a gold kick, a copper snare, a pale hat, bronze for Perc, dark steel for the 808, silver for the keys, and for an Extra titanium turned violet by heat. */
 const METALS = /* glsl */ `
 vec3 metalOf(float kind) {
-  vec3 m = kind < .5 ? vec3(.86, .67, .38) : kind < 1.5 ? vec3(.80, .47, .33) : kind < 2.5 ? vec3(.88, .83, .68) : kind < 3.5 ? vec3(.60, .47, .33) : kind < 4.5 ? vec3(.33, .35, .39) : vec3(.76, .77, .79);
-  // Heavy's are the same metals blackened: darker and harder, their colour still there.
+  vec3 m = kind < .5 ? vec3(.86, .67, .38) : kind < 1.5 ? vec3(.80, .47, .33) : kind < 2.5 ? vec3(.88, .83, .68) : kind < 3.5 ? vec3(.60, .47, .33) : kind < 4.5 ? vec3(.33, .35, .39) : kind < 5.5 ? vec3(.76, .77, .79) : vec3(.50, .44, .72);
+  // The same metals each time: aged for Crunchy, blackened for Heavy and rusted for Dark, their colours still there.
   float grey = dot(m, vec3(.3, .55, .15));
-  return mix(m, mix(vec3(grey), m, .8) * vec3(.76, .8, .92), uHeavy);
+  return each(m, mix(vec3(grey), m, .72) * vec3(.98, .93, .76), mix(vec3(grey), m, .8) * vec3(.76, .8, .92), mix(vec3(grey), m, .85) * vec3(.90, .72, .70));
 }
 `;
 
@@ -57,8 +58,9 @@ void main() { gl_Position = vec4(position.xy, 0., 1.); }
 `;
 
 /**
- * What the gears stand on, falling away into the dark from the lamp's pool: a plain bench for Classic, and for Heavy a floor of
- * blackened steel, with a tread pressed into it. It stands still, so it is only drawn as it changes.
+ * What the gears stand on, falling away into the dark from the lamp's pool: a plain bench for Classic, the
+ * hammered green enamel of an old machine for Crunchy, for Heavy a floor of blackened steel with a tread pressed into it, and for
+ * Dark old brick under a red light. It stands still, so it is only drawn as it changes.
  */
 export const PLATE_FRAG = /* glsl */ `
 ${SHARED}
@@ -83,13 +85,57 @@ vec3 steel(vec2 p, float light) {
   c *= 1. - .5 * clamp(dot(slope, LIGHT), 0., 1.);
   return c + LAMP * .022 * sq(light);
 }
+// How high hammered paint stands: dimples of every size, their edges soft.
+float hammered(vec2 p) {
+  float near = 9.;
+  vec2 q = p / 11. + .25 * vec2(noise(p / 20.), noise(p / 20. + 40.)), i = floor(q);
+  for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) {
+    vec2 c = i + vec2(x, y);
+    near = min(near, length(c + .15 + .7 * vec2(hash(c), hash(c + 19.)) - q));
+  }
+  return smoothstep(0., .8, near);
+}
+vec3 enamel(vec2 p, float light) {
+  const float e = 1.;
+  vec2 slope = vec2(hammered(p + vec2(e, 0.)) - hammered(p - vec2(e, 0.)), hammered(p + vec2(0., e)) - hammered(p - vec2(0., e)));
+  float worn = noise(p / 170.) * .6 + noise(p / 40. + 5.) * .4;
+  vec3 c = mix(vec3(.060, .066, .055), vec3(.080, .086, .070), worn) * (.45 + 1.6 * light);
+  c *= 1. + .5 * dot(slope, -LIGHT) * (.3 + light);
+  c += LAMP * sq(max(0., -dot(slope, LIGHT))) * .3 * sq(light);
+  // Where it has been knocked, the bare metal shows, with a dark edge.
+  float knock = noise(p / 34. + 11.) * .62 + noise(p / 7.) * .38;
+  c = mix(c, c * .45, smoothstep(.805, .82, knock));
+  c = mix(c, vec3(.16, .145, .115) * (.3 + light), smoothstep(.825, .84, knock));
+  return c + LAMP * .02 * sq(light);
+}
+// How high brick stands, and which it is.
+vec3 brick(vec2 p) {
+  p += 2.5 * vec2(noise(p / 40.), noise(p / 40. + 9.));
+  float row = floor(p.y / 42.);
+  vec2 q = vec2(p.x / 112. + .5 * mod(row, 2.), p.y / 42.), f = (fract(q) - .5) * vec2(112., 42.);
+  float d = box(f, vec2(52.5, 17.5), 4.) + 2.2 * (noise(p / 6.) - .5);
+  return vec3((1. - smoothstep(-3., 1.5, d)) * (.85 + .15 * noise(p / 4.)), floor(q));
+}
+vec3 bricks(vec2 p, float light) {
+  const float e = 1.2;
+  vec3 b = brick(p);
+  vec2 slope = vec2(brick(p + vec2(e, 0.)).x - brick(p - vec2(e, 0.)).x, brick(p + vec2(0., e)).x - brick(p - vec2(0., e)).x);
+  float worn = noise(p / 60.) * .5 + noise(p / 9.) * .5;
+  vec3 c = mix(vec3(.022, .015, .016), mix(vec3(.060, .029, .027), vec3(.082, .038, .032), hash(b.yz)) * (.7 + .6 * worn), b.x);
+  c *= .35 + 1.7 * light;
+  c *= 1. + 1.1 * clamp(-dot(slope, LIGHT), -.6, 1.) * (.3 + light);
+  return c + LAMP * .02 * sq(light);
+}
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y * uRatio - gl_FragCoord.y) / uRatio + uFrom;
   float light = lamp(p);
   float cloud = noise(p / 300.) * .6 + noise(p / 70. + 7.) * .4;
   vec3 base = mix(vec3(.050, .047, .044), vec3(.064, .060, .056), cloud);
   vec3 c = base * (.5 + 1.3 * light) + vec3(1., .91, .78) * .03 * sq(light);
-  if (uHeavy > 0.) c = mix(c, steel(p, light), uHeavy);
+  c *= 1. - uLook.x - uLook.y - uLook.z;
+  if (uLook.x > 0.) c += enamel(p, light) * uLook.x;
+  if (uLook.y > 0.) c += steel(p, light) * uLook.y;
+  if (uLook.z > 0.) c += bricks(p, light) * uLook.z;
   colour = vec4(c + (hash(gl_FragCoord.xy) - .5) / 255., 1.);
 }
 `;
@@ -221,9 +267,9 @@ float gear(vec2 q, out float k, bool whole) {
   float band = wb.y - wb.x;
   if (band < 24. * U) return s;
   // Each kind its own way: three broad spokes for the kick, five for the snare, nine thin ones for the hat, six for Perc, seven
-  // for the keys, and the 808 a solid disc with seven holes drilled in it.
-  float n = vA.w < .5 ? 3. : vA.w < 1.5 ? 5. : vA.w < 2.5 ? 9. : vA.w < 3.5 ? 6. : 7.;
-  float spoke = vA.w < .5 ? 13. : vA.w > 1.5 && vA.w < 2.5 ? 2.6 : 5.;
+  // for the keys, four for an Extra, and the 808 a solid disc with seven holes drilled in it.
+  float n = vA.w < .5 ? 3. : vA.w < 1.5 ? 5. : vA.w < 2.5 ? 9. : vA.w < 3.5 ? 6. : vA.w < 5.5 ? 7. : 4.;
+  float spoke = vA.w < .5 ? 13. : vA.w > 1.5 && vA.w < 2.5 ? 2.6 : vA.w > 5.5 ? 9. : 5.;
   float a = (fract(u * n) - .5) * TAU / n;
   float mid = (wb.x + wb.y) * .5;
   if (vA.w > 3.5 && vA.w < 4.5) return max(s, min(band * .5 - 3. * U, mid * TAU / (2. * n) - 4. * U) - length(vec2(r * cos(a) - mid, r * sin(a))));
@@ -462,6 +508,10 @@ void main() {
       // The 808: a broad satin steel face.
       b = turnedTo(b, q, br * .48, STEEL * .9, px);
       b *= 1. - .3 * line(r, br * .34, px);
+    } else if (vA.w > 5.5) {
+      // An Extra: two plain steps down.
+      b = turnedTo(b, q, br * .52, metal * .8, px);
+      b = turnedTo(b, q, br * .3, metal * 1.15, px);
     } else {
       // The keys: a dark ring round a small bright face.
       b = turnedTo(b, q, br * .5, metal * .3, px);

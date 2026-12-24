@@ -12,12 +12,13 @@ import { axle, closed, compact, fineOf, layout, linksAt, nearest, onward, PITCH,
 import { KINDS, KITS, SOUNDS, type GearsEvent, type Kind, type Kit } from './events';
 import { boss, HALF, LEAN, lifted, partAt, shorter, ticker, turned, type Spot } from './float';
 import { force } from './kits';
+import { EXTRAS } from './extras';
 import { chord, columns, feeling, HATS, PERC, rung, sounds, steps, title } from './notes';
 import { pans } from './pan';
 import { Scene, type ChipLook, type GearLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { snapped, START } from './start';
-import { angleOf, BAR, MOST, place, SIZES, slotAt, teethOf, Train, weight, whole, type Gear } from './train';
+import { angleOf, BAR, MOST, place, plays, SIZES, slotAt, teethOf, Train, weight, whole, type Gear } from './train';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#gears canvas')!;
 const signsEl = document.getElementById('wheels')!;
@@ -83,7 +84,7 @@ const PLAIN: Omit<GearLook, 'x' | 'y' | 'r' | 'unit' | 'style' | 'fine'> = {
 const colour = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
 const TINTS = TRAIL_COLOURS.map(colour);
 /** What each of the engine's sounds is called, in the Sound panel. */
-const SOUND_NAMES = ['Kick', 'Snare', 'Hat', 'Clap', 'Rim', 'Shaker', '808', 'Keys', ''];
+const SOUND_NAMES = ['Kick', 'Snare', 'Hat', 'Clap', 'Rim', 'Shaker', '808', 'Keys', '', 'Bell', 'Extra'];
 /** How far a link's ticker reaches in past the tips of the teeth that flick it, and the shortest it is, before U. */
 const CATCHES = 18;
 const SHORTEST = 24;
@@ -93,14 +94,16 @@ const SIDE = 0.48;
 /** How dark everything but a lifted gear goes. */
 const DUSK = 0.7;
 /** One of a kind, in the middle of a sentence. */
-const ONE: Record<Kind, string> = { kick: 'a kick', snare: 'a snare', hat: 'a hat', perc: 'a clap', bass: 'an 808', keys: 'some keys' };
+const ONE: Record<Kind, string> = { kick: 'a kick', snare: 'a snare', hat: 'a hat', perc: 'a clap', bass: 'an 808', keys: 'some keys', extra: 'an extra' };
 /** What a kind is called. */
-const KIND_NAMES: Record<Kind, string> = { kick: 'Kick', snare: 'Snare', hat: 'Hat', perc: 'Perc', bass: '808', keys: 'Keys' };
+const KIND_NAMES: Record<Kind, string> = { kick: 'Kick', snare: 'Snare', hat: 'Hat', perc: 'Perc', bass: '808', keys: 'Keys', extra: 'Extra' };
+/** When a gear can play. */
+const BARS = ['Every bar', '1st bar', '2nd bar'];
 /** What each set of sounds is called, on its button, and like. */
-const KIT_NAMES: Record<Kit, [string, string]> = { classic: ['Classic', 'round and warm'], heavy: ['Heavy', 'hard and deep'] };
+const KIT_NAMES: Record<Kit, [string, string]> = { classic: ['Classic', 'round and warm'], crunchy: ['Crunchy', 'short and gritty'], heavy: ['Heavy', 'hard and deep'], dark: ['Dark', 'slow and worn'] };
 /** Teeth a new gear has, by what it is: four on the floor, a backbeat, eighths, a triplet shuffle, a bass on the beat, a chord on one and three. */
 const FRESH: Record<Kind, { size: number; teeth?: number[] }> = {
-  kick: { size: 4 }, snare: { size: 4, teeth: [1, 3] }, hat: { size: 8 }, perc: { size: 6 }, bass: { size: 4 }, keys: { size: 2 },
+  kick: { size: 4 }, snare: { size: 4, teeth: [1, 3] }, hat: { size: 8 }, perc: { size: 6 }, bass: { size: 4 }, keys: { size: 2 }, extra: { size: 4, teeth: [3] },
 };
 /** The same drums the General MIDI map puts on these notes, for a pad or a keyboard while a drum is chosen. */
 const PADS: Record<number, [Kind, number]> = {
@@ -169,9 +172,9 @@ export function gears(shell: Shell): Program {
     save(`${STORE}-taught`, learned);
   };
   const scene = new Scene(canvas, U);
-  /** How far the stage looks like Heavy's, 0 to 1. */
-  let heavy = +(settings.kit === 'heavy');
-  scene.look(heavy);
+  /** How much the stage looks like each set of sounds, as they are in KITS. */
+  const look = KITS.map((k) => +(k === settings.kit));
+  scene.look(look);
   const train = new Train();
   const hands = new Map<number, Hand>();
   const motions = new Map<Gear, Motion>();
@@ -214,8 +217,8 @@ export function gears(shell: Shell): Program {
   };
   const kindOf = (g: Gear) => KINDS[g.kind];
   const voice = (g: Gear) => sounds(kindOf(g), g.step, bass, keys, settings.kit);
-  /** What a gear is called: its kind, or for Perc which it is. */
-  const called = (g: Gear) => (kindOf(g) === 'perc' ? PERC[g.step] : KIND_NAMES[kindOf(g)]);
+  /** What a gear is called: its kind, or for Perc and Extra which it is. */
+  const called = (g: Gear) => (kindOf(g) === 'perc' ? PERC[g.step] : kindOf(g) === 'extra' ? EXTRAS[g.step] : KIND_NAMES[kindOf(g)]);
   /** The same in the middle of a sentence. */
   const lower = (g: Gear) => called(g).toLowerCase();
   /** For a screen reader, with a letter if there are others called the same (a number would read as part of "808"). */
@@ -226,6 +229,7 @@ export function gears(shell: Shell): Program {
   /** What a kind of gear at a step is set to: how it feels, "Sky" or "Dreamy", or its notes if note names are shown, "F1" or "Gm7". */
   const option = (kind: Kind, step: number) => {
     if (kind === 'perc') return PERC[step];
+    if (kind === 'extra') return EXTRAS[step];
     if (kind === 'hat') return HATS[step];
     if (kind !== 'bass' && kind !== 'keys') return KIND_NAMES[kind];
     // In a scale with fewer notes than it was set in, it plays the last there is.
@@ -267,22 +271,22 @@ export function gears(shell: Shell): Program {
   };
   const seconds = (beats: number) => (beats * 60) / tempo.bpm;
   /** Sends one sound. With no beat it is now. */
-  function send(sound: number, pitch: number, vel: number, length: number, x: number, source = 0, beat?: number, roll?: number) {
+  function send(sound: number, pitch: number, vel: number, length: number, x: number, source = 0, beat?: number, roll?: number, bit?: number) {
     const time = beat === undefined || !synth.running ? 0 : tempo.timeAt(beat);
     made[++ids % made.length] = sound;
-    const e: GearsEvent = { type: 'hit', id: ids, time, sound, pitch, vel, length, x, source, roll, kit: KITS.indexOf(settings.kit) };
+    const e: GearsEvent = { type: 'hit', id: ids, time, sound, pitch, vel, length, x, source, roll, bit, kit: KITS.indexOf(settings.kit) };
     if (!early()) synth.send(e);
     return ids;
   }
   /** A tooth is struck. Every gear of a kind plays through that kind's part. */
   function strike(g: Gear, k: number, beat: number) {
-    sound(g, vigour(g, k), kindOf(g) === 'keys' ? train.rings(g, k) : train.gap(g, k), g.kind + 2, beat);
+    sound(g, vigour(g, k), kindOf(g) === 'keys' ? train.rings(g, k, beat) : train.gap(g, k), g.kind + 2, beat);
   }
   const vigour = (g: Gear, k: number) => force(settings.kit, kindOf(g), weight(teethOf(g), k));
   /** Sends all that a gear plays at once, to ring for so many beats. */
   function sound(g: Gear, vel: number, beats: number, source?: number, beat?: number) {
     const { length, roll } = kindOf(g) === 'hat' ? rung(g.step, beats, teethOf(g), seconds(1)) : { length: seconds(beats) };
-    for (const { sound, pitch } of voice(g)) send(sound, pitch, vel, length, pan(g), source, beat, roll);
+    for (const { sound, pitch, bit } of voice(g)) send(sound, pitch, vel, length, pan(g), source, beat, roll, bit);
   }
   /** The click of a tooth breaking off or going back, or of a gear finding its next size. */
   const tick = (g: Gear | undefined, up = 0) => send(SOUNDS.indexOf('tick'), up, 0.8, 0.1, g ? pan(g) : 0.5);
@@ -420,6 +424,16 @@ export function gears(shell: Shell): Program {
     tell(setAt(g));
     shell.touched();
   }
+  /** Has a gear play in every bar, or in every other. */
+  function setBars(g: Gear, to: number) {
+    if (to === g.bars) return;
+    shell.note('bars', train.gears.indexOf(g), to);
+    g.bars = to;
+    redo(g.kind);
+    if (chosen?.gear === g) listOptions(g);
+    tell(`${called(g)} · ${BARS[to]}`);
+    shell.touched();
+  }
   function takeOff(g: Gear) {
     for (const [id, h] of hands) if (h.has === 'edge' && h.gear === g) hands.delete(id);
     // The place the chooser is open for may not be one without it.
@@ -475,7 +489,16 @@ export function gears(shell: Shell): Program {
   /** Over the kinds, while it is open for an 808, keys or Perc: every note, chord or sound it can be, to press. */
   const optionsEl = Object.assign(document.createElement('div'), { className: 'options', hidden: true });
   optionsEl.setAttribute('role', 'group');
-  chooserEl.append(optionsEl);
+  /** Under them, for any gear: whether it plays every bar, or only the first or the second of every two. */
+  const barsEl = Object.assign(document.createElement('div'), { className: 'options bars', hidden: true, ariaLabel: 'When it plays' });
+  barsEl.setAttribute('role', 'group');
+  BARS.forEach((textContent, i) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent });
+    b.setAttribute('role', 'menuitemradio');
+    b.onclick = () => chosen?.gear && setBars(chosen.gear, i);
+    barsEl.append(b);
+  });
+  chooserEl.append(optionsEl, barsEl);
   /** Whether a hand pressed one and is sliding along them. */
   let sliding = false;
   for (const up of ['pointerup', 'pointercancel']) addEventListener(up, () => {
@@ -492,6 +515,8 @@ export function gears(shell: Shell): Program {
     chooserEl.ariaLabel = `Change the ${lower(g)}`;
   }
   function listOptions(g?: Gear) {
+    barsEl.hidden = !g;
+    if (g) [...barsEl.children].forEach((b, i) => (b.ariaChecked = String(i === g.bars)));
     optionsEl.hidden = !g || !stepped(g);
     if (!g || !stepped(g)) return optionsEl.replaceChildren();
     const kind = kindOf(g);
@@ -535,13 +560,13 @@ export function gears(shell: Shell): Program {
     const paint = () => (img.src = scene.picture(look, 160));
     paint();
     paints.push(paint);
-    b.append(img, Object.assign(document.createElement('span'), { textContent: called({ kind: KINDS.indexOf(kind), step: 0 } as Gear) }));
+    b.append(img, Object.assign(document.createElement('span'), { textContent: kind === 'extra' ? 'Extra' : called({ kind: KINDS.indexOf(kind), step: 0 } as Gear) }));
     b.onpointerenter = () => (chooserHover = kind);
     b.onpointerleave = () => chooserHover === kind && (chooserHover = undefined);
     b.onclick = (e) => {
       const { gear: target, at } = chosen ?? {};
       // Made into one with notes, chords or sounds of its own, it stays open for them.
-      const more = target && kindOf(target) !== kind && ['bass', 'keys', 'perc', 'hat'].includes(kind);
+      const more = target && kindOf(target) !== kind && ['bass', 'keys', 'perc', 'hat', 'extra'].includes(kind);
       if (!more) choose(undefined);
       if (target) become(target, kind);
       else put(kind, at);
@@ -983,12 +1008,13 @@ export function gears(shell: Shell): Program {
   const drum = (kind: Kind) => kind !== 'bass' && kind !== 'keys';
   /** A drum played from the keys, tuned by `at`, 0..1 from low to high: Perc is a clap, a rim or a shaker by it. */
   const drumAt = (kind: Kind, at: number) => {
+    if (kind === 'extra') return sounds('extra', Math.floor(at * EXTRAS.length), bass, keys);
     const third = Math.min(2, Math.floor(at * 3));
     return kind === 'perc' ? sounds('perc', third, bass, keys).map((s) => ({ ...s, pitch: (at * 3 - third - 0.5) * 4 })) : sounds(kind, 0, bass, keys).map((s) => ({ ...s, pitch: (at - 0.5) * 6 }));
   };
   /** Plays sounds at once, held until the key comes up: an 808 or a chord fades then, and a hat closes. */
-  function play(key: string, all: { sound: number; pitch: number }[], vel: number, at: number) {
-    const ids = all.map(({ sound, pitch }) => send(sound, pitch, vel, 30, at));
+  function play(key: string, all: { sound: number; pitch: number; bit?: number }[], vel: number, at: number) {
+    const ids = all.map(({ sound, pitch, bit }) => send(sound, pitch, vel, 30, at, 0, undefined, undefined, bit));
     held.set(key, { ids, pitch: all[0].pitch, sound: all[0].sound });
   }
   const note = (kind: 'bass' | 'keys', pitch: number) => [{ sound: SOUNDS.indexOf(kind), pitch }];
@@ -1068,7 +1094,7 @@ export function gears(shell: Shell): Program {
         const [c, home] = [even.shown(d.x, d.y), even.shown(m.x, m.y)];
         return {
           x: c.x + view.left, y: c.y + view.top, r: d.r * scale, s: d.u * scale, home: { x: home.x + view.left, y: home.y + view.top, r: m.r * scale }, float: m.float,
-          hub: boss(d.r, d.u) * scale, step: g.step, teeth: teethOf(g), cut: g.snapped[g.size], held: g.held, turn: m.turn, strike: m.strike, by: m.by && train.gears.indexOf(m.by), cell: g.cell, swing: train.swing, kind: KINDS[g.kind],
+          hub: boss(d.r, d.u) * scale, step: g.step, teeth: teethOf(g), cut: g.snapped[g.size], held: g.held, bars: g.bars, turn: m.turn, strike: m.strike, by: m.by && train.gears.indexOf(m.by), cell: g.cell, swing: train.swing, kind: KINDS[g.kind],
         };
       }),
       // The outline of the next gear, in the window, and how much of it is there.
@@ -1151,6 +1177,7 @@ export function gears(shell: Shell): Program {
   return {
     acts: {
       step: (i: number, to: number) => train.gears[i] && setStep(train.gears[i], to),
+      bars: (i: number, to: number) => train.gears[i] && setBars(train.gears[i], to),
       aim: aimAt, shut, putBack,
     },
     settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, settles: 1,
@@ -1424,7 +1451,8 @@ export function gears(shell: Shell): Program {
           const long = Math.max(SHORTEST * S, clear + (CATCHES - less / 2) * S);
           const flick = calm || since < 0 || m.float > 0 ? LEAN : ticker(long, clear, since * round - half, round / seconds(BAR), S);
           // Taken off, it springs round to the side, away from this gear and from the one across the link, one ticker after another.
-          const off = settings.turning === now - swung < i * RIPPLE;
+          // It does so as well in a bar the gear sits out, and is back in time for its first tooth.
+          const off = settings.turning === now - swung < i * RIPPLE || (!g.held && !plays(g, Math.floor(m.turn + 0.04)));
           if (calm) m.away = +off;
           else {
             m.swing += ((+off - m.away) * 420 - m.swing * 24) * step;
@@ -1461,11 +1489,12 @@ export function gears(shell: Shell): Program {
       }
       drawnLinks = wheels;
       // Changing sounds, the stage turns from one to the other.
-      const full = +(settings.kit === 'heavy');
-      if (heavy !== full) {
-        heavy = calm ? full : full ? Math.min(1, heavy + dt / 0.6) : Math.max(0, heavy - dt / 0.6);
-        scene.look(heavy);
-        if (heavy === full) for (const paint of paints) paint();
+      const mine = KITS.indexOf(settings.kit);
+      if (look[mine] < 1) {
+        const k = calm ? 1 : Math.min(1, dt / 0.6);
+        look.forEach((w, i) => (look[i] = i === mine ? Math.min(1, w + k) : Math.max(0, w - k)));
+        scene.look(look);
+        if (look[mine] === 1) for (const paint of paints) paint();
       }
       scene.draw(dt, train.swing, dusk, looks, floats, fallen, wheels, tickers);
 
@@ -1536,7 +1565,7 @@ export function gears(shell: Shell): Program {
       kit: settings.kit,
       turning: settings.turning,
       gears: train.gears.map((g) => ({
-        kind: KINDS[g.kind], teeth: SIZES[g.size], snapped: [...g.snapped], ...(g.step ? { step: g.step } : {}), ...(g.held ? { stopped: true } : {}),
+        kind: KINDS[g.kind], teeth: SIZES[g.size], snapped: [...g.snapped], ...(g.step ? { step: g.step } : {}), ...(g.bars ? { bars: g.bars } : {}), ...(g.held ? { stopped: true } : {}),
         // Its cell in the honeycomb.
         ...(g.cell ? { cell: [...g.cell] } : {}),
       })),
@@ -1572,6 +1601,7 @@ export function gears(shell: Shell): Program {
         const [low, high] = steps(at, bass, keys);
         const g = train.add(KINDS.indexOf(at), SIZES[size], 0, beatNow(), count(s.step, low, high, 0))!;
         g.snapped = cut;
+        g.bars = count(s.bars, 0, 2, 0);
         // Only whole numbers mean anything here; what is no use for other reasons is laid out as if it were not there.
         if (Array.isArray(s.cell) && s.cell.length === 2 && s.cell.every(Number.isInteger)) g.cell = s.cell as unknown as Cell;
         // One is up at a time.

@@ -213,6 +213,8 @@ body[data-program='wire'] #readout.coach { font-size: 18px; color: var(--ink-sof
 #wire-instrument[data-instrument='sitar']::before { background: radial-gradient(circle at 35% 30%, #ffd9a0, #c4622c 55%, #5e2412); }
 #gears-kit::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; vertical-align: -1px; }
 #gears-kit[data-kit='classic']::before { background: radial-gradient(circle at 35% 30%, #ffe9b8, #d19a3c 50%, #6d4513); }
+#gears-kit[data-kit='crunchy']::before { background: radial-gradient(circle at 35% 30%, #dfe3b4, #7d8a52 50%, #333a20); }
+#gears-kit[data-kit='dark']::before { background: radial-gradient(circle at 35% 30%, #ffb09c, #a3322a 50%, #350c0b); }
 #gears-kit[data-kit='heavy']::before { background: radial-gradient(circle at 35% 30%, #dfe5f0, #5d6880 45%, #161a24); }
 #strum-kind::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; vertical-align: -1px; }
 #magnet-signs .mark { width: 26px; height: 26px; padding: 0; justify-content: center; border-radius: 50%; }
@@ -279,7 +281,7 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
 #wheels .add:focus-visible { opacity: 1; box-shadow: 0 0 0 3px #e3b86a !important; }
 /* What can be put on: small gears in their metals, on a dark card beside the outline. */
 #gear-chooser {
-  position: absolute; left: 0; top: 0; z-index: 3; display: grid; grid-template-columns: repeat(6, 88px); gap: 2px; padding: 8px;
+  position: absolute; left: 0; top: 0; z-index: 3; display: grid; grid-template-columns: repeat(7, 88px); gap: 2px; padding: 8px;
   border-radius: 16px; background: color-mix(in srgb, #141210 96%, transparent); box-shadow: 0 24px 60px #000c, 0 4px 14px #0009, 0 0 0 1px #ffffff16 inset;
   transition: opacity 0.16s, scale 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
@@ -300,6 +302,7 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
 #gear-chooser .options button { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px; height: 46px; padding: 0 4px; border-radius: 9px; font-size: 15px; letter-spacing: 0; color: var(--ink); background: #ffffff0d; white-space: nowrap; overflow: hidden; touch-action: none; transition: background 0.12s, color 0.12s, scale 0.12s; }
 /* Notes and chords: words side by side, on lines of about the same length if there are too many for one. */
 #gear-chooser .options.words { display: block; padding: 4px 0 10px; text-align: center; text-wrap: balance; }
+#gear-chooser .options.bars button { height: 34px; font-size: 13px; }
 #gear-chooser .options.words button { display: inline-flex; height: 38px; padding: 0 7px; font-size: 14px; background: none; }
 #gear-chooser .options button:hover, #gear-chooser .options button:focus-visible { background: #ffffff24; }
 #gear-chooser .options button:active { scale: 0.95; }

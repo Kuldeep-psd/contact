@@ -49,6 +49,8 @@ export interface Gear {
   snapped: number[];
   /** The step of the scale an 808 or keys plays, or which perc it is. */
   step: number;
+  /** Which bars it plays in: 0 every bar, 1 the first of every two, 2 the second. It turns in all of them. */
+  bars: number;
   /** Up to which beat its teeth have been sent. */
   until: number;
   /** Whether it is stopped, and the beat from which it plays again once started. */
@@ -57,6 +59,9 @@ export interface Gear {
   /** Its cell in the honeycomb the gears stand on; nothing until it is laid out. */
   cell?: Cell;
 }
+
+/** Whether a gear plays in a bar, counted from where the first began. */
+export const plays = (g: Gear, bar: number) => !g.bars || (((bar % 2) + 2) % 2) === g.bars - 1;
 
 /** Whether a tooth is there. */
 export const whole = (g: Gear, k: number) => !((g.snapped[g.size] >> k) & 1);
@@ -95,7 +100,7 @@ export class Train {
     if (this.gears.length >= MOST) return undefined;
     const size = Math.max(0, SIZES.indexOf(teeth));
     const snapped = SIZES.map((_, i) => (i === size ? cut : -1));
-    const g: Gear = { kind, size, snapped, step, until: beat, held: false, back };
+    const g: Gear = { kind, size, snapped, step, bars: 0, until: beat, held: false, back };
     this.gears.push(g);
     return g;
   }
@@ -115,34 +120,37 @@ export class Train {
   teeth(g: Gear, from: number, to: number) {
     const teeth = teethOf(g);
     const out: { k: number; beat: number }[] = [];
-    for (let bar = Math.floor(this.turns(from)) - 1; this.origin + bar * BAR <= to; bar++)
+    for (let bar = Math.floor(this.turns(from)) - 1; this.origin + bar * BAR <= to; bar++) {
+      if (!plays(g, bar)) continue;
       for (let k = 0; k < teeth; k++) {
         const beat = this.origin + (bar + place(teeth, k, this.swing)) * BAR;
         if (beat > from && beat <= to && beat >= g.back && whole(g, k)) out.push({ k, beat });
       }
+    }
     return out;
   }
 
-  /** Beats from a tooth to the next one there is: a whole bar if it is the only one. */
+  /** Beats from a tooth to the next one there is that plays: a whole bar if it is the only one, or two if it plays in every other. */
   gap(g: Gear, k: number) {
     const teeth = teethOf(g);
     const at = place(teeth, k, this.swing);
     for (let n = 1; n < teeth; n++) {
       const next = (k + n) % teeth;
-      if (whole(g, next)) return (((place(teeth, next, this.swing) - at + 1) % 1) || 1) * BAR;
+      if (whole(g, next)) return ((((place(teeth, next, this.swing) - at + 1) % 1) || 1) + +(!!g.bars && next < k)) * BAR;
     }
-    return BAR;
+    return g.bars ? 2 * BAR : BAR;
   }
 
-  /** Beats a chord rings: until the next one on any turning gear of its kind, as one player's hands move from one to the other. */
-  rings(g: Gear, k: number) {
+  /** Beats a chord struck on `beat` rings: until the next one on any turning gear of its kind, as one player's hands move from one to the other. */
+  rings(g: Gear, k: number, beat = this.origin) {
+    const bar = Math.floor(this.turns(beat) + 1e-6);
     const at = place(teethOf(g), k, this.swing);
     let least = BAR;
     for (const o of this.gears)
       if (o.kind === g.kind && !o.held)
         for (let n = 0; n < teethOf(o); n++) {
           const on = ((place(teethOf(o), n, this.swing) - at + 1) % 1) * BAR;
-          if (whole(o, n) && on > 1e-6) least = Math.min(least, on);
+          if (whole(o, n) && on > 1e-6 && plays(o, bar + +(place(teethOf(o), n, this.swing) < at))) least = Math.min(least, on);
         }
     return least;
   }

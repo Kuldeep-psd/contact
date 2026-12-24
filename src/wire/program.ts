@@ -1,5 +1,5 @@
 import { Note } from 'tonal';
-import { list, num, obj, phase, short, slotted, whole } from '../arrangement';
+import { list, mixed, num, obj, phase, short, slotted, whole } from '../arrangement';
 import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
@@ -318,6 +318,8 @@ export function wire(shell: Shell): Program {
   const strumSigns = new Map<Strum, { sign: HTMLButtonElement; mark: HTMLButtonElement }>();
   let pointed: Magnet | Strum | undefined;
   function show() {
+    // Nothing shows that a ghost that is off is soloed, and it would silence the rest.
+    if (!settings.ghostOn) ghostTrack.mute = ghostTrack.solo = false;
     const all = parts();
     const soloing = ghostTrack.solo || all.some((m) => m.solo);
     gains[1] = +(soloing ? ghostTrack.solo : !ghostTrack.mute);
@@ -912,6 +914,8 @@ export function wire(shell: Shell): Program {
       pulses = [];
       magnets.skip(beatNow());
       strums.skip(beatNow());
+      queue = queue.filter((n) => n.beat >= beatNow());
+      if (phraseAt < beatNow()) phraseAt = -1;
       pushSound();
       for (const w of wires) say(w);
       magnets.list.forEach(retime);
@@ -1196,10 +1200,11 @@ export function wire(shell: Shell): Program {
       queue = [];
       phraseAt = -1;
       syncButtons();
+      show();
       send({ type: 'panic' });
     },
     keep: (film) => ({
-      ...(film && { ghost: { luck, gust, tex, grooveAt, phraseAt, queue: queue.map((n) => ({ ...n, wire: wires.indexOf(n.wire) })) } }),
+      ...(film && { ghost: { track: { ...ghostTrack }, luck, gust, tex, grooveAt, phraseAt, queue: queue.map((n) => ({ ...n, wire: wires.indexOf(n.wire) })) } }),
       // What it sounds like and how a hand strikes are not set in the panel, so they come along here.
       instrument: settings.instrument,
       strum: settings.strum,
@@ -1229,6 +1234,7 @@ export function wire(shell: Shell): Program {
       }
       if (ghost) {
         const g = obj(ghost);
+        Object.assign(ghostTrack, mixed(g.track));
         luck = whole(g.luck, 0, 2 ** 32 - 1);
         gust = num(g.gust, 0, 1);
         tex = whole(g.tex, 0, 9);

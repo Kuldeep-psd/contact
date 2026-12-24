@@ -372,16 +372,16 @@ export function silk(shell: Shell): Program {
   let unseen = 0;
   const mark = (className: string) => Object.assign(document.createElement('div'), { className });
   /** Pinching thumb and finger and dragging pulls the silk along from where they closed, as the pointer does. Anything less only shows where the hand is. */
-  function follow(found: Mark[][], time: number) {
+  function follow(found: Mark[][], time: number, wide = camera.wide) {
     if (canvas.parentElement!.hidden) return setCamera(false);
-    shell.note('follow', found, time);
+    shell.note('follow', found, time, wide);
     const before = [...seen];
     const palms = found.map(palm);
     const closed: boolean[] = [];
     pair(before.map(([, s]) => s.palm), palms).forEach((was, i) => {
       const [id, s]: readonly [number, Seen] = was >= 0 ? before[was] : [--unseen, { gesture: new Gesture(), palm: palms[i], x: 0, y: 0, to: { x: 0, y: 0 }, at: 0, glow: mark('glow'), line: mark('tug') }] as const;
       const held = s.gesture.pinched;
-      const { x, y, pinched } = s.gesture.read(found[i], time, STAGE, camera.wide);
+      const { x, y, pinched } = s.gesture.read(found[i], time, STAGE, wide);
       closed[i] = pinched;
       if (!seen.has(id)) {
         canvas.after(s.line, s.glow);

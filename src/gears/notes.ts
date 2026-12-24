@@ -1,5 +1,6 @@
 import { Chord, Note } from 'tonal';
 import type { Tuning } from '../tuning';
+import { EXTRAS, TUNED } from './extras';
 import { SOUNDS, type Kind, type Kit } from './events';
 import { BAR } from './train';
 
@@ -7,7 +8,7 @@ const sound = (name: (typeof SOUNDS)[number]) => SOUNDS.indexOf(name);
 /** What a chord is built of above its root, each as the semitones wanted, best first: a third, a fifth, a seventh, a ninth, and an eleventh if there is no ninth. */
 const WANT = [[3, 4, 5, 2], [7, 6, 8], [10, 11, 9], [14, 13], [17]];
 /** What Perc can be. */
-export const PERC = ['Clap', 'Rim', 'Shaker'];
+export const PERC = ['Clap', 'Rim', 'Shaker', 'Low bell', 'High bell'];
 /** How a hat can ring: as long as the gap after it, always shut, always open, or struck four times over. */
 export const HATS = ['Auto', 'Closed', 'Open', 'Roll'];
 /** Seconds a hat set to a way rings, and between the strikes of its roll, which fill the time to the next tooth but are never slower than thirty-seconds. `gap` is the beats to its next tooth, `beat` the seconds in one. */
@@ -22,12 +23,13 @@ export const columns = (tuning: Tuning) => tuning.size + 1;
 /**
  * The chord on a step of the scale, as lo-fi players voice it: the root, then a third, a seventh and a ninth where the scale has
  * them, and the fifth only when there is no ninth, with an eleventh in its place. Where a scale has no third, the chord is suspended.
+ * `most` is how many notes it may have.
  */
-export function chord(tuning: Tuning, step: number) {
+export function chord(tuning: Tuning, step: number, most = 6) {
   const root = tuning.note(step).pitch;
   const near = Math.round(root);
   const has = new Set(Array.from({ length: tuning.size }, (_, i) => Math.round(tuning.note(i).pitch) % 12));
-  const found = WANT.map((want) => want.find((s) => has.has((near + s) % 12)));
+  const found = WANT.slice(0, most - 1).map((want) => want.find((s) => has.has((near + s) % 12)));
   if (found[3] !== undefined) found[1] = found[4] = undefined;
   return [root, ...found.filter((s) => s !== undefined).map((s) => tuning.tune(near + s))];
 }
@@ -35,15 +37,19 @@ export function chord(tuning: Tuning, step: number) {
 /** Its name, for the header. */
 export const named = (pitches: number[]) => Chord.detect(pitches.map((p) => Note.pitchClass(Note.fromMidi(Math.round(p)))))[0] ?? '';
 
-/** The steps a gear of a kind can be set to, lowest first: for the 808 an octave either side of the root, for the keys a chord on each step of the scale, for Perc which it is, and for a hat how it rings. */
+/** The steps a gear of a kind can be set to, lowest first: for the 808 an octave either side of the root, for the keys a chord on each step of the scale, for Perc and Extra which it is, and for a hat how it rings. */
 export function steps(kind: Kind, bass: Tuning, keys: Tuning): [number, number] {
   if (kind === 'bass') return [-bass.size, bass.size];
   if (kind === 'keys') return [0, keys.size - 1];
+  if (kind === 'extra') return [0, EXTRAS.length - 1];
   return kind === 'perc' ? [0, PERC.length - 1] : kind === 'hat' ? [0, HATS.length - 1] : [0, 0];
 }
 
-/** What a gear plays at its step. Each is a sound and a pitch. Heavy's keys are bells, which play a chord's root alone, an octave up. */
-export function sounds(kind: Kind, step: number, bass: Tuning, keys: Tuning, kit: Kit = 'classic'): { sound: number; pitch: number }[] {
+/**
+ * What a gear plays at its step. Each is a sound and a pitch. Heavy's keys are bells, which play a chord's root alone, an octave up;
+ * Crunchy's stop at the seventh, and Dark's strings at the fifth.
+ */
+export function sounds(kind: Kind, step: number, bass: Tuning, keys: Tuning, kit: Kit = 'classic'): { sound: number; pitch: number; bit?: number }[] {
   const [low, high] = steps(kind, bass, keys);
   const at = Math.max(low, Math.min(high, Math.round(step)));
   switch (kind) {
@@ -51,8 +57,16 @@ export function sounds(kind: Kind, step: number, bass: Tuning, keys: Tuning, kit
       return [{ sound: sound('bass'), pitch: bass.note(bass.size + at).pitch }];
     case 'keys':
       if (kit === 'heavy') return [{ sound: sound('keys'), pitch: keys.note(at + keys.size).pitch }];
-      return chord(keys, at).map((pitch) => ({ sound: sound('keys'), pitch }));
+      return chord(keys, at, kit === 'crunchy' ? 4 : kit === 'dark' ? 3 : undefined).map((pitch) => ({ sound: sound('keys'), pitch }));
+    case 'extra':
+      // The tuned ones go to the key note the nearest way from C.
+      return [{ sound: sound('extra'), pitch: TUNED.includes(EXTRAS[at]) ? ((keys.note(0).pitch + 6) % 12) - 6 : 0, bit: at }];
     case 'perc':
+      if (at > 2) {
+        // Cowbells, on the key note from F#4 up to F5, and two steps of the scale over it.
+        const home = keys.note(0).pitch;
+        return [{ sound: sound('bell'), pitch: home + 12 * Math.ceil((65.5 - home) / 12) + (at === 4 ? keys.note(2).pitch - home : 0) }];
+      }
       return [{ sound: sound(['clap', 'rim', 'shaker'][at] as 'clap'), pitch: 0 }];
     default:
       return [{ sound: sound(kind), pitch: 0 }];

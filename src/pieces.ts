@@ -50,6 +50,10 @@ export const BUILT: Record<ProgramId, Built[]> = {
     { slug: 'ambient', name: 'Low light' },
     { slug: 'broken', name: 'Behind the beat' },
     { slug: 'trap', name: 'Trap' },
+    { slug: 'crates', name: 'Boom bap' },
+    { slug: 'memphis', name: 'Memphis' },
+    { slug: 'jersey', name: 'Jersey' },
+    { slug: 'drill', name: 'Drill' },
   ],
   tape: [
     { slug: 'breakneck', name: 'Breakneck' },
@@ -194,15 +198,19 @@ export class Pieces {
     const { key, scale } = a.settings;
     const first = `${PROGRAMS[a.program].name} in ${key} ${scale}`;
     let name = first;
-    for (let n = 2; this.kept.some((k) => k.name === name); n++) name = `${first} ${n}`;
+    const all = this.stored();
+    for (let n = 2; all.some((k) => k.name === name); n++) name = `${first} ${n}`;
     const k: Kept = { id: `mine-${Date.now().toString(36)}`, name, made: Date.now(), picture: await this.host.picture(), arrangement: a };
-    if (!this.store((all) => [k, ...all]))
-      return void tell('This browser has no room left to keep it. Remove one of yours, or save this as a file.', 'Save as a file', () => download(new Blob([JSON.stringify(a)], { type: 'application/octet-stream' }), `${name}.contact`));
+    if (!this.store((all) => [k, ...all])) return this.full(k);
     this.now = k.id;
     this.draw();
     $('pieces').querySelector('.shelf')!.scrollLeft = 0;
     count('Saved piece');
     tell(`Saved as ${name}.`, 'Rename', () => this.rename(k));
+  }
+
+  private full({ name, arrangement }: Kept) {
+    tell('This browser has no room left to keep it. Remove one of yours, or save this as a file.', 'Save as a file', () => download(new Blob([JSON.stringify(arrangement)], { type: 'application/octet-stream' }), `${name}.contact`));
   }
 
   private rename(k: Kept) {
@@ -243,8 +251,9 @@ export class Pieces {
     if (!this.store((all) => all.filter((o) => o.id !== k.id))) return;
     this.draw();
     tell(`${k.name} removed.`, 'Undo', () => {
-      this.store((all) => [...all.slice(0, Math.max(0, at)), k, ...all.slice(Math.max(0, at))]);
+      const back = this.store((all) => [...all.slice(0, Math.max(0, at)), k, ...all.slice(Math.max(0, at))]);
       this.draw();
+      if (!back) this.full(k);
     }).className = 'back';
   }
 

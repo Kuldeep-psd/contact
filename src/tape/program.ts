@@ -473,8 +473,9 @@ export function tape(shell: Shell): Program {
   function putBack(lane: number, now: string, was: Tape['pieces']) {
     const t = tapes.find((t) => t.slot === lane && pieces(t) === now);
     if (!t) return;
-    shell.note('putBack', lane, now, was.map((p) => ({ ...p })));
-    t.pieces = was;
+    shell.note('putBack', lane, now, was);
+    // Its own, as a recording keeps the ones it was given.
+    t.pieces = was.map((p) => ({ ...p }));
     t.beats = length(t);
     refresh(t);
   }
