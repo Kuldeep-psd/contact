@@ -9,8 +9,8 @@ import { Tuning } from '../src/tuning';
 
 const PROGRAMS = { grass: 1, ice: 1, silk: 1, beads: 1, ink: 1, gears: 1, tape: 1, wire: 1 };
 type Saved = { kind: Kind; teeth: number; snapped: number[]; step?: number; bars?: number; stopped?: boolean };
-const SLUGS = ['rage', 'west-coast', 'cloud', 'after-hours', 'trap', 'crates', 'memphis', 'drill'];
-const KIT: Record<string, Kit> = { rage: 'heavy', 'west-coast': 'crunchy', cloud: 'heavy', 'after-hours': 'dark', trap: 'heavy', crates: 'crunchy', memphis: 'dark', drill: 'heavy' };
+const SLUGS = ['rage', 'west-coast', 'cloud', 'after-hours', 'chill', 'trap', 'crates', 'memphis', 'drill'];
+const KIT: Record<string, Kit> = { rage: 'heavy', 'west-coast': 'crunchy', cloud: 'heavy', 'after-hours': 'dark', chill: 'classic', trap: 'heavy', crates: 'crunchy', memphis: 'dark', drill: 'heavy' };
 const open = (slug: string, stage: 'wide' | 'tall') => read(readFileSync(`public/pieces/gears/${slug}.${stage}.contact`, 'utf8'), PROGRAMS);
 const gearsOf = (slug: string) => (open(slug, 'wide').kept as { gears: Saved[] }).gears;
 
