@@ -1,0 +1,225 @@
+{
+  "contact": 1,
+  "program": "gears",
+  "stage": "wide",
+  "settings": {
+    "key": "C",
+    "scale": "dorian",
+    "temperament": "equal",
+    "a4": 440,
+    "volume": 0.8,
+    "bpm": 94,
+    "tone": 0.6,
+    "space": 0.2,
+    "turning": true,
+    "kind": "kick",
+    "names": "none",
+    "swing": 0.58
+  },
+  "kept": {
+    "kind": "kick",
+    "turning": true,
+    "parts": [],
+    "kit": "crunchy",
+    "gears": [
+      {
+        "kind": "kick",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65150
+        ]
+      },
+      {
+        "kind": "snare",
+        "teeth": 4,
+        "snapped": [
+          -1,
+          -1,
+          5,
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      },
+      {
+        "kind": "perc",
+        "teeth": 4,
+        "snapped": [
+          -1,
+          -1,
+          5,
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      },
+      {
+        "kind": "hat",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          59946
+        ],
+        "step": 1
+      },
+      {
+        "kind": "perc",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          63423
+        ],
+        "step": 3
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65526
+        ],
+        "bars": 1
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65407
+        ],
+        "step": 2
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65279
+        ],
+        "step": 4,
+        "bars": 1
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65526
+        ],
+        "step": 3,
+        "bars": 2
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          65279
+        ],
+        "bars": 2
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          64511
+        ],
+        "step": -2,
+        "bars": 2
+      },
+      {
+        "kind": "bass",
+        "teeth": 16,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          49151
+        ],
+        "step": -1,
+        "bars": 2
+      },
+      {
+        "kind": "keys",
+        "teeth": 8,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          95,
+          -1,
+          -1
+        ],
+        "bars": 1
+      },
+      {
+        "kind": "keys",
+        "teeth": 8,
+        "snapped": [
+          -1,
+          -1,
+          -1,
+          -1,
+          189,
+          -1,
+          -1
+        ],
+        "step": 3,
+        "bars": 2
+      }
+    ]
+  }
+}
