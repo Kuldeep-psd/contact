@@ -469,6 +469,15 @@ export function tape(shell: Shell): Program {
     menu.style.translate = `${x.toFixed(1)}px ${top.toFixed(1)}px`;
     menu.style.transformOrigin = `0px ${(y - top).toFixed(0)}px`;
   }
+  /** Puts back the pieces a tape had, if it is still as it was after they were changed. */
+  function putBack(lane: number, now: string, was: Tape['pieces']) {
+    const t = tapes.find((t) => t.slot === lane && pieces(t) === now);
+    if (!t) return;
+    shell.note('putBack', lane, now, was.map((p) => ({ ...p })));
+    t.pieces = was;
+    t.beats = length(t);
+    refresh(t);
+  }
   /** Puts a sound on the whole of a tape, or a new loop of it in an empty lane, and it is what the ground makes next. */
   function choose(name: Made) {
     const lane = listFor!;
@@ -488,23 +497,22 @@ export function tape(shell: Shell): Program {
       refresh(t);
       // By what is on it, not which object it is: Clear's and Esc's Undo bring tapes back as new ones.
       const now = pieces(t);
-      tell(`Tape ${lane + 1} is ${label} now.`, 'Undo', () => {
-        const t = tapes.find((t) => t.slot === lane && pieces(t) === now);
-        if (!t) return;
-        t.pieces = was;
-        t.beats = length(t);
-        refresh(t);
-      });
+      tell(`Tape ${lane + 1} is ${label} now.`, 'Undo', () => putBack(lane, now, was));
     }
     shell.touched();
   }
+  /** Closed by something other than a click on a button of its own. */
+  const shut = (back = true) => {
+    shell.note('shut');
+    close(back);
+  };
   menu.onkeydown = (e) => {
     const all = [...items.values()];
     const at = all.indexOf(document.activeElement as HTMLButtonElement);
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
     if (e.key === 'Tab') {
       e.preventDefault();
-      close();
+      shut();
     } else if (to !== undefined) {
       e.preventDefault();
       e.stopPropagation();
@@ -513,13 +521,13 @@ export function tape(shell: Shell): Program {
   };
   // A press anywhere else closes it too; one on a label is that label's to take.
   document.addEventListener('pointerdown', (e) => {
-    if (listFor !== undefined && !menu.contains(e.target as Node) && !labels.contains(e.target as Node) && e.target !== canvas) close(false);
+    if (listFor !== undefined && !menu.contains(e.target as Node) && !labels.contains(e.target as Node) && e.target !== canvas) shut(false);
   }, true);
   // Escape closes it before it stops everything.
   addEventListener('keydown', (e) => {
     if (listFor === undefined || e.key !== 'Escape') return;
     e.stopImmediatePropagation();
-    close();
+    shut();
   }, true);
 
   // ---- Keys ----
@@ -559,6 +567,7 @@ export function tape(shell: Shell): Program {
   begin();
 
   return {
+    acts: { shut, putBack },
     settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, settles: 1,
     changed(which) {
       if (!which || ['key', 'scale', 'temperament', 'octave'].includes(which)) tune();

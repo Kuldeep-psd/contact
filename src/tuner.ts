@@ -16,16 +16,16 @@ export function inScale(key: string, scale: string) {
 }
 
 /** Arrow keys move through a group of choices and pick as they go, as radio buttons do. */
-function roving(group: HTMLElement, step: (e: KeyboardEvent) => number) {
+function roving(group: HTMLElement, step: (e: KeyboardEvent) => number, pick: (at: number) => void) {
   group.addEventListener('keydown', (e) => {
     const by = step(e);
     if (!by) return;
     e.preventDefault();
     e.stopPropagation();
     const all = [...group.querySelectorAll<HTMLButtonElement>('[role=radio]')];
-    const next = all[(all.findIndex((b) => b.ariaChecked === 'true') + by + all.length) % all.length];
-    next.click();
-    next.focus();
+    const next = (all.findIndex((b) => b.ariaChecked === 'true') + by + all.length) % all.length;
+    pick(next);
+    all[next].focus();
   });
 }
 
@@ -40,6 +40,8 @@ export function buildTuner(root: HTMLElement, program: Program, set: (k: string,
   /** The scale, up and back to the key. Only while there is sound, and never over itself. */
   const hear = () => {
     clearTimeout(hearing);
+    // The last one may have been cut short on a note.
+    program.keys.release((k) => k.startsWith('scale-'));
     const steps = [...inScale(s.key, s.scale)].sort((a, b) => a - b);
     const tonic = KEYS.indexOf(s.key);
     // From the key note between A3 and G#4.
@@ -74,7 +76,7 @@ export function buildTuner(root: HTMLElement, program: Program, set: (k: string,
     return b;
   });
   ring.append(...notes);
-  roving(ring, (e) => ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 })[e.key] ?? 0);
+  roving(ring, (e) => ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 })[e.key] ?? 0, (i) => notes[i].click());
 
   // The scale: flipped through in the middle of the ring, or chosen from all of them, shown in its place.
   const pickScale = (name: string) => {
@@ -92,21 +94,23 @@ export function buildTuner(root: HTMLElement, program: Program, set: (k: string,
   middle.append(keyName, el('span', { className: 'scale' }, back, scaleName, on));
   const scales = el('div', { className: 'scales', role: 'radiogroup', ariaLabel: 'Scale' });
   const section = el('section', { className: 'key' });
-  const listing = (open: boolean) => {
+  const listing = (open: boolean, byMouse = false) => {
     section.classList.toggle('listing', open);
-    (open ? scales.querySelector<HTMLElement>('[aria-checked=true]') : scaleName)?.focus();
+    // Chosen with the mouse, no button has the keys, so that Space sustains.
+    if (open || !byMouse) (open ? scales.querySelector<HTMLElement>('[aria-checked=true]') : scaleName)?.focus();
   };
   scaleName.onclick = () => listing(true);
   const chips = SCALES.map((name) => {
     const b = el('button', { type: 'button', role: 'radio', textContent: named(name) });
-    b.onclick = () => {
+    b.onclick = (e) => {
       pickScale(name);
-      listing(false);
+      listing(false, !!e.detail);
     };
     return b;
   });
   scales.append(...chips);
-  roving(scales, (e) => ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 })[e.key] ?? 0);
+  // The list stays open, to go on through.
+  roving(scales, (e) => ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 })[e.key] ?? 0, (i) => pickScale(SCALES[i]));
   scales.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     // Back to the ring, and the panel stays open.

@@ -4,7 +4,7 @@ import { calm, narrow } from '../device';
 import type { Program, Shell } from '../program';
 import { Scope, TRAIL_COLOURS } from '../scope';
 import { load, save } from '../settings';
-import { even, STAGE, view } from '../stage';
+import { even, played, STAGE, view } from '../stage';
 import { SOURCES } from '../synth/instrument';
 import { Timeline, type Kept } from '../timeline';
 import { Tuning } from '../tuning';
@@ -159,6 +159,8 @@ interface Chip { x: number; y: number; vx: number; vy: number; angle: number; sp
 export function gears(shell: Shell): Program {
   const { synth, tempo, clock } = shell;
   const settings = load(STORE, DEFAULTS);
+  // It opens with a beat going, whatever was stopped on another visit.
+  settings.turning = true;
   /** What has been done once, so the readout need not teach it again. Kept apart from the settings, which files and resets replace. */
   const learned = load(`${STORE}-taught`, { bits: 0 });
   const learn = (bit: number) => {
@@ -167,6 +169,9 @@ export function gears(shell: Shell): Program {
     save(`${STORE}-taught`, learned);
   };
   const scene = new Scene(canvas, U);
+  /** How far the stage looks like Heavy's, 0 to 1. */
+  let heavy = +(settings.kit === 'heavy');
+  scene.look(heavy);
   const train = new Train();
   const hands = new Map<number, Hand>();
   const motions = new Map<Gear, Motion>();
@@ -405,6 +410,7 @@ export function gears(shell: Shell): Program {
     const [low, high] = steps(kindOf(g), bass, keys);
     to = turned(to, 0, low, high);
     if (to === g.step) return;
+    shell.note('step', train.gears.indexOf(g), to);
     g.step = to;
     redo(g.kind);
     hear(g);
@@ -449,7 +455,11 @@ export function gears(shell: Shell): Program {
   addButton.append(Object.assign(document.createElement('span'), { textContent: 'Add gear', ariaHidden: 'true' }));
   /** Where the keyboard has moved the outline to. */
   let aimed: Place | undefined;
-  addButton.onfocus = () => (aimed = undefined);
+  const aimAt = (p?: Place) => {
+    shell.note('aim', p);
+    aimed = p;
+  };
+  addButton.onfocus = () => aimAt();
   addButton.onclick = () => choose(chosen && !chosen.gear ? undefined : { at: keyed().cell });
   // The arrow keys move the outline from one free place to the next.
   addButton.onkeydown = (e) => {
@@ -457,9 +467,11 @@ export function gears(shell: Shell): Program {
     if (!by) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!chosen) aimed = joining((all) => onward(all, keyed(), ...by)) ?? aimed;
+    if (!chosen) aimAt(joining((all) => onward(all, keyed(), ...by)) ?? aimed);
   };
   const choices = new Map<Kind, HTMLButtonElement>();
+  /** Draws the pictures in it again, as the metals have changed. */
+  const paints: (() => void)[] = [];
   /** Over the kinds, while it is open for an 808, keys or Perc: every note, chord or sound it can be, to press. */
   const optionsEl = Object.assign(document.createElement('div'), { className: 'options', hidden: true });
   optionsEl.setAttribute('role', 'group');
@@ -519,7 +531,11 @@ export function gears(shell: Shell): Program {
       style: 1, changed: -1, since: 0, held: 0, bigger: 0, smaller: 0, fine: FINE[2], collar: 0, light: 1,
       float: 0, pointer: 0, knob: 0, skew: 0,
     };
-    b.append(Object.assign(document.createElement('img'), { src: scene.picture(look, 160), alt: '' }), Object.assign(document.createElement('span'), { textContent: called({ kind: KINDS.indexOf(kind), step: 0 } as Gear) }));
+    const img = Object.assign(document.createElement('img'), { alt: '' });
+    const paint = () => (img.src = scene.picture(look, 160));
+    paint();
+    paints.push(paint);
+    b.append(img, Object.assign(document.createElement('span'), { textContent: called({ kind: KINDS.indexOf(kind), step: 0 } as Gear) }));
     b.onpointerenter = () => (chooserHover = kind);
     b.onpointerleave = () => chooserHover === kind && (chooserHover = undefined);
     b.onclick = (e) => {
@@ -931,10 +947,14 @@ export function gears(shell: Shell): Program {
     if (!hands.size) hover = hoverAt = undefined;
   };
   canvas.oncontextmenu = (e) => e.preventDefault();
+  const shut = () => {
+    shell.note('shut');
+    choose(undefined);
+  };
   // A press anywhere else closes the chooser too. One on the gears is theirs to take, and does only that.
   document.addEventListener('pointerdown', (e) => {
     const on = e.target as Node;
-    if (chosen && on !== canvas && !chooserEl.contains(on) && !signsEl.contains(on)) choose(undefined);
+    if (chosen && on !== canvas && !chooserEl.contains(on) && !signsEl.contains(on)) shut();
   }, true);
   // Escape closes the chooser before it stops everything; Enter starts every stopped gear.
   addEventListener('keydown', (e) => {
@@ -943,10 +963,11 @@ export function gears(shell: Shell): Program {
       e.stopImmediatePropagation();
       const back = chosen.gear ? signs.get(chosen.gear)?.name : addButton;
       const focus = chooserEl.contains(document.activeElement);
-      choose(undefined);
+      shut();
       if (focus) back?.focus();
     } else if (e.key === 'Enter' && !(e.target as HTMLElement).matches('button, input, select, textarea') && train.gears.some((g) => g.held)) {
       e.preventDefault();
+      shell.note('putBack');
       putBack();
     }
   }, true);
@@ -1016,8 +1037,8 @@ export function gears(shell: Shell): Program {
   /** Where everything is laid out now. */
   function arrange() {
     const h = [...hands.values()].find((h) => h.has === 'edge');
-    const { scale, from } = even.frame();
-    const y = narrow ? AREA.y : Math.max(AREA.y, (HEAD - view.top) / scale + from.y);
+    const { scale, from } = even.frame(played.in);
+    const y = narrow ? AREA.y : Math.max(AREA.y, (HEAD - played.in.top) / scale + from.y);
     return layout(train.gears.map((g) => ({ r: RADII[g.size], cell: g.cell })), { ...AREA, y, h: AREA.y + AREA.h - y }, U, MOST, h?.has === 'edge' ? { ...h.hold, i: train.gears.indexOf(h.gear) } : undefined, chosen?.spans);
   }
   /** Every gear keeps from now on the cell it has been laid out in. */
@@ -1128,6 +1149,10 @@ export function gears(shell: Shell): Program {
   }
 
   return {
+    acts: {
+      step: (i: number, to: number) => train.gears[i] && setStep(train.gears[i], to),
+      aim: aimAt, shut, putBack,
+    },
     settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, settles: 1,
     changed(which) {
       if (!which || ['key', 'scale', 'temperament'].includes(which)) tune();
@@ -1435,6 +1460,13 @@ export function gears(shell: Shell): Program {
         fallen.push({ x: c.x, y: c.y, angle: c.angle, unit: c.unit * (1 - 0.25 * age), kind: c.kind, there: 1 - smooth((age - 0.3) / 0.4) });
       }
       drawnLinks = wheels;
+      // Changing sounds, the stage turns from one to the other.
+      const full = +(settings.kit === 'heavy');
+      if (heavy !== full) {
+        heavy = calm ? full : full ? Math.min(1, heavy + dt / 0.6) : Math.max(0, heavy - dt / 0.6);
+        scene.look(heavy);
+        if (heavy === full) for (const paint of paints) paint();
+      }
       scene.draw(dt, train.swing, dusk, looks, floats, fallen, wheels, tickers);
 
       const { scale } = even.frame();

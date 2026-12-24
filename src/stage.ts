@@ -8,6 +8,9 @@ export const STAGE = narrow ? { width: 390, height: 720 } : { width: 1920, heigh
 /** The part of the window it is shown in, and whether buttons lie over the bottom of it, as on a phone. */
 export const view = { left: 0, top: 0, width: STAGE.width, height: STAGE.height, under: false };
 
+/** The view hands play it in, for what is laid out by it. In a film that is not the one it is drawn in. */
+export const played = { in: view };
+
 /** Room left around it above a panel, and the least width that holds the name and the buttons at its top. */
 const GAP = 12;
 const HOLDS = 700;

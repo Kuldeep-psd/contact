@@ -1,7 +1,7 @@
 import { film as fine } from './asked';
 import type { Program } from './program';
 import { PROGRAMS } from './programs';
-import { even, view } from './stage';
+import { even, played, view } from './stage';
 import { hear, type Sound } from './synth/synth';
 import type { Noted, Take } from './take';
 import { Tempo } from './tempo';
@@ -20,15 +20,20 @@ export type Make = (take: Take, width: number, height: number) => Film;
 /** Steps of the time before it begins, in which what is not kept comes back. */
 const WARM = 1 / 30;
 
+// The keys stay with the page this is filmed for, whatever a menu does as it opens.
+HTMLElement.prototype.focus = () => {};
+
 const make: Make = ({ program: id, from, acts }, width, height) => {
   // A hair more, or a canvas that should be 3840 wide is rounded down to 3839 and all of it blurred to fit.
   const size: typeof view = { left: 0, top: 0, width: (width + 0.01) / fine, height: (height + 0.01) / fine, under: width / fine <= 700 };
+  const seen = { ...from.view };
+  played.in = seen;
   let now = from.clock;
   /** What the page's clock is ahead of the sound's. */
   let ahead = from.clock - from.at;
   const synth: Omit<Sound, 'send' | 'listen'> & { time: number; send(): void; listen(): () => void } = { voices: [], inside: {}, detail: undefined, probes: [], running: true, time: from.at, latency: 0, send() {}, listen: () => () => {} };
   const tempo = new Tempo().like(from.tempo);
-  const { program }: { program: Program } = { program: PROGRAMS[id].make({ synth, tempo, clock: () => now, woken: () => -10, watching: () => false, touched() {}, renamed() {} }) };
+  const { program }: { program: Program } = { program: PROGRAMS[id].make({ synth, tempo, clock: () => now, woken: () => -10, watching: () => false, touched() {}, renamed() {}, note() {} }) };
   for (const e of document.querySelectorAll<HTMLElement>('[data-for]')) e.hidden = e.dataset.for !== id;
   document.getElementById('scope')!.replaceChildren(...program.scope.parts);
   const canvas = document.querySelector<HTMLCanvasElement>(`#${id} canvas`)!;
@@ -58,7 +63,6 @@ const make: Make = ({ program: id, from, acts }, width, height) => {
     draw(time);
   }
 
-  const seen = { ...from.view };
   const hands = new Map<number, Film['hands'][number]>();
   /** Which part of the picture a hand is over. Ice, Gears and Wire keep their shape, so there it is by what is under the hand: the window may have had another shape by then. */
   const part = (e: { clientX: number; clientY: number }) => {
@@ -92,6 +96,8 @@ const make: Make = ({ program: id, from, acts }, width, height) => {
         const [name, args] = a.with;
         return (program.keys as unknown as Record<string, (...args: unknown[]) => void>)[name](...args);
       }
+      case 'act':
+        return program.acts?.[a.with[0]]?.(...a.with[1]);
       case 'set':
         Object.assign(program.settings, { [a.with[0]]: a.with[1] });
         return program.changed(a.with[0]);

@@ -104,10 +104,7 @@ export class Pieces {
     // Each picture has the stage's shape.
     $('pieces').style.setProperty('--shape', `${STAGE.width} / ${STAGE.height}`);
     $('pieces').style.setProperty('--card', STAGE.width > STAGE.height ? '200px' : '112px');
-    try {
-      const all = JSON.parse(localStorage.getItem(STORE) ?? '[]');
-      if (Array.isArray(all)) this.kept = all.filter((k) => k && typeof k.id === 'string' && k.arrangement);
-    } catch { /* Unreadable or blocked storage: there are none. */ }
+    this.kept = this.stored();
     $('keep-this').onclick = () => void this.keep();
     $('open').onclick = () => $('file').click();
     ($('file') as HTMLInputElement).onchange = ({ target }) => {
@@ -116,6 +113,15 @@ export class Pieces {
       input.value = '';
     };
     this.draw();
+  }
+
+  /** Those in this browser now, which another tab may have changed. */
+  private stored(): Kept[] {
+    try {
+      const all = JSON.parse(localStorage.getItem(STORE) ?? '[]');
+      if (Array.isArray(all)) return all.filter((k) => k && typeof k.id === 'string' && k.arrangement);
+    } catch { /* Unreadable or blocked storage: there are none. */ }
+    return [];
   }
 
   /** The program on screen changed: these are its own. */
@@ -127,7 +133,7 @@ export class Pieces {
   private draw() {
     const p = this.showing;
     const picture = (src: string) => el('img', { src, alt: '', loading: 'lazy', decoding: 'async' });
-    const first = this.card(`${p}/default`, picture(`${base}/${p}/default.${this.host.stage}.webp`), 'Default', () => this.host.fresh(p));
+    const first = this.card(`${p}/default`, picture(`${base}/${p}/default.wide.webp`), 'Default', () => this.host.fresh(p));
     const mine = this.kept.filter((k) => k.arrangement.program === p && k.arrangement.stage === this.host.stage).map((k) => {
       const act = (label: string, mark: string, then: () => void) => {
         const b = el('button', { type: 'button', title: label, ariaLabel: `${label}: ${k.name}`, textContent: mark });
@@ -146,7 +152,8 @@ export class Pieces {
     });
     const ours = BUILT[p].map((piece) => {
       const at = `${base}/${p}/${piece.slug}.${this.host.stage}`;
-      return this.card(`${p}/${piece.slug}`, picture(`${at}.webp`), piece.name, async () => {
+      // A phone's cards show the middle of the same pictures.
+      return this.card(`${p}/${piece.slug}`, picture(`${base}/${p}/${piece.slug}.wide.webp`), piece.name, async () => {
         const text = await fetch(`${at}.contact`).then((r) => (r.ok ? r.text() : '')).catch(() => '');
         if (!text) return void tell(`${piece.name} could not be loaded. Check the connection and try again.`);
         count('Opened piece');
@@ -189,7 +196,7 @@ export class Pieces {
     let name = first;
     for (let n = 2; this.kept.some((k) => k.name === name); n++) name = `${first} ${n}`;
     const k: Kept = { id: `mine-${Date.now().toString(36)}`, name, made: Date.now(), picture: await this.host.picture(), arrangement: a };
-    if (!this.store([k, ...this.kept]))
+    if (!this.store((all) => [k, ...all]))
       return void tell('This browser has no room left to keep it. Remove one of yours, or save this as a file.', 'Save as a file', () => download(new Blob([JSON.stringify(a)], { type: 'application/octet-stream' }), `${name}.contact`));
     this.now = k.id;
     this.draw();
@@ -212,7 +219,7 @@ export class Pieces {
       const name = input.value.trim();
       if (keep && name && name !== k.name) {
         k.name = name;
-        this.store(this.kept);
+        this.store((all) => all.map((o) => (o.id === k.id ? { ...o, name } : o)));
       }
       this.draw();
     };
@@ -232,17 +239,18 @@ export class Pieces {
   }
 
   private remove(k: Kept) {
-    const at = this.kept.indexOf(k);
-    if (!this.store(this.kept.filter((o) => o !== k))) return;
+    const at = this.kept.findIndex((o) => o.id === k.id);
+    if (!this.store((all) => all.filter((o) => o.id !== k.id))) return;
     this.draw();
     tell(`${k.name} removed.`, 'Undo', () => {
-      this.kept.splice(Math.min(at, this.kept.length), 0, k);
-      this.store(this.kept);
+      this.store((all) => [...all.slice(0, Math.max(0, at)), k, ...all.slice(Math.max(0, at))]);
       this.draw();
     }).className = 'back';
   }
 
-  private store(all: Kept[]) {
+  /** Changes those there are now, so that what another tab kept since stays. */
+  private store(change: (all: Kept[]) => Kept[]) {
+    const all = change(this.stored());
     try {
       localStorage.setItem(STORE, JSON.stringify(all));
       this.kept = all;

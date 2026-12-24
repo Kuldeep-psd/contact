@@ -485,7 +485,7 @@ export function ice(shell: Shell): Program {
 
   let written = 0;
   let quieted = false;
-  return {
+  const program: Program = {
     settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, settles: 6,
     changed(which) {
       if (!which || which === 'sheets') {
@@ -710,4 +710,7 @@ export function ice(shell: Shell): Program {
       mix();
     },
   };
+  // Opening nothing takes away all that is kept, and leaves the switches as they are.
+  document.getElementById('ice-clear')!.onclick = () => program.open({});
+  return program;
 }

@@ -344,7 +344,7 @@ export function grass(shell: Shell): Program {
   let seen = new Set<number>();
   showCursor();
 
-  return {
+  const program: Program = {
     settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, changed, settles: 3,
     keys: {
       note(key, midi, vel) {
@@ -479,4 +479,7 @@ export function grass(shell: Shell): Program {
       showTrails();
     },
   };
+  // Opening nothing takes away all that is kept, and leaves the switches as they are.
+  document.getElementById('grass-clear')!.onclick = () => program.open({});
+  return program;
 }

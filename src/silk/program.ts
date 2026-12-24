@@ -374,6 +374,7 @@ export function silk(shell: Shell): Program {
   /** Pinching thumb and finger and dragging pulls the silk along from where they closed, as the pointer does. Anything less only shows where the hand is. */
   function follow(found: Mark[][], time: number) {
     if (canvas.parentElement!.hidden) return setCamera(false);
+    shell.note('follow', found, time);
     const before = [...seen];
     const palms = found.map(palm);
     const closed: boolean[] = [];
@@ -386,7 +387,7 @@ export function silk(shell: Shell): Program {
         canvas.after(s.line, s.glow);
         Object.assign(s, { x, y });
       }
-      seen.set(id, Object.assign(s, { palm: palms[i], to: { x, y }, at: performance.now() / 1000 }));
+      seen.set(id, Object.assign(s, { palm: palms[i], to: { x, y }, at: clock() }));
       if (!pinched) s.from = undefined;
       else if (!held) s.from = { x: Math.max(0, Math.min(STAGE.width, x)), y: Math.max(0, Math.min(STAGE.height, y)) };
       if (s.from && !early() && Math.hypot(x - s.from.x, y - s.from.y) > DRAG * cloth.slack) {
@@ -494,7 +495,8 @@ export function silk(shell: Shell): Program {
   };
   breezeButton.onclick = () => setBreeze(!settings.breezeOn);
 
-  return {
+  const program: Program = {
+    acts: { follow },
     settings, defaults: DEFAULTS, store: STORE, groups: GROUPS, scope, settles: 4,
     changed(which) {
       if (!which || ['key', 'scale', 'octave', 'temperament', 'names'].includes(which)) {
@@ -673,4 +675,7 @@ export function silk(shell: Shell): Program {
       pins.list.forEach(sing);
     },
   };
+  // Opening nothing takes away all that is kept, and leaves the switches as they are.
+  document.getElementById('silk-clear')!.onclick = () => program.open({});
+  return program;
 }

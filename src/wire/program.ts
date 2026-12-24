@@ -223,7 +223,15 @@ export function wire(shell: Shell): Program {
   let phraseAt = -1;
   let gust = 0.6;
   let tex = 1;
-  let grooveAt = Math.floor(Math.random() * GROOVES.length);
+  /** What it leaves to chance, from a number that a film can go on from, so that it plays the same there. */
+  let luck = Math.floor(Math.random() * 2 ** 32);
+  const chance = () => {
+    luck = (luck + 0x6d2b79f5) >>> 0;
+    let r = Math.imul(luck ^ (luck >>> 15), luck | 1);
+    r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+    return ((r ^ (r >>> 14)) >>> 0) / 2 ** 32;
+  };
+  let grooveAt = Math.floor(chance() * GROOVES.length);
   /** The orb on its switch changes to the player it is now, as it begins playing that way. */
   function become(who: string) {
     const button = document.getElementById('ghost')!;
@@ -243,20 +251,25 @@ export function wire(shell: Shell): Program {
     become(INSTRUMENTS[who]);
     const wind = Math.sin((start / 32) * 2 * Math.PI + 1);
     const raga = (start % 96) / 96;
-    gust = clamp(who === 2 ? raga ** 1.2 + 0.08 * (Math.random() - 0.5) : who === 1 ? 0.42 + 0.2 * wind + 0.15 * (Math.random() - 0.5) : 0.72 + 0.32 * wind + 0.2 * (Math.random() - 0.5));
+    gust = clamp(who === 2 ? raga ** 1.2 + 0.08 * (chance() - 0.5) : who === 1 ? 0.42 + 0.2 * wind + 0.15 * (chance() - 0.5) : 0.72 + 0.32 * wind + 0.2 * (chance() - 0.5));
     // A good player stays with what it is doing a while, and changes when the wind does.
-    const want = texture(Math.max(from, gust), who);
-    if (want !== tex && (Math.random() < 0.7 || Math.abs(want - tex) > 1)) tex = want;
-    if (Math.random() < 0.25) grooveAt = Math.floor(Math.random() * GROOVES.length);
+    const want = texture(Math.max(from, gust), who, chance);
+    if (want !== tex && (chance() < 0.7 || Math.abs(want - tex) > 1)) tex = want;
+    if (chance() < 0.25) grooveAt = Math.floor(chance() * GROOVES.length);
     // Where along the wires its hand is, for these bars.
-    const t = 0.2 + 0.15 * Math.random();
-    return phrase(order.length, tex, from, gust, Math.random, GROOVES[grooveAt]).map((n) => ({ wire: order[n.i], beat: start + n.b, force: n.force, kind: n.kind, t: t + 0.04 * (Math.random() - 0.5) }));
+    const t = 0.2 + 0.15 * chance();
+    return phrase(order.length, tex, from, gust, chance, GROOVES[grooveAt]).map((n) => ({ wire: order[n.i], beat: start + n.b, force: n.force, kind: n.kind, t: t + 0.04 * (chance() - 0.5) }));
   }
   function comp(until: number) {
     if (!settings.ghostOn || !wires.length) {
       queue = [];
       phraseAt = -1;
       return;
+    }
+    // After a while away it comes in on the next bar, and does not catch up.
+    if (until > phraseAt + 4 || queue[0]?.beat < until - 4) {
+      queue = [];
+      phraseAt = -1;
     }
     if (phraseAt < 0) phraseAt = Math.ceil(beatNow() / 4) * 4;
     while (until >= phraseAt) {
@@ -850,7 +863,7 @@ export function wire(shell: Shell): Program {
     }
     if (over && 'end' in over) return `${tuning.describe(over.wire.pitch).name}. Drag the post to tune it`;
     if (over && 'wire' in over) return `${tuning.describe(over.wire.pitch).name}. Click to put a magnet on it: it keeps the wire singing`;
-    return '';
+    return wires.length ? '' : 'Press and hold still, then drag to lay a wire';
   }
 
   /** Where along a kept strum's line its hand is at a beat, 0 at a. */
@@ -1179,9 +1192,14 @@ export function wire(shell: Shell): Program {
       empty();
       document.getElementById('panel')!.removeAttribute('data-unplugged');
       pulses = [];
+      settings.ghostOn = false;
+      queue = [];
+      phraseAt = -1;
+      syncButtons();
       send({ type: 'panic' });
     },
-    keep: () => ({
+    keep: (film) => ({
+      ...(film && { ghost: { luck, gust, tex, grooveAt, phraseAt, queue: queue.map((n) => ({ ...n, wire: wires.indexOf(n.wire) })) } }),
       // What it sounds like and how a hand strikes are not set in the panel, so they come along here.
       instrument: settings.instrument,
       strum: settings.strum,
@@ -1194,7 +1212,7 @@ export function wire(shell: Shell): Program {
       })),
     }),
     open(kept) {
-      const { wires: saved, magnets: held, strums: going, instrument, strum } = obj(kept);
+      const { wires: saved, magnets: held, strums: going, instrument, strum, ghost } = obj(kept);
       this.letGo();
       settings.instrument = INSTRUMENTS.find((i) => i === instrument) ?? DEFAULTS.instrument;
       settings.strum = KINDS.find((k) => k === strum) ?? DEFAULTS.strum;
@@ -1208,6 +1226,18 @@ export function wire(shell: Shell): Program {
       for (const w of list(saved, WIRES)) {
         const ends = { ax: num(w.ax, -W, 2 * W), ay: num(w.ay, -H, 2 * H), bx: num(w.bx, -W, 2 * W), by: num(w.by, -H, 2 * H) };
         if (lengthOf(ends) >= LEAST * 0.7) looks.delete(add(ends));
+      }
+      if (ghost) {
+        const g = obj(ghost);
+        luck = whole(g.luck, 0, 2 ** 32 - 1);
+        gust = num(g.gust, 0, 1);
+        tex = whole(g.tex, 0, 9);
+        grooveAt = whole(g.grooveAt, 0, GROOVES.length - 1);
+        phraseAt = num(g.phraseAt, -1, 1e9);
+        queue = list(g.queue, 2000).flatMap((n) => {
+          const wire = wires[whole(n.wire, -1, WIRES)];
+          return wire ? [{ wire, beat: num(n.beat, 0, 1e9), force: num(n.force, 0, 2), kind: whole(n.kind, 0, 3), t: num(n.t, 0, 1) }] : [];
+        });
       }
       for (const { slot, mute, solo, ...m } of slotted(held)) {
         const w = wires[Math.round(num(m.wire, -1, WIRES, -1))];

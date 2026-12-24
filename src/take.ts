@@ -16,6 +16,8 @@ export type Act =
   /** A button, by its place on the page. */
   | { do: 'click' | 'pointerenter' | 'pointerleave'; with: string }
   | { do: 'key'; with: [name: string, args: unknown[]] }
+  /** One of the program's own `acts`. */
+  | { do: 'act'; with: [name: string, args: unknown[]] }
   | { do: 'set'; with: [key: string, value: unknown] }
   | { do: 'reset' | 'stop' | 'letGo' }
   | { do: 'report'; with: FromWorklet };

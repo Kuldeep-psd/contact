@@ -27,7 +27,7 @@ export const GROUPS: Group<Settings>[] = [
     unit('volume', 'Volume'),
   ]],
   ['Beat', [
-    { kind: 'range', id: 'bpm', label: 'Tempo', min: 50, max: 160, step: 1, show: (v) => `${v} bpm` },
+    { kind: 'range', id: 'bpm', label: 'Tempo', min: 40, max: 160, step: 1, show: (v) => `${v} bpm` },
     { kind: 'range', id: 'swing', label: 'Swing', min: 0.5, max: 0.66, step: 0.01, show: (v) => `${Math.round(v * 100)}%`, hint: 'How late every second sixteenth comes. 50% is straight.' },
   ]],
   ['Notes', [

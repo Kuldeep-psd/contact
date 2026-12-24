@@ -687,7 +687,7 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 .ring button:hover { background: var(--chip-up); color: var(--panel-ink); }
 .ring button[aria-checked='true'] { background: var(--panel-ink); color: var(--panel); }
 .ring button:active { scale: 0.9; }
-.middle { grid-area: 1 / 1; place-self: center; display: grid; justify-items: center; gap: 2px; width: 140px; margin: 0; text-align: center; transition: opacity 0.18s; }
+.middle { z-index: 1; grid-area: 1 / 1; place-self: center; display: grid; justify-items: center; gap: 2px; width: 140px; margin: 0; text-align: center; transition: opacity 0.18s; }
 .middle b { font-size: 38px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
 .middle .scale { display: flex; align-items: center; }
 .middle button { min-height: 30px; border-radius: 8px; color: var(--panel-soft); font-size: 13px; font-weight: 550; line-height: 1.15; }
@@ -738,7 +738,8 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
   .scales button { min-height: 27px; padding: 0 8px; font-size: 13px; }
   .listing .ring, .listing .middle { opacity: 0; visibility: hidden; }
   .listing .ring { scale: 1.04; }
-  .listing .scales { opacity: 1; visibility: visible; scale: 1; }
+  /* There at once, so that it can have the keys. */
+  .listing .scales { opacity: 1; visibility: visible; scale: 1; transition: opacity 0.18s, scale 0.18s; }
   .middle .flip { display: block; }
   .middle .name { pointer-events: auto; }
 }

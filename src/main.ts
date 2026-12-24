@@ -41,6 +41,7 @@ const shell: Shell = {
   renamed() {
     if (program) label();
   },
+  note: (act, ...args) => recorder.note({ do: 'act', with: [act, args] }),
 };
 
 /** Which stage this is, in an arrangement. */
@@ -81,8 +82,6 @@ const CLEARING: Partial<Record<ProgramId, [string, string][]>> = {
   grass: [['grass-clear', 'Every trail taken away.']], ice: [['tidy', 'Sheets put back in order.'], ['ice-clear', 'Everything kept taken away.']], silk: [['silk-clear', 'Every fold let go.']],
   beads: [['clear', 'Wall cleared.']], ink: [['wash', 'All the ink is washed out.']], gears: [['strip', 'Gears taken off.']], tape: [['erase', 'Every tape taken off.']], wire: [['unstring', 'Wires taken down.']],
 };
-// Where a program has no button of its own to clear with, opening nothing in it takes away all it keeps, and leaves its switches as they are.
-for (const button of ['grass-clear', 'ice-clear', 'silk-clear']) $(button).onclick = () => program.open({});
 /** Does something that takes away what was set up, and offers it back. Not while recording, as that would end it. */
 function undoable(text: string, act: () => void) {
   const was = arrangement();
@@ -223,9 +222,10 @@ $('recording').onclick = () => {
 $('tune').onclick = () => openDrawer(panel);
 $('pieces-tab').onclick = () => openDrawer(piecesEl);
 // The key and scale at the top open Tune at them.
-$('place').onclick = () => {
+$('place').onclick = (e) => {
   if (panel.hidden) openDrawer(panel);
-  panel.querySelector<HTMLElement>('.ring [aria-checked=true]')?.focus();
+  // After the mouse, the keys stay with the music.
+  if (!e.detail) panel.querySelector<HTMLElement>('.ring [aria-checked=true]')?.focus();
 };
 /** Everything as it was when the program was first opened. */
 const reset = (said: string) =>

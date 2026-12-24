@@ -18,6 +18,8 @@ export interface Shell {
   touched(): void;
   /** Settings the header or the hint speaks of have changed. */
   renamed(): void;
+  /** Something of the program's own was done that is not a pointer on its stage nor a click on its buttons: `acts` can do it again, for a film. */
+  note(act: string, ...args: unknown[]): void;
 }
 
 /** Notes from keys, whichever program is up. `key` names the one holding the note. */
@@ -68,6 +70,8 @@ export interface Program {
   keep(film?: boolean): object;
   /** Puts back what `keep` gave, in place of what there is. It may come from a file, so it is checked. */
   open(kept: unknown): void;
+  /** What it noted, by name, to be done again. */
+  readonly acts?: Record<string, (...args: any[]) => void>;
   /** Seconds until it looks as it did, once opened: what is in the air, and what was swaying, is not kept. */
   readonly settles: number;
 }

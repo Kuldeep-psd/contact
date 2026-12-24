@@ -7,6 +7,10 @@ import binary from '@mediapipe/tasks-vision/vision_wasm_module_internal.wasm?url
 /** Google's model of hands. Fetched only when the camera is first turned on, and kept by the browser after that. */
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
+// The library would tell Google every minute how it is running. It only ever has things to fetch, so nothing is let out.
+const { fetch } = self;
+self.fetch = (what, how) => ((how?.method ?? (what instanceof Request ? what.method : 'GET')).toUpperCase() === 'GET' ? fetch(what, how) : Promise.reject(new TypeError('Not sent')));
+
 const page = self as unknown as Worker;
 let watcher: HandLandmarker;
 /** First told what to run on, and then given pictures, one at a time. */

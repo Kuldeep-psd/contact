@@ -3,6 +3,7 @@ Contact is made with the work of these people. Thank you.
 - three.js
 - tonal
 - WEBMIDI.js
+- MediaPipe Tasks Vision, and its model of hands
 - Mediabunny and its AAC encoder
 - FFmpeg, inside that AAC encoder
 - jpverb, from the Faust libraries
@@ -243,6 +244,16 @@ Apache License
       defend, and hold each Contributor harmless for any liability
       incurred by, or claims asserted against, such Contributor by reason
       of your accepting any such warranty or additional liability.
+
+========================================================================
+
+MediaPipe Tasks Vision, and its model of hands: finds hands in the camera, for Silk
+https://github.com/google-ai-edge/mediapipe
+
+Copyright The MediaPipe Authors. Used under the Apache License, Version 2.0,
+which is printed in full under WEBMIDI.js. Its own notices, for all that
+it is made with, are at /mediapipe-notice.txt. Contact keeps it from sending
+Google the usage figures those notices speak of.
 
 ========================================================================
 

@@ -12,6 +12,8 @@ uniform float uSwing;
 uniform vec2 uStage;
 // How big the parts are drawn: 1 on a wide stage, less on a phone's.
 uniform float uUnit;
+// How far the stage has turned from Classic's to Heavy's, 0 to 1.
+uniform float uHeavy;
 // Not pow(x, 2.), which is undefined below 0.
 float sq(float x) { return x * x; }
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .103, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -25,7 +27,8 @@ const float TAU = 6.2831853;
 // Towards the lamp, which is high on the left: in the plane, and as it falls.
 const vec2 LIGHT = normalize(vec2(-.56, -.83));
 const vec3 KEY = normalize(vec3(-.36, -.55, .75));
-const vec3 LAMP = vec3(1., .91, .78);
+// Warm over Classic's bench, and cold over Heavy's.
+#define LAMP mix(vec3(1., .91, .78), vec3(.76, .88, 1.08), uHeavy)
 // Two shapes' overlap, with its corners rounded by k.
 float meet(float a, float b, float k) { vec2 v = max(vec2(a, b) + k, 0.); return length(v) + min(max(a, b) + k, 0.) - k; }
 // Two shapes joined, with a fillet of k where they meet.
@@ -42,7 +45,10 @@ float lamp(vec2 p) {
 /** The metal each kind of gear is cut from: a gold kick, a copper snare, a pale hat, bronze for Perc, dark steel for the 808 and silver for the keys. */
 const METALS = /* glsl */ `
 vec3 metalOf(float kind) {
-  return kind < .5 ? vec3(.86, .67, .38) : kind < 1.5 ? vec3(.80, .47, .33) : kind < 2.5 ? vec3(.88, .83, .68) : kind < 3.5 ? vec3(.60, .47, .33) : kind < 4.5 ? vec3(.33, .35, .39) : vec3(.76, .77, .79);
+  vec3 m = kind < .5 ? vec3(.86, .67, .38) : kind < 1.5 ? vec3(.80, .47, .33) : kind < 2.5 ? vec3(.88, .83, .68) : kind < 3.5 ? vec3(.60, .47, .33) : kind < 4.5 ? vec3(.33, .35, .39) : vec3(.76, .77, .79);
+  // Heavy's are the same metals blackened: darker and harder, their colour still there.
+  float grey = dot(m, vec3(.3, .55, .15));
+  return mix(m, mix(vec3(grey), m, .8) * vec3(.76, .8, .92), uHeavy);
 }
 `;
 
@@ -50,16 +56,40 @@ export const FULL_VERT = /* glsl */ `
 void main() { gl_Position = vec4(position.xy, 0., 1.); }
 `;
 
-/** What the gears stand on: a dark bench in the lamp's pool, falling away towards the edges. It stands still, so it is drawn once. */
+/**
+ * What the gears stand on, falling away into the dark from the lamp's pool: a plain bench for Classic, and for Heavy a floor of
+ * blackened steel, with a tread pressed into it. It stands still, so it is only drawn as it changes.
+ */
 export const PLATE_FRAG = /* glsl */ `
 ${SHARED}
 out vec4 colour;
+// How high the tread stands: short bars, every other one across the last.
+float tread(vec2 p) {
+  vec2 q = mat2(.7071, -.7071, .7071, .7071) * p / 46.;
+  vec2 i = floor(q), f = fract(q) - .5;
+  if (mod(i.x + i.y, 2.) > .5) f = f.yx;
+  return 1. - smoothstep(-.075, .03, length(vec2(max(abs(f.x) - .3, 0.), f.y * (1. + 1.1 * abs(f.x)))) - .085);
+}
+vec3 steel(vec2 p, float light) {
+  const float e = 1.2;
+  float h = tread(p);
+  vec2 slope = vec2(tread(p + vec2(e, 0.)) - tread(p - vec2(e, 0.)), tread(p + vec2(0., e)) - tread(p - vec2(0., e)));
+  float worn = noise(p / 90.) * .6 + noise(p / 23. + 3.) * .4;
+  float brushed = noise(vec2(p.x / 60., p.y * 1.3)) - .5;
+  vec3 c = mix(vec3(.030, .034, .043), vec3(.048, .053, .066), worn) * (.45 + 1.5 * light);
+  c *= 1. + .16 * brushed + .22 * h * worn;
+  // The lamp catches the near side of each bar, and the far side is in its shade.
+  c += vec3(.62, .76, 1.) * max(0., -dot(slope, LIGHT)) * .16 * sq(light) * (.5 + worn);
+  c *= 1. - .5 * clamp(dot(slope, LIGHT), 0., 1.);
+  return c + LAMP * .022 * sq(light);
+}
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y * uRatio - gl_FragCoord.y) / uRatio + uFrom;
   float light = lamp(p);
   float cloud = noise(p / 300.) * .6 + noise(p / 70. + 7.) * .4;
   vec3 base = mix(vec3(.050, .047, .044), vec3(.064, .060, .056), cloud);
-  vec3 c = base * (.5 + 1.3 * light) + LAMP * .03 * sq(light);
+  vec3 c = base * (.5 + 1.3 * light) + vec3(1., .91, .78) * .03 * sq(light);
+  if (uHeavy > 0.) c = mix(c, steel(p, light), uHeavy);
   colour = vec4(c + (hash(gl_FragCoord.xy) - .5) / 255., 1.);
 }
 `;

@@ -49,7 +49,7 @@ export class Scene {
   private stamped: string[] = [];
   private readonly uniforms = {
     uRes: { value: new THREE.Vector2(1, 1) }, uStage: { value: new THREE.Vector2(STAGE.width, STAGE.height) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uSwing: { value: 0.5 },
-    uPlate: { value: this.target.texture }, uUnit: { value: 1 }, uDusk: { value: 0 }, uNames: { value: this.names },
+    uPlate: { value: this.target.texture }, uUnit: { value: 1 }, uDusk: { value: 0 }, uHeavy: { value: 0 }, uNames: { value: this.names },
   };
   /** The gears alone, to draw one by itself as a picture. */
   private readonly alone = new THREE.Scene();
@@ -115,9 +115,17 @@ export class Scene {
     this.uniforms.uFrom.value.set(from.x, from.y);
     this.uniforms.uRatio.value = ratio * scale;
     this.target.setSize(Math.floor(view.width * ratio), Math.floor(view.height * ratio));
+    this.ground();
+  }
+  private ground() {
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(this.plate, this.camera);
     this.renderer.setRenderTarget(null);
+  }
+  /** How far everything looks like Heavy's, 0 to 1, and not like Classic's. The ground is drawn again for it. */
+  look(heavy: number) {
+    this.uniforms.uHeavy.value = heavy;
+    this.ground();
   }
 
   private fill({ quads, rows }: typeof this.gears, count: number, put: (i: number) => number[][]) {

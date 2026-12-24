@@ -387,9 +387,12 @@ export class Strums {
     const at = this.list.indexOf(s);
     if (at >= 0) this.list.splice(at, 1);
   }
-  /** Leaves out what should have sounded before this beat, while nobody was here to hear it. */
+  /**
+   * Leaves out what should have sounded before this beat, while nobody was here to hear it. It may be earlier than what
+   * was sent last, as until sound runs the beat is only guessed at; less than a beat earlier, that was truly sent ahead.
+   */
   skip(beat: number) {
-    for (const s of this.list) s.done = Math.max(s.done, beat);
+    for (const s of this.list) if (s.done < beat || s.done > beat + 1) s.done = beat;
   }
   /**
    * Calls back for every wire the hand's moves cross, on the beat it crossed it in its loop, from what was sent last up

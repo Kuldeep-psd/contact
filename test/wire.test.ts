@@ -165,6 +165,18 @@ describe('kept strums', () => {
     expect(swept(strumming(1, 0.6), wires, beatOf, 3)).toBeUndefined();
   });
 
+  it('goes on strumming after a while away, or when the beat has gone back, and plays none of what it missed', () => {
+    const got = swept(strumming(1, 0.6), wires, beatOf)!;
+    const ss = new Strums();
+    ss.add(got, got.moves, got.start, got.beats, 0, 0, got.start - 0.01);
+    const count = (until: number) => { let n = 0; ss.due(until, wires, () => n++); return n; };
+    expect(count(got.start + 3.9)).toBe(6);
+    ss.skip(got.start + 99.5);
+    expect(count(got.start + 101.9)).toBe(3);
+    ss.skip(got.start + 9.5);
+    expect(count(got.start + 11.9)).toBe(3);
+  });
+
   const passesOf = (dots: Dot[]) => turns(dots).map((p) => dots.slice(p.from, p.to + 1));
 
   it('lands each stroke on the step of the beat the hand mostly kept, as fast as it went, round and round', () => {
