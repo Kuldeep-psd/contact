@@ -2,37 +2,38 @@ import * as THREE from 'three';
 import { narrow } from '../device';
 import { Pace } from '../pace';
 import { even, STAGE, view } from '../stage';
-import { CASE_FRAG, CHIP_FRAG, CHIP_VERT, FULL_VERT, GEAR_FRAG, GEAR_VERT, PLATE_FRAG, SHOW_FRAG } from './shaders';
+import { CHIP_FRAG, CHIP_VERT, FULL_VERT, GEAR_FRAG, GEAR_VERT, PLATE_FRAG, SHOW_FRAG } from './shaders';
 
 /**
  * A gear as it is drawn. `r` is its radius to the tips of its teeth and `teeth` how many it has; `turn` how far it has
- * turned, in turns; `bend` how far its striker's tip is pushed aside; `cut` its teeth gone, as bits; `over` the tooth a hand
- * is over, or -1; `ring` the radius a hand is sizing it to, or 0; `hand` 2 if held, 1 if a hand is near; `flash` how
- * brightly tooth `struck` shines; `grow` a tooth growing back, `age` for how long; `unit` the size of its teeth;
- * `style` 0 in the box, 1 alone, without a striker, 2 the bare arbor and striker of a gear lifted off it, 3 that gear lifted,
- * 4 the empty arbor; `lift` how far its striker is lifted off.
+ * turned, in turns; `cut` its teeth gone, as bits; `over` the tooth a hand is over, or -1; `ring` the radius a hand is
+ * sizing it to, or 0; `hand` 2 if held, 1 if a hand is near; `flash` how brightly tooth `struck`, which just played, glows;
+ * `grow` a tooth growing back, `age` for how long; `unit` the size of its teeth; `style` 0 in the cluster, 1 alone, 2 the
+ * bare axle of a gear lifted off it, 3 that gear lifted, 4 the outline of the next gear, 5 a grey link wheel, 6 the outline
+ * of one, 7 the mark on a link where it strikes a gear. A link wheel's `r` is its pitch radius and PITCH, as if it were a gear's to its tips, and `fine` its teeth.
  */
 export interface GearLook {
-  x: number; y: number; r: number; kind: number; turn: number; teeth: number; bend: number; there: number;
+  x: number; y: number; r: number; kind: number; turn: number; teeth: number; there: number;
   cut: number; over: number; ring: number; hand: number; colour: [number, number, number]; flash: number;
-  struck: number; grow: number; age: number; unit: number; style: number; lift: number;
+  struck: number; grow: number; age: number; unit: number; style: number;
   /** A tooth just snapped off or put back, or -1, and how long ago; how far it has stopped; the radii of the sizes either side, or 0. */
   changed: number; since: number; held: number; bigger: number; smaller: number;
-  /** How far below its axle the shaft it sits on runs; how many fine teeth its rim has; how strongly its collar shows, 0 to 1; how brightly it is lit, 1 as usual. */
-  shaft: number; fine: number; collar: number; light: number;
-  /** How far it is lifted off its arbor, 0 to 1; how many detents the dial in its hub has, or 0 for none; where its pointer is, as a detent; 1 if a hand is on the dial, 2 if turning it. */
+  /** How many fine teeth its rim has; how strongly its collar shows, 0 to 1; how brightly it is lit, 1 as usual. */
+  fine: number; collar: number; light: number;
+  /** How far it is lifted off its axle, 0 to 1; how many detents the dial in its hub has, or 0 for none; where its pointer is, as a detent; 1 if a hand is on the dial, 2 if turning it. */
   float: number; dial: number; pointer: number; knob: number;
+  /** On a link wheel that meshes two gears, `pointer` and `knob` are the ways to them, in turns, and `skew` how far its teeth lean, in turns, from the one to the other. */
+  skew: number;
 }
-/** The case as drawn: where it is, each row's shaft line, the bars between rows, how far the shafts have turned and how big parts are. */
-export interface CaseLook { box: { x: number; y: number; w: number; h: number }; rows: number[]; bridges: number[]; turn: number; k: number }
 /** A tooth that has snapped off, as it falls: where it is, which way it points, how big, what it was and how much is left. */
 export interface ChipLook { x: number; y: number; angle: number; unit: number; kind: number; there: number }
 
-/** The most drawn at once: every gear the box holds, and its empty arbor. */
+/** The most drawn at once: every gear there can be and the outline of the next; and the wheels of the links between them. */
 const GEARS = 17;
+const LINKS = 96;
 const CHIPS = 16;
 
-/** Draws the bench, the gearbox, its gears and the teeth that fall from them. Holds no musical state. */
+/** Draws the bench, the cluster of gears and its links, and the teeth that fall from the gears. Holds no musical state. */
 export class Scene {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -42,13 +43,16 @@ export class Scene {
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
   private readonly uniforms = {
     uRes: { value: new THREE.Vector2(1, 1) }, uStage: { value: new THREE.Vector2(STAGE.width, STAGE.height) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uSwing: { value: 0.5 },
-    uPlate: { value: this.target.texture }, uUnit: { value: 1 },
-    uBox: { value: new THREE.Vector4() }, uRows: { value: 1 }, uRow: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uBridge: { value: [0, 0, 0] }, uTurn: { value: 0 }, uK: { value: 1 },
+    uPlate: { value: this.target.texture }, uUnit: { value: 1 }, uDusk: { value: 0 },
   };
   /** The gears alone, to draw one by itself as a picture. */
   private readonly alone = new THREE.Scene();
   private readonly gears = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4, aG: 4, aH: 4, aI: 4 }, GEARS);
-  /** Gears lifted off the box, drawn over everything in it. */
+  /** The links, under the gears. */
+  private readonly links = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4, aG: 4, aH: 4, aI: 4 }, LINKS);
+  /** The marks on the links, over the teeth that pass them. */
+  private readonly jewels = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4, aG: 4, aH: 4, aI: 4 }, GEARS);
+  /** Gears lifted off the bench, drawn over everything on it. */
   private readonly floats = this.instances({ aA: 4, aB: 4, aC: 4, aD: 4, aE: 4, aF: 4, aG: 4, aH: 4, aI: 4 }, GEARS);
   private readonly chips = this.instances({ aWhere: 4, aLook: 4 }, CHIPS);
 
@@ -67,10 +71,12 @@ export class Scene {
     };
     add(this.plate, full, look(FULL_VERT, PLATE_FRAG));
     add(this.scene, full, look(FULL_VERT, SHOW_FRAG));
-    add(this.scene, full, look(FULL_VERT, CASE_FRAG));
     const [shadow, body] = [look(GEAR_VERT, GEAR_FRAG, 1), look(GEAR_VERT, GEAR_FRAG)];
+    add(this.scene, this.links.quads, shadow);
+    add(this.scene, this.links.quads, body);
     add(this.scene, this.gears.quads, shadow);
     add(this.scene, this.gears.quads, body);
+    add(this.scene, this.jewels.quads, body);
     add(this.scene, this.floats.quads, shadow);
     add(this.scene, this.floats.quads, body);
     add(this.scene, this.chips.quads, look(CHIP_VERT, CHIP_FRAG));
@@ -109,10 +115,10 @@ export class Scene {
     for (const row of rows) row.needsUpdate = true;
     quads.instanceCount = count;
   }
-  private put(gears: GearLook[], into = this.gears) {
-    this.fill(into, Math.min(GEARS, gears.length), (i) => {
+  private put(gears: GearLook[], into = this.gears, most = GEARS) {
+    this.fill(into, Math.min(most, gears.length), (i) => {
       const g = gears[i];
-      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, g.bend, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, g.flash], [g.struck, g.grow, g.age, g.unit], [g.style, g.lift, g.changed, g.since], [g.held, g.bigger, g.smaller, g.float], [g.shaft, g.fine, g.collar, g.light], [g.dial, g.pointer, g.knob, 0]];
+      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, 0, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, g.flash], [g.struck, g.grow, g.age, g.unit], [g.style, 0, g.changed, g.since], [g.held, g.bigger, g.smaller, g.float], [0, g.fine, g.collar, g.light], [g.dial, g.pointer, g.knob, g.skew]];
     });
   }
 
@@ -151,17 +157,14 @@ export class Scene {
     return canvas.toDataURL();
   }
 
-  draw(dt: number, swing: number, gears: GearLook[], floats: GearLook[], chips: ChipLook[], box: CaseLook) {
-    const u = this.uniforms;
-    u.uSwing.value = swing;
-    u.uBox.value.set(box.box.x, box.box.y, box.box.w, box.box.h);
-    u.uRows.value = box.rows.length;
-    box.rows.forEach((y, i) => u.uRow.value[i]?.set(y, 0, 0, 0));
-    box.bridges.forEach((y, i) => i < 3 && (u.uBridge.value[i] = y));
-    u.uTurn.value = box.turn % 1;
-    u.uK.value = box.k;
+  /** `dusk` is how far the ground has darkened under a lifted gear, 0 to 1. */
+  draw(dt: number, swing: number, dusk: number, gears: GearLook[], floats: GearLook[], chips: ChipLook[], links: GearLook[], jewels: GearLook[]) {
+    this.uniforms.uSwing.value = swing;
+    this.uniforms.uDusk.value = dusk;
     const fill = this.fill.bind(this);
     this.put(gears);
+    this.put(links, this.links, LINKS);
+    this.put(jewels, this.jewels);
     this.put(floats, this.floats);
     fill(this.chips, Math.min(CHIPS, chips.length), (i) => {
       const c = chips[i];

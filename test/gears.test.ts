@@ -3,9 +3,10 @@ import { BeadsEngine } from '../src/beads/engine';
 import type { BeadsEvent } from '../src/beads/events';
 import { GearsEngine } from '../src/gears/engine';
 import { KINDS, SOUNDS, type GearsEvent, type GearsParams } from '../src/gears/events';
-import { LARGEST, layout, SEAT } from '../src/gears/box';
+import { cellsFor, compact, fineOf, LARGEST, layout, linksAt, names, nearest as nearestPlace, onward, PITCH, places, type Cell, type Cluster, type Item } from '../src/gears/cluster';
 import { boss, detentAt, detentGap, lifted, partAt, turned } from '../src/gears/float';
 import { chord, degree, named, numeral, sounds, steps, title } from '../src/gears/notes';
+import { pans } from '../src/gears/pan';
 import { snapped, START } from '../src/gears/start';
 import { angleOf, BAR, count, grown, MOST, nearest, place, SIZES, slotAt, Train, weight, whole } from '../src/gears/train';
 import { Noise } from '../src/synth/effects';
@@ -187,7 +188,7 @@ test('stopping the drive and starting it again goes on from where it stood', () 
   expect(train.teeth(g, 10, 12).map((t) => t.beat)).toEqual([10.5, 11.5]);
 });
 
-test('the box holds sixteen gears, two or more of a kind among them, and no more', () => {
+test('the train holds sixteen gears, two or more of a kind among them, and no more', () => {
   const train = new Train();
   for (let i = 0; i < MOST; i++) expect(train.add(i % 3, 8, 0, 0)).toBeDefined();
   expect(MOST).toBe(16);
@@ -197,53 +198,301 @@ test('the box holds sixteen gears, two or more of a kind among them, and no more
   expect(train.add(5, 2, 0, 0)?.kind).toBe(5);
 });
 
-// ---- The box ----
+// ---- The cluster ----
 
-const AREA = { x: 56, y: 92, w: 1808, h: 900 };
-const inside = (l: ReturnType<typeof layout>) => l.box.x >= AREA.x - 1e-6 && l.box.y >= AREA.y - 1e-6 && l.box.x + l.box.w <= AREA.x + AREA.w + 1e-6 && l.box.y + l.box.h <= AREA.y + AREA.h + 1e-6;
-/** Which row an item is in, by the shaft it sits on: its axle is its radius, less what reaches below, above the shaft. */
-const rowOf = (l: ReturnType<typeof layout>, i: number, r: number) => l.rows.findIndex((row) => Math.abs(l.at[i].y + (r - SEAT) * l.k - row.y) < 1e-6);
-
-test('the box lays its gears out in order on shafts, each gear sitting on one, centred, and fills the frame', () => {
-  const radii = [192, 120, 152, 192, 96, 96];
-  const l = layout(radii, AREA, 1);
-  expect(inside(l)).toBe(true);
-  // Every gear sits on a shaft, in order, left to right along it and row after row, none over another.
-  const rows = radii.map((r, i) => rowOf(l, i, r));
-  expect(rows.every((r) => r >= 0)).toBe(true);
-  for (let i = 1; i < radii.length; i++) {
-    expect(rows[i]).toBeGreaterThanOrEqual(rows[i - 1]);
-    if (rows[i] === rows[i - 1]) expect(l.at[i].x - l.at[i - 1].x).toBeGreaterThan((radii[i] + radii[i - 1]) * l.k);
+const WIDE = { x: 56, y: 112, w: 1808, h: 830 };
+const TALL = { x: 6, y: 66, w: 378, h: 600 };
+const FRAME = { x: 0, y: 0, w: 1920, h: 1012 };
+const STAGES = [[WIDE, 1], [TALL, 0.36]] as const;
+const RADII = [96, 108, 120, 136, 152, 172, 192];
+const of = (radii: number[]): Item[] => radii.map((r) => ({ r }));
+/** Gears of sizes picked by a fixed sequence, the same every run. */
+let seed = 7;
+const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const any = () => RADII[Math.floor(next() * RADII.length)];
+const AROUND: Cell[] = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+const beside = (a: Cell, b: Cell) => AROUND.some(([q, r]) => a[0] + q === b[0] && a[1] + r === b[1]);
+/** Cells that grow anyhow, as somebody might add gears. */
+function grow(n: number) {
+  const cells: Cell[] = [[0, 0]];
+  while (cells.length < n) {
+    const [[q, r], [a, b]] = [cells[Math.floor(next() * cells.length)], AROUND[Math.floor(next() * 6)]];
+    if (!cells.some((c) => c[0] === q + a && c[1] === r + b)) cells.push([q + a, r + b]);
   }
-  expect(l.box.x + l.box.w / 2).toBeCloseTo(AREA.x + AREA.w / 2, 6);
-  // The case takes most of the height there is.
-  expect(l.box.h).toBeGreaterThan(AREA.h * 0.9);
-  // The snare grows: the case makes room for it.
-  const grown = layout(radii.map((r, i) => (i === 1 ? 192 : r)), AREA, 1);
-  expect(grown.k).toBeLessThanOrEqual(l.k);
-  // Held by a hand, the gear being sized keeps its place on its shaft, and nothing else changes scale.
-  const row = l.rows[rows[1]];
-  const held = layout(radii.map((r, i) => (i === 1 ? 192 : r)), AREA, 1, { k: l.k, rows: l.rows.length, i: 1, x: l.at[1].x, y: row.y });
-  expect(held.k).toBe(l.k);
-  expect(held.rows).toHaveLength(l.rows.length);
-  expect(held.at[1].x).toBeCloseTo(l.at[1].x, 9);
-  expect(held.rows[rowOf(held, 1, 192)].y).toBeCloseTo(row.y, 9);
+  return cells;
+}
+const MIXES = [...Array.from({ length: 160 }, (_, i) => Array.from({ length: 1 + (i % 16) }, any)), ...Array.from({ length: 48 }, (_, i) => Array.from({ length: 1 + (i % 16) }, () => (next() < 0.5 ? 96 : 192))), Array(16).fill(192), Array(16).fill(96), [192, 120, 152, 192, 96]].map(of);
+const GROWN = Array.from({ length: 160 }, (_, i) => {
+  const cells = grow(2 + (i % 15));
+  return cells.map((cell) => ({ r: any(), cell }));
+});
+const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+const kept = (items: Item[], c: Cluster): Item[] => items.map(({ r }, i) => ({ r, cell: c.cells[i] }));
+
+/** Checks all that must hold of any cluster: one whole, every link meshed, nothing on anything else. */
+function sound(items: Item[], c: Cluster) {
+  const name = JSON.stringify(items);
+  const { gears, links, cells } = c;
+  expect(gears.map((g) => g.r)).toEqual(items.map((i) => i.r));
+  expect(new Set(cells.map(String)).size, name).toBe(items.length);
+  const on = new Set([0]);
+  for (let n = 0; n < items.length; n++) for (const l of links) if (on.has(l.a) || on.has(l.b)) on.add(l.a).add(l.b);
+  expect(on.size, name).toBe(Math.max(1, items.length));
+  const wheels = links.map((l) => {
+    expect(beside(cells[l.a], cells[l.b]), name).toBe(true);
+    const [A, B] = [gears[l.a], gears[l.b]];
+    const [pa, pb] = [A.r - PITCH, B.r - PITCH];
+    const [ra, rb] = [pa * l.lam, pb * l.lam];
+    // Centre to centre is the two pitch radii, on both sides, to a tenth of a unit.
+    expect(Math.abs(far(l, A) - pa - ra), name).toBeLessThan(0.1);
+    expect(Math.abs(far(l, B) - pb - rb), name).toBeLessThan(0.1);
+    // Whole teeth, the same size as those of the gear each wheel meshes.
+    for (const n of l.n) expect(Number.isInteger(n) && n >= 10).toBe(true);
+    expect(ra / l.n[0]).toBeCloseTo(pa / fineOf(A.r), 9);
+    expect(rb / l.n[1]).toBeCloseTo(pb / fineOf(B.r), 9);
+    // Both gears turn equally fast: one drives a wheel, and the other on its axle drives the other gear.
+    expect((fineOf(A.r) / l.n[0]) * (l.n[1] / fineOf(B.r))).toBeCloseTo(1, 12);
+    return { ...l, r: Math.max(ra, rb) };
+  });
+  gears.forEach((g, i) => {
+    for (const o of gears.slice(i + 1)) expect(far(g, o), name).toBeGreaterThan(g.r + o.r + 13);
+    for (const l of wheels) if (l.a !== i && l.b !== i) expect(far(g, l), `${name} gear ${i} link ${l.a} ${l.b}`).toBeGreaterThan(g.r + l.r);
+  });
+  wheels.forEach((l, i) => {
+    for (const o of wheels.slice(i + 1)) expect(far(l, o), name).toBeGreaterThan(l.r + o.r + 3);
+  });
+}
+
+test('one to sixteen gears of any sizes stand together, meshed, with nothing on anything else, centred and inside the frame', () => {
+  for (const [area, unit] of STAGES)
+    for (const items of [...MIXES, ...GROWN]) {
+      const c = layout(items, area, unit, MOST);
+      sound(items, c);
+      const b = c.bounds;
+      expect(b.x).toBeGreaterThanOrEqual(area.x - 1e-6);
+      expect(b.y).toBeGreaterThanOrEqual(area.y - 1e-6);
+      expect(b.x + b.w).toBeLessThanOrEqual(area.x + area.w + 1e-6);
+      expect(b.y + b.h).toBeLessThanOrEqual(area.y + area.h + 1e-6);
+      expect(b.x + b.w / 2).toBeCloseTo(area.x + area.w / 2, 6);
+      expect(b.y + b.h / 2).toBeCloseTo(area.y + area.h / 2, 6);
+    }
+  // One gear is as big as anything is drawn, and sixteen are not tiny.
+  expect(layout(of([120]), WIDE, 1, MOST).k).toBe(LARGEST);
+  expect(layout(of(Array(16).fill(152)), WIDE, 1, MOST).k).toBeGreaterThan(0.75);
+}, 30000);
+
+test('gears of one size stand at exactly sixty degrees, and every triangle of them is closed', () => {
+  for (const r of RADII)
+    for (const cells of [undefined, grow(16)]) {
+      const items = Array.from({ length: 16 }, (_, i) => ({ r, cell: cells?.[i] }));
+      const c = layout(items, WIDE, 1, MOST);
+      let pairs = 0;
+      c.cells.forEach((a, i) => c.cells.slice(i + 1).forEach((b) => (pairs += +beside(a, b))));
+      expect(c.links).toHaveLength(pairs);
+      for (const l of c.links) {
+        const [A, B] = [c.gears[l.a], c.gears[l.b]];
+        const sixths = (Math.atan2(B.y - A.y, B.x - A.x) / Math.PI) * 3;
+        expect(Math.abs(sixths - Math.round(sixths))).toBeLessThan(1e-6);
+      }
+    }
+  // Seven are a flower: one in the middle, and six round it.
+  const c = layout(of(Array(7).fill(136)), WIDE, 1, MOST);
+  expect(c.links.filter((l) => l.a === 0 || l.b === 0)).toHaveLength(6);
 });
 
-test('a simple box is small with big gears, and a complex one takes more rows', () => {
-  const one = layout([120, 96], AREA, 1);
-  expect(one.rows).toHaveLength(1);
-  expect(one.k).toBe(LARGEST);
-  const many = layout(Array(16).fill(152), AREA, 1);
-  expect(one.box.w).toBeLessThan(many.box.w);
-  expect(many.rows.length).toBeGreaterThan(1);
-  expect(inside(many)).toBe(true);
-  // Rows keep the order, and are as even as they can be.
-  const counts = many.rows.map((_, r) => many.at.filter((__, i) => rowOf(many, i, 152) === r).length);
-  expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
-  for (let i = 1; i < 16; i++) expect(many.at[i].y > many.at[i - 1].y || many.at[i].x > many.at[i - 1].x).toBe(true);
-  // On a phone, the opening wraps to two rows or more.
-  expect(layout([192, 120, 152, 192, 96, 96], { x: 6, y: 66, w: 378, h: 600 }, 0.36).rows.length).toBeGreaterThan(1);
+test('three gears round a nook are all joined to each other, whatever their sizes, and stand level', () => {
+  let open = 0;
+  for (const a of RADII)
+    for (const b of RADII)
+      for (const r of RADII) {
+        const items: Item[] = [{ r: a, cell: [0, 0] }, { r: b, cell: [1, 0] }, { r, cell: [0, 1] }];
+        const c = layout(items, WIDE, 1, MOST);
+        sound(items, c);
+        open += +(c.links.length < 3);
+        if (a === b) expect(Math.abs(c.gears[0].y - c.gears[1].y)).toBeLessThan(0.5);
+      }
+  expect(open).toBe(0);
+  // And in any cluster, most neighbours are.
+  let [linked, all] = [0, 0];
+  for (const items of MIXES) {
+    const c = layout(items, WIDE, 1, MOST);
+    linked += c.links.length;
+    c.cells.forEach((a, i) => c.cells.slice(i + 1).forEach((b) => (all += +beside(a, b))));
+  }
+  expect(linked / all).toBeGreaterThan(0.75);
+});
+
+test('the same gears always fall the same way, and one more leaves the rest in their cells', () => {
+  const items = MIXES[11];
+  const a = layout(items, WIDE, 1, MOST);
+  for (let i = 0; i < 80; i++) layout(of([96 + i]), WIDE, 1);
+  const b = layout(items, WIDE, 1, MOST);
+  expect(b).not.toBe(a);
+  expect(b).toEqual(a);
+  const more = layout([...kept(items, a), { r: 96 }], WIDE, 1, MOST);
+  expect(more.cells.slice(0, -1)).toEqual(a.cells);
+  // Left to itself, a gear takes a nook, where it touches two or more.
+  for (const m of MIXES.filter((m) => m.length > 2)) {
+    const cells = cellsFor(m, WIDE);
+    cells.slice(2).forEach((c, i) => expect(cells.slice(0, i + 2).filter((o) => beside(o, c)).length).toBeGreaterThan(1));
+  }
+  // Wide on a wide stage, tall on a tall one.
+  const shape = (area: typeof WIDE, unit: number) => (({ w, h }) => w / h)(layout(of(Array(16).fill(136)), area, unit, MOST).bounds);
+  expect(shape(WIDE, 1)).toBeGreaterThan(1.5);
+  expect(shape(TALL, 0.36)).toBeLessThan(1);
+});
+
+test('gears stay in the cells a file gives them, and one whose cell makes no sense is put in another', () => {
+  for (const items of GROWN) expect(cellsFor(items, WIDE)).toEqual(items.map((i) => i.cell));
+  for (const items of MIXES) expect(layout(kept(items, layout(items, WIDE, 1, MOST)), WIDE, 1, MOST).cells).toEqual(layout(items, WIDE, 1, MOST).cells);
+  const bad = [
+    [[0, 0], [0, 0], [0, 0]],
+    [[0, 0], [0.5, 0], [NaN, 1], [Infinity, 0], [1e300, 0]],
+    [[0, 0], [1], 'no', { 0: 1, 1: 0 }, null, [0, 1, 2]],
+    [[0, 0], [1, 0], [40, 7], [-9, 3], [500, 500]],
+    [['0', '0'], [[], []], undefined],
+  ];
+  for (const cells of bad) {
+    const items = cells.map((cell) => ({ r: any(), cell: cell as unknown as Cell }));
+    sound(items, layout(items, WIDE, 1, MOST));
+  }
+  // Those that make sense stay; one far off comes in to the nearest side.
+  const cells = cellsFor([{ r: 96, cell: [0, 0] }, { r: 96, cell: [1, 0] }, { r: 96, cell: [40, 0] }], WIDE);
+  expect(cells).toEqual([[0, 0], [1, 0], [2, 0]]);
+  expect(layout([], WIDE, 1, MOST)).toMatchObject({ at: [], x: WIDE.x + WIDE.w / 2, y: WIDE.y + WIDE.h / 2 });
+});
+
+test('taking any gear off leaves the rest in their cells, unless that cuts some off, which move in', () => {
+  for (const items of GROWN.slice(0, 60))
+    for (const gone of items.keys()) {
+      const left = items.filter((_, i) => i !== gone);
+      const c = layout(left, WIDE, 1, MOST);
+      sound(left, c);
+      const groups = left.map((_, from) => {
+        const on = [from];
+        for (const i of on) left.forEach((o, j) => !on.includes(j) && beside(left[i].cell, o.cell) && on.push(j));
+        return on;
+      });
+      const main = groups.reduce((a, g) => (g.length > a.length ? g : a), []);
+      for (const i of main) if (cellsFor(left, WIDE)[i] !== undefined) expect(cellsFor(left, WIDE)[i]).toEqual(left[i].cell);
+    }
+}, 30000);
+
+test('sizing a gear keeps every gear in its cell, and the scale and that gear held still', () => {
+  for (const items of MIXES.filter((m) => m.length > 1 && m.length < 10).slice(0, 40)) {
+    const c = layout(items, WIDE, 1, MOST);
+    for (const i of items.keys()) {
+      const grown = kept(items, c).map((g, j) => (j === i ? { ...g, r: 192 } : g));
+      const held = layout(grown, WIDE, 1, MOST, { k: c.k, i, ...c.at[i] });
+      sound(grown, held);
+      expect(held.k).toBeLessThanOrEqual(c.k);
+      if (held.k < c.k) expect(Math.min(held.bounds.x - WIDE.x, held.bounds.y - WIDE.y, WIDE.x + WIDE.w - held.bounds.x - held.bounds.w, WIDE.y + WIDE.h - held.bounds.y - held.bounds.h)).toBeCloseTo(-40, 6);
+      expect(far(held.at[i], c.at[i])).toBeLessThan(1e-6);
+    }
+  }
+});
+
+test('the outline stands in the free place nearest a hand, in a nook before beside one gear, and a gear put there meshes with those it showed', () => {
+  const two = layout([{ r: 120, cell: [0, 0] }, { r: 120, cell: [1, 0] }], WIDE, 1, MOST);
+  const all = places(two, 96, FRAME);
+  // Eight cells round a pair: above and below, between the two, it meets both.
+  expect(all).toHaveLength(8);
+  const nooks = all.filter((p) => p.beside === 2);
+  expect(nooks.map((p) => String(p.cell)).sort()).toEqual(['0,1', '1,-1']);
+  for (const p of nooks) expect(linksAt(two, p).map((l) => l.a)).toEqual([0, 1]);
+  const on = (p: { x: number; y: number }) => [two.x + p.x * two.s, two.y + p.y * two.s] as const;
+  for (const p of all) expect(nearestPlace(two, all, ...on(p), 210)).toBe(p);
+  // Half way between a nook and a place beside one gear, the nook.
+  const [nook, side] = [nooks[0], all.filter((p) => p.beside === 1).sort((a, b) => far(a, nooks[0]) - far(b, nooks[0]))[0]];
+  expect(nearestPlace(two, all, ...on({ x: (nook.x + side.x) / 2, y: (nook.y + side.y) / 2 }), 210)).toBe(nook);
+  expect(nearestPlace(two, all, 5, 5, 210)).toBeUndefined();
+  // The arrow keys go from one to the next, and stop at the last.
+  const right = onward(all, nooks[0], 1, 0)!;
+  expect(right.x).toBeGreaterThan(nooks[0].x);
+  expect(onward(all, all.reduce((a, p) => (p.x > a.x ? p : a)), 1, 0)).toBeUndefined();
+  expect(compact(two, all, WIDE)!.beside).toBe(2);
+  for (const items of GROWN.filter((m) => m.length < MOST).slice(0, 40)) {
+    const c = layout(items, WIDE, 1, MOST);
+    for (const p of places(c, 96, FRAME)) {
+      for (const g of c.gears) expect(far(g, p)).toBeGreaterThan(g.r + p.r);
+      const links = linksAt(c, p);
+      const then = layout([...kept(items, c), { r: 96, cell: p.cell }], WIDE, 1, MOST);
+      if (links.length) expect(then.cells.at(-1)).toEqual(p.cell);
+      // The rest keep every link they had.
+      if (links.length) for (const l of c.links) expect(then.links.some((o) => o.a === l.a && o.b === l.b)).toBe(true);
+      expect(then.links.filter((l) => l.b === items.length).map((l) => l.a)).toEqual(links.map((l) => l.a));
+    }
+  }
+});
+
+test('a gear put on anywhere beside the opening joins every gear it touches, whatever it is, and nothing there comes apart', () => {
+  const items = of([192, 120, 152, 192, 96]);
+  const c = layout(items, WIDE, 1, MOST);
+  const all = places(c, 96, FRAME);
+  expect(all.length).toBeGreaterThan(8);
+  for (const p of all)
+    for (const r of RADII.slice(0, 5)) {
+      const then = layout([...kept(items, c), { r, cell: p.cell }], WIDE, 1, MOST);
+      expect(then.cells).toEqual([...c.cells, p.cell]);
+      let pairs = 0;
+      then.cells.forEach((a, i) => then.cells.slice(i + 1).forEach((b) => (pairs += +beside(a, b))));
+      expect(then.links).toHaveLength(pairs);
+    }
+});
+
+test('where the next gear may stand is brought whole into view, and moves nothing if it is', () => {
+  const items = of([192, 120, 152, 192, 96]);
+  const c = layout(items, WIDE, 1, MOST);
+  const [inside, below] = [{ x: 0, y: 0, r: 96 }, { x: 0, y: 900, r: 152 }];
+  expect(layout(items, WIDE, 1, MOST, undefined, [inside]).at).toEqual(c.at);
+  const to = layout(items, WIDE, 1, MOST, undefined, [below]);
+  expect(to.y + (below.y + below.r) * to.s).toBeLessThanOrEqual(WIDE.y + WIDE.h + 1e-6);
+  expect(to.y + Math.min(...to.gears.map((g) => g.y - g.r)) * to.s).toBeGreaterThanOrEqual(WIDE.y - 1e-6);
+});
+
+test('a name hangs under its gear, or to one side of that when it would cover the mark of another', () => {
+  const one = layout(of([136]), WIDE, 1, MOST);
+  const [at] = names(one, [[80, 28]], []);
+  expect(at.x).toBeCloseTo(0, 9);
+  expect(at.y).toBeCloseTo(136 + 12 + 14, 9);
+  const mark = { x: one.gears[0].x, y: one.gears[0].y + 165 };
+  const [aside] = names(one, [[80, 28]], [mark]);
+  expect(Math.abs(aside.x) > 40 || Math.abs(aside.y - 165) > 14).toBe(true);
+});
+
+test('every gear sounds as far to the left or right as it did when they stood in rows', () => {
+  expect(pans([192, 120, 152, 192, 96], MOST, false).map((x) => +x.toFixed(4)).slice(0, 5)).toEqual([0.3519, 0.5168, 0.6649, 0.3855, 0.5404]);
+  expect(pans([], MOST, true)).toHaveLength(1);
+});
+
+test('laying out is quick, and looking for a place far quicker than a frame', () => {
+  const items = of(Array.from({ length: 16 }, (_, i) => RADII[i % 7]));
+  const time = (n: number, run: (i: number) => void) => {
+    const from = performance.now();
+    for (let i = 0; i < n; i++) run(i);
+    return (performance.now() - from) / n;
+  };
+  expect(time(20, (i) => layout(items, { ...WIDE, x: i }, 1, MOST))).toBeLessThan(60);
+  const c = layout(items.slice(1), WIDE, 1, MOST);
+  expect(time(20, () => places(c, 96, FRAME))).toBeLessThan(60);
+  const all = places(c, 96, FRAME);
+  expect(time(500, (i) => nearestPlace(c, all, (i * 97) % 1920, (i * 61) % 1012, 210))).toBeLessThan(1);
+});
+
+test('at the moment a tooth plays, it is at the place its gear is struck, wherever round it that is', () => {
+  const train = new Train();
+  train.swing = 0.6;
+  train.origin = 3.7;
+  for (const teeth of SIZES) {
+    const g = train.add(0, teeth, 0, 0)!;
+    for (const strike of [0, 1 / 6, -0.31, 0.5])
+      for (const { k, beat } of train.teeth(g, 7, 7 + BAR)) {
+        // Drawn turned as far as the drive, and on by the way to its link.
+        const off = angleOf(teeth, k, train.turns(beat) + strike, train.swing) - strike;
+        expect(off - Math.round(off)).toBeCloseTo(0, 9);
+      }
+    train.remove(g);
+  }
 });
 
 test('the tooth drawn in a direction is the one a press there changes, for every size, with swing or without', () => {
@@ -264,12 +513,12 @@ test('the tooth drawn in a direction is the one a press there changes, for every
   expect(angleOf(4, 1, 3, 0.5)).toBe(0.75);
 });
 
-test('a stopped gear lifts off its arbor bigger and higher, and is pressed where it is drawn', () => {
+test('a stopped gear lifts off its axle bigger and higher, and is pressed where it is drawn', () => {
   const area = { x: 0, y: 0, w: 1920, h: 1012 };
   const home = { x: 600, y: 500, r: 120, u: 1 };
   // Down, it is where it sat.
   expect(lifted([home], [0], area)[0]).toEqual(home);
-  // Up, a quarter bigger, parts and all, and a little higher, over its arbor.
+  // Up, a quarter bigger, parts and all, and a little higher, over its axle.
   const [up] = lifted([home], [1], area);
   expect(up.r).toBeCloseTo(150, 9);
   expect(up.u).toBeCloseTo(1.25, 9);

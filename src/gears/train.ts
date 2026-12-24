@@ -1,3 +1,5 @@
+import type { Cell } from './cluster';
+
 /**
  * How many teeth a gear can have, from the smallest to the biggest. Every gear turns once a bar, so its teeth are what it
  * plays: halves, half triplets, quarters, quarter triplets, eighths, triplets and sixteenths.
@@ -5,12 +7,12 @@
 export const SIZES = [2, 3, 4, 6, 8, 12, 16];
 /** Beats in a bar, which is one turn. */
 export const BAR = 4;
-/** The most gears a gearbox holds. */
+/** The most gears there can be. */
 export const MOST = 16;
 /** What a gear's teeth play, by how many there are. */
 export const SIZE_NAMES: Record<number, string> = { 2: 'halves', 3: 'half triplets', 4: 'quarters', 6: 'quarter triplets', 8: 'eighths', 12: 'triplets', 16: 'sixteenths' };
 
-/** Where in the bar, 0 up to 1, tooth `k` of `teeth` meets the striker. Sixteenths swing: every second one comes late, and is cut that way. */
+/** Where in the bar, 0 up to 1, tooth `k` of `teeth` passes the top and plays. Sixteenths swing: every second one comes late, and is cut that way. */
 export const place = (teeth: number, k: number, swing: number) => (teeth === 16 && k % 2 ? (k - 1 + 2 * swing) / 16 : k / teeth);
 
 /** How hard a tooth strikes, by where in the bar it falls: the beats hardest, what is between them softer. */
@@ -33,7 +35,7 @@ export function nearest(teeth: number, at: number, swing: number) {
 
 /**
  * Where tooth `k` is drawn on a gear turned `turn` turns, as turns clockwise from the top, 0 up to 1; and the tooth drawn
- * nearest a direction from the axle. The gear turns clockwise, so a tooth meets the striker at the top when the gear has
+ * nearest a direction from the axle. The gear turns clockwise, so a tooth is at the top when the gear has
  * turned as far as its place in the bar. The shaders draw by the same rule.
  */
 export const angleOf = (teeth: number, k: number, turn: number, swing: number) => (((turn - place(teeth, k, swing)) % 1) + 1) % 1;
@@ -48,7 +50,7 @@ export function count(teeth: number, k: number) {
 }
 
 /**
- * One gear in the gearbox. `size` is a place in SIZES. `snapped` has a bit for every tooth gone, for each size the gear has
+ * One gear. `size` is a place in SIZES. `snapped` has a bit for every tooth gone, for each size the gear has
  * had, so that it is as it was when it comes back to one; -1 for a size it has not had.
  */
 export interface Gear {
@@ -63,6 +65,8 @@ export interface Gear {
   /** Whether it is stopped, and the beat from which it plays again once started. */
   held: boolean;
   back: number;
+  /** Its cell in the honeycomb the gears stand on; nothing until it is laid out. */
+  cell?: Cell;
 }
 
 /** Whether a tooth is there. */
@@ -85,7 +89,7 @@ export function grown(from: number, cut: number, to: number) {
   return out;
 }
 
-/** The gears there are, in their order in the gearbox, all turned once a bar by one shaft. */
+/** The gears there are, in the order they were put on, all turned once a bar by one drive. */
 export class Train {
   readonly gears: Gear[] = [];
   /** A beat on which a bar begins. It moves only when the drive is stopped and started again. */
@@ -118,7 +122,7 @@ export class Train {
     g.size = size;
   }
 
-  /** Every tooth that meets the striker after `from` and up to `to`, in beats. */
+  /** Every tooth that passes the top after `from` and up to `to`, in beats. */
   teeth(g: Gear, from: number, to: number) {
     const teeth = teethOf(g);
     const out: { k: number; beat: number }[] = [];
@@ -167,7 +171,7 @@ export class Train {
     this.skip(beat);
   }
 
-  /** The first bar line at or after a beat: where a gear started again comes in, its first tooth under the striker. */
+  /** The first bar line at or after a beat: where a gear started again comes in, its first tooth at the top. */
   downbeat(from: number) {
     return this.origin + Math.ceil((from - this.origin) / BAR - 1e-9) * BAR;
   }

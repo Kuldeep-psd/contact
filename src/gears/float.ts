@@ -1,9 +1,9 @@
 /**
- * A stopped gear is lifted off its arbor towards you, to be worked on: a little bigger, a little higher, kept clear of the
+ * A stopped gear is lifted off its axle towards you, to be worked on: a little bigger, a little higher, kept clear of the
  * others lifted with it and inside the frame. And the dial in the hub of the 808, the keys and Perc. Everything here is in
  * units of the stage; `u` is the size a gear's parts are drawn at, which grows with it.
  */
-import type { Rect } from './box';
+import type { Rect } from './cluster';
 
 export interface Spot { x: number; y: number; r: number; u: number }
 export type Part = 'tooth' | 'edge' | 'dial' | 'body';
@@ -18,7 +18,7 @@ const APART = 8;
 export const boss = (r: number, u: number, dial: boolean) => (dial ? Math.max(30 * u, 0.34 * r) : Math.max(19 * u, 0.2 * r));
 
 /**
- * Where gears are drawn, each lifted off its arbor at `homes` as far as `floats` says, 0 down to 1 up. Lifted, it grows and
+ * Where gears are drawn, each lifted off its axle at `homes` as far as `floats` says, 0 down to 1 up. Lifted, it grows and
  * rises; those lifted together are pushed apart until none covers another, and each is kept inside `area`. Down, it is
  * where it was.
  */

@@ -1,7 +1,7 @@
 import type { Kind } from './events';
 
 /**
- * What turns when Gears is first opened, in its order in the gearbox: a boom bap beat. The kick on one, late on two and on
+ * What turns when Gears is first opened, in order: a boom bap beat. The kick on one, late on two and on
  * the and of three; the snare on two and four; hats on the eighths; the 808 under the kick, on the root; a chord on one and on three.
  * `teeth` are those left on the gear.
  */
