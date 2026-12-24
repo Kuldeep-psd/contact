@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { Note } from 'tonal';
 import { expect, test } from 'vitest';
 import { fit, read } from '../src/arrangement';
@@ -15,14 +15,15 @@ const STAGES = { wide: { root: 1600, least: 84, width: 1920, height: 1012 }, tal
 const NOTES: Record<string, string[]> = {
   star: ['D2', 'D2', 'D2', 'D2', 'D2', 'A2', 'A2', 'A2', 'A2', 'A2', 'D3', 'D3'],
   fingerpicked: ['Bb2', 'D3', 'F3', 'A3', 'D4', 'F4', 'G4', 'A4', 'Bb4', 'C5', 'D5'],
-  'twelve-spokes': ['A2', 'B2', 'C3', 'D3', 'E3', 'F3', 'G#3', 'A3', 'C4', 'D4', 'E4', 'F4'],
-  'feedback-choir': ['E1', 'B1', 'E2', 'F2', 'G2', 'B2'],
+  'feedback-choir': ['D2', 'E2', 'F#2', 'A2', 'E3', 'C#4', 'E4', 'F#4', 'G#4', 'A4', 'B4', 'C#5'],
   'raga-rising': ['D3', 'A3', 'B3', 'C#4', 'D4', 'E4', 'F#4', 'G#4', 'A4', 'B4', 'D5'],
-  'glass-rain': ['E5', 'D6', 'E6', 'F6', 'A6', 'B6', 'D7', 'E7'],
-  'dead-strings': ['A2', 'D3', 'E3', 'F3', 'A3', 'D4', 'G4', 'B4'],
+  'raga-storm': ['C#3', 'G#3', 'C#4', 'D4', 'F4', 'F#4', 'G#4', 'A4', 'B4', 'C#5', 'D5', 'F5'],
+  'dead-strings': ['F2', 'G2', 'Ab2', 'C3', 'B3', 'C4', 'D4', 'Eb4', 'F4', 'G4', 'Ab4', 'C5'],
 };
-/** Where in the beat each piece's strokes may begin: on a sixteenth, or a thirty-second for a tremolo, a third for swing, or a sixteenth swung a little. */
-const GRID: Record<string, number> = { 'glass-rain': 8, 'dead-strings': 12, fingerpicked: 24 };
+/** Where in the beat each piece's strokes may begin: on a sixteenth, or on one swung a little. */
+const GRID: Record<string, number> = { fingerpicked: 24 };
+/** Beats after a hard strum that the hand behind it stops it dead: Dead strings' snare. */
+const STOP: Record<string, number> = { 'dead-strings': 0.07 };
 type Ends = { ax: number; ay: number; bx: number; by: number };
 type KeptMagnet = { slot: number; wire: number; at: number; pulse: number; start: number };
 type KeptStrum = Ends & { slot: number; kind: string; beats: number; start: number; moves: number[] };
@@ -30,7 +31,8 @@ type Kept = { instrument: string; strum: string; wires: Ends[]; magnets: (KeptMa
 const open = (slug: string, stage: 'wide' | 'tall') => read(readFileSync(`public/pieces/wire/${slug}.${stage}.contact`, 'utf8'), PROGRAMS);
 
 for (const slug of Object.keys(NOTES))
-  for (const stage of ['wide', 'tall'] as const)
+  // Phones have no pieces, so the newer ones are for the wide stage alone.
+  for (const stage of (['wide', 'tall'] as const).filter((s) => s === 'wide' || existsSync(`public/pieces/wire/${slug}.${s}.contact`)))
     test(`${slug} on the ${stage} stage opens as written`, () => {
       const a = open(slug, stage);
       expect(a.program).toBe('wire');
@@ -89,6 +91,7 @@ for (const slug of Object.keys(NOTES))
         expect(at(n - 1).x).toBeCloseTo(at(0).x, 0);
         expect(at(n - 1).y).toBeCloseTo(at(0).y, 0);
         let struck = 0;
+        let last = -Infinity;
         for (let i = 1; i < n; i++) {
           const [p, q] = [at(i - 1), at(i)];
           expect(q.b).toBeGreaterThanOrEqual(p.b);
@@ -100,34 +103,25 @@ for (const slug of Object.keys(NOTES))
           if (first === Infinity) continue;
           struck++;
           const beat = t.start + p.b + (q.b - p.b) * first;
+          // Raking on over the wires beside the first, it is still the same stroke.
+          const raking = beat - last < 0.12;
+          last = beat;
+          if (raking) continue;
           const g = GRID[slug] ?? 4;
-          expect(Math.abs(beat * g - Math.round(beat * g))).toBeLessThan(0.005 * g);
+          const off = (b: number) => Math.abs(b * g - Math.round(b * g));
+          expect(Math.min(off(beat), t.kind === 'scratch' ? off(beat - (STOP[slug] ?? 0)) : 1)).toBeLessThan(0.005 * g);
         }
         expect(struck).toBeGreaterThan(0);
       }
     });
 
-test('the pieces between them go to every limit, and no two are alike', () => {
+test('there are two pieces for each instrument, and the two are nothing alike', () => {
   const all = Object.keys(NOTES).map((slug) => ({ s: open(slug, 'wide').settings as Settings, k: open(slug, 'wide').kept as Kept }));
-  // Fingerpicked keeps the tempo it was written at, for the video.
-  const tempos = Object.keys(NOTES).filter((slug) => slug !== 'fingerpicked').map((slug) => (open(slug, 'wide').settings as Settings).bpm).sort((x, y) => x - y);
-  expect(tempos[0]).toBe(40);
-  expect(tempos.at(-1)).toBe(160);
-  for (let i = 1; i < tempos.length; i++) expect(tempos[i] - tempos[i - 1]).toBeGreaterThanOrEqual(15);
-  expect(new Set(all.map(({ s }) => s.scale)).size).toBe(all.length);
-  expect(new Set(all.map(({ s }) => s.octave))).toEqual(new Set([1, 2, 4]));
-  expect(new Set(all.map(({ s }) => s.instrument))).toEqual(new Set(INSTRUMENTS));
-  expect(new Set(all.flatMap(({ k }) => k.strums.map((t) => t.kind)))).toEqual(new Set(KINDS));
-  expect(new Set(all.flatMap(({ k }) => k.magnets.map((m) => m.pulse)))).toEqual(new Set(PULSES.map((_, i) => i)));
-  expect(new Set(all.flatMap(({ k }) => k.magnets.map((m) => harmonicAt(m.at).n)))).toEqual(new Set([1, 2, 3, 4, 5]));
-  expect(new Set(all.map(({ s }) => s.ghostOn))).toEqual(new Set([true, false]));
-  expect(new Set(all.map(({ s }) => s.temperament))).toEqual(new Set(['equal', 'just']));
-  // The most and the fewest at once, and loops that do not divide into a bar.
-  expect(Math.max(...all.map(({ k }) => k.wires.length))).toBe(WIRES);
-  expect(Math.max(...all.map(({ k }) => k.magnets.length + k.strums.length))).toBe(8);
-  for (const odd of [3, 5, 7]) expect(all.some(({ k }) => k.strums.some((t) => t.beats === odd))).toBe(true);
-  // A part left muted to be found, a tuning off 440, and wires laid across one another.
-  expect(all.some(({ k }) => [...k.magnets, ...k.strums].some((p) => p.mute))).toBe(true);
-  expect(all.some(({ s }) => s.a4 !== 440)).toBe(true);
-  expect(all.some(({ k }) => k.wires.some((w, i) => k.wires.some((v, j) => j > i && crossing(w, v.ax, v.ay, v.bx, v.by) !== undefined)))).toBe(true);
+  for (const instrument of INSTRUMENTS) {
+    const two = all.filter(({ s }) => s.instrument === instrument);
+    expect(two).toHaveLength(2);
+    const [a, b] = two.map(({ s }) => s);
+    expect(Math.abs(a.bpm - b.bpm), instrument).toBeGreaterThanOrEqual(15);
+    expect(`${a.key} ${a.scale}`).not.toBe(`${b.key} ${b.scale}`);
+  }
 });

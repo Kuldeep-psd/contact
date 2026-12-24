@@ -61,14 +61,14 @@ export const BUILT: Record<ProgramId, Built[]> = {
     { slug: 'flipped', name: 'Flipped' },
     { slug: 'long-way-round', name: 'Long way round' },
   ],
+  // Two for each instrument, as unlike as can be: electric, acoustic, sitar.
   wire: [
     { slug: 'star', name: 'Star' },
-    { slug: 'fingerpicked', name: 'Fingerpicked' },
-    { slug: 'twelve-spokes', name: 'Twelve spokes' },
     { slug: 'feedback-choir', name: 'Feedback choir' },
-    { slug: 'glass-rain', name: 'Glass rain' },
+    { slug: 'fingerpicked', name: 'Fingerpicked' },
     { slug: 'dead-strings', name: 'Dead strings' },
     { slug: 'raga-rising', name: 'Raga rising' },
+    { slug: 'raga-storm', name: 'Raga storm' },
   ],
 };
 
