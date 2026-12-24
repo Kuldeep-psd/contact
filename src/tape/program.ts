@@ -16,7 +16,7 @@ import { MADE, SAMPLES, type By, type Made, type Sample } from './samples';
 import { Scene, type LaneLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
 import { FIRST, START } from './start';
-import { cut, insert, kept, length, lift, opened, pieceAt, print, resized, sound, splices, tape as loop, type Piece, type Tape } from './tapes';
+import { cut, insert, kept, length, lift, opened, pieceAt, print, resized, sound, splices, tape as loop, turn, type Piece, type Tape } from './tapes';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#tape canvas')!;
 const badges = document.getElementById('tapes')!;
@@ -27,6 +27,9 @@ const menu = document.getElementById('tape-sounds')!;
 const SR = 48000;
 /** Pixels a press may wander and still be a tap, and how near counts as on the tape. Fingers need more. */
 const TAP = 9;
+/** Seconds a press on a tape can last and still be a tap, and that a piece takes to turn round. */
+const QUICK = 0.3;
+const TURN = 0.32;
 const NEAR = { mouse: 5, touch: 12 };
 /** Where a lane's label ends, on the plate just short of its head; on a phone, inside the loop past its first roller. */
 const LABEL_X = narrow ? DECK.head + DECK.r + 4 : DECK.head - DECK.r - DECK.tape * 1.85 - 14;
@@ -39,7 +42,8 @@ const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x
 /** What a hand is doing. `down` is where it came down in the window, `from` the same on the stage. */
 type Hand = { down: { x: number; y: number }; from: { x: number; y: number }; x: number; y: number; moved: boolean; last: { x: number; y: number; t: number } } & (
   | { has: 'ground'; does: 'new' | 'cut'; lane: number; beats: number }
-  | { has: 'tape'; tape: Tape; does: 'hold' | 'drag'; speed: number; pace: number }
+  /** `u` is the beat of the tape it came down on, and `at` when. */
+  | { has: 'tape'; tape: Tape; does: 'hold' | 'drag'; speed: number; pace: number; u: number; at: number }
   | { has: 'piece'; tape: Tape; piece: Piece; index: number }
   /** The far roller of a loop, dragged to make it longer or shorter: its pieces as they were, and how far the hand is from the roller. */
   | { has: 'end'; tape: Tape; pieces: Piece[]; dx: number }
@@ -125,7 +129,7 @@ export function tape(shell: Shell): Program {
   /** Sends what is on a tape to be played from `at`, and prints it. */
   function refresh(t: Tape, at = 0) {
     const data = sound(t, samples, settings.bpm, SR);
-    scene.print(t.slot, print(data, t.beats));
+    scene.print(t.slot, print(data, t.beats), t.pieces);
     if (!early()) synth.send({ type: 'tape', source: t.slot + 2, data, beats: t.beats, start: t.start, at: at || synth.time });
   }
   /** Lifts or lets go of a tape: 0 stops it, near 1 drags it, null lets it go. */
@@ -177,7 +181,7 @@ export function tape(shell: Shell): Program {
     if (at < 0) return;
     tapes.splice(at, 1);
     synth.send({ type: 'erase', source: t.slot + 2 });
-    scene.print(t.slot, new Float32Array(0));
+    scene.print(t.slot, new Float32Array(0), []);
     for (const [id, h] of hands) if (h.has !== 'ground' && h.tape === t) hands.delete(id);
     show();
   }
@@ -215,7 +219,11 @@ export function tape(shell: Shell): Program {
 
   let told = { text: '', till: 0 };
   const say = (text: string, seconds = 1.6) => (told = { text, till: clock() + seconds });
+  /** Where the pointer is on the stage, as the tape goes on under it. */
+  let at_ = { x: 0, y: 0 };
   let hover: { tape: Tape; u: number } | 'ground' | undefined;
+  /** The piece last turned round, and when. */
+  let turned: { tape: Tape; from: number; beats: number; at: number } | undefined;
   let blade = { ax: 0, ay: 0, bx: 0, by: 0, at: -9 };
 
   /** The tape under a point on the stage, how far along it, and which beat of it is there. */
@@ -246,8 +254,8 @@ export function tape(shell: Shell): Program {
         const [x, y] = [a.x + ((b.x - a.x) * k) / steps, a.y + ((b.y - a.y) * k) / steps];
         const now = nearest(t.beats, t.slot, x, y);
         if (Math.sign(now.side) !== Math.sign(was.side) && Math.abs(now.side) < DECK.tape * 2 && Math.abs(was.side) < DECK.tape * 2 && cut(t, atHead(t) - now.s / DECK.beat)) {
-          scene.print(t.slot, print(sound(t, samples, settings.bpm, SR), t.beats));
-          say('Cut');
+          scene.print(t.slot, print(sound(t, samples, settings.bpm, SR), t.beats), t.pieces);
+          say(narrow ? 'Tap to flip' : 'Now tap a piece to play it backwards', 3);
         }
         was = now;
       }
@@ -267,7 +275,7 @@ export function tape(shell: Shell): Program {
       hands.set(e.pointerId, { ...base, has: 'end', tape: end, pieces: end.pieces, dx: DECK.head + run(end.beats) - x });
       say(`Tape ${end.slot + 1}: ${end.beats} beats`);
     } else if (on) {
-      hands.set(e.pointerId, { ...base, has: 'tape', tape: on.tape, does: 'hold', speed: 0, pace: 0 });
+      hands.set(e.pointerId, { ...base, has: 'tape', tape: on.tape, does: 'hold', speed: 0, pace: 0, u: on.u, at: clock() });
       // A finger on a tape brakes it.
       hold(on.tape, 0);
       say(`Tape ${on.tape.slot + 1}: ${on.tape.beats} beats`);
@@ -284,6 +292,7 @@ export function tape(shell: Shell): Program {
     if (!h) {
       if (e.pointerType === 'touch') return;
       const on = under(x, y);
+      at_ = { x, y };
       hover = on ? { tape: on.tape, u: on.u } : 'ground';
       overEnd = !!endAt(x, y);
       return showCursor();
@@ -307,7 +316,7 @@ export function tape(shell: Shell): Program {
           if (piece) {
             hold(t, null);
             refresh(t);
-            scene.print(LANES, print(sound({ ...t, beats: piece.beats, pieces: [piece] }, samples, settings.bpm, SR), piece.beats));
+            scene.print(LANES, print(sound({ ...t, beats: piece.beats, pieces: [piece] }, samples, settings.bpm, SR), piece.beats), [piece]);
             hands.set(e.pointerId, { ...h, has: 'piece', tape: t, piece, index });
             say(`${piece.beats} ${piece.beats === 1 ? 'beat' : 'beats'} of ${named(piece.sample)}`);
           }
@@ -348,13 +357,24 @@ export function tape(shell: Shell): Program {
     hand.last = { x, y, t: now };
     showCursor();
   };
+  /** Turns round the piece that was tapped. A tape that is not cut has none to turn. */
+  function tap(t: Tape, u: number) {
+    if (t.pieces.length < 2) return say(narrow ? 'Swipe to cut' : 'Swipe across it to cut it, then tap a piece', 3);
+    const { index, from } = pieceAt(t, u);
+    turn(t, index);
+    turned = { tape: t, from, beats: t.pieces[index].beats, at: clock() };
+    refresh(t);
+    say(t.pieces[index].back ? 'Backwards' : 'Forwards');
+  }
   const lift_ = (e: PointerEvent) => {
     const h = hands.get(e.pointerId);
     if (!h) return;
     hands.delete(e.pointerId);
     const gone = e.type !== 'pointerup';
-    if (h.has === 'tape') hold(h.tape, null);
-    else if (h.has === 'piece') {
+    if (h.has === 'tape') {
+      hold(h.tape, null);
+      if (!gone && !h.moved && clock() - h.at < QUICK) tap(h.tape, h.u);
+    } else if (h.has === 'piece') {
       const { tape: from, piece, index } = h;
       const onto = gone ? undefined : landing(h);
       if (onto && insert(onto, piece, wrap(atHead(onto) - nearest(onto.beats, onto.slot, h.x, h.y).s / DECK.beat, onto.beats))) {
@@ -577,7 +597,7 @@ export function tape(shell: Shell): Program {
       show();
     },
     hint() {
-      const text = (press: string) => `Hold a tape to stop it, or swipe across one to cut it. ${press} the ground for a loop of ${named(current)}.`;
+      const text = (press: string) => `Swipe across a tape to cut it, then ${press.toLowerCase()} a piece to play it backwards. Hold a tape to stop it. ${press} the ground for a loop of ${named(current)}.`;
       return { mouse: text('Click'), touch: text('Tap') };
     },
     reset() {
@@ -648,10 +668,17 @@ export function tape(shell: Shell): Program {
           held: holding.some((h) => h.has === 'tape' && h.tape === t) ? 1 : 0,
         };
       }
+      // The piece under the pointer, if its tape is cut; not while a hand is doing something.
+      const over = !holding.length && hover !== 'ground' && !overEnd && hover && hover.tape.pieces.length > 1 ? hover.tape : undefined;
+      const pointedAt = over && under(at_.x, at_.y);
+      const lit = pointedAt && pieceAt(pointedAt.tape, pointedAt.u);
+      const round = turned && !calm ? (now - turned.at) / TURN : 1;
       const piece = holding.find((h): h is Extract<Hand, { has: 'piece' }> => h.has === 'piece');
       const making = holding.find((h): h is Extract<Hand, { has: 'ground' }> => h.has === 'ground' && h.does === 'new');
       const ghost = making && { lane: making.lane, beats: making.moved ? making.beats : reach(making.x), there: 1 };
       scene.draw(dt, now, lanes, {
+        lit: lit && { lane: pointedAt.tape.slot, from: lit.from, beats: pointedAt.tape.pieces[lit.index].beats },
+        turned: turned && round < 1 ? { lane: turned.tape.slot, from: turned.from, beats: turned.beats, round: -Math.cos(Math.PI * round) } : undefined,
         piece: piece && { x: piece.x, y: piece.y, beats: piece.piece.beats, there: landing(piece) ? 1 : 0.72 },
         ghost,
         blade: { ...blade, there: clamp(1 - (now - blade.at) / 0.35, 0, 1) },
@@ -684,7 +711,7 @@ export function tape(shell: Shell): Program {
       if (key) return tuning.spell(key.pitch);
       if (hover && hover !== 'ground') {
         const p = hover.tape.pieces[pieceAt(hover.tape, hover.u).index];
-        return `Tape ${hover.tape.slot + 1}: ${named(p.sample)}`;
+        return `Tape ${hover.tape.slot + 1}: ${named(p.sample)}${p.back ? ', backwards' : ''}`;
       }
       return '';
     },

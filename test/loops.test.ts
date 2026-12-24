@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { along, DECK, nearest, reach, run } from '../src/tape/deck';
 import type { Sample } from '../src/tape/samples';
-import { cut, insert, kept, lay, length, lift, opened, pieceAt, print, resized, sound, splices, tape } from '../src/tape/tapes';
+import { cut, insert, kept, lay, length, lift, opened, pieceAt, print, resized, sound, splices, tape, turn } from '../src/tape/tapes';
 
 // The stage of a computer.
 vi.hoisted(() => vi.stubGlobal('matchMedia', () => ({ matches: false })));
@@ -130,5 +130,38 @@ test('a loop made longer carries its last sound on; made shorter, its end is tri
   // Never shorter than a beat or longer than the longest a loop can be, and never with nothing on it.
   expect(length({ ...t, pieces: resized(t.pieces, 0) })).toBe(1);
   expect(length({ ...t, pieces: resized(t.pieces, 40) })).toBe(16);
+  expect(t.pieces).toEqual(was);
+});
+
+test('a piece turned round plays backwards in its place, and turned again is as it was; cut, resized and kept, it still does', () => {
+  const s = tone('a', 4, 72, 37.25);
+  // Louder as it goes, so that no part of it is like another.
+  s.data.forEach((v, i, d) => (d[i] = (v * i) / d.length));
+  const samples = new Map([['a', s]]);
+  const t = tape(0, 4, 'a', 0);
+  cut(t, 1);
+  cut(t, 3);
+  const was = structuredClone(t.pieces);
+  const before = sound(t, samples, 72, SR);
+  turn(t, 1);
+  const out = sound(t, samples, 72, SR);
+  const beat = SR * (60 / 72);
+  // Away from the fades at its ends, it is the same sound the other way, and the rest is as it was.
+  for (let i = 1000; i < 2 * beat - 1000; i += 777) expect(out[beat + i]).toBeCloseTo(before[3 * beat - i], 5);
+  for (let i = 1000; i < beat - 1000; i += 777) expect(out[i]).toBeCloseTo(before[i], 6);
+  let most = 0;
+  for (let i = 1; i < out.length; i++) most = Math.max(most, Math.abs(out[i] - out[i - 1]));
+  expect(most).toBeLessThan(0.02);
+  // A cut in it changes nothing that is heard, nor does keeping it; made longer, it goes on the way it was going.
+  const more = { ...t, pieces: structuredClone(t.pieces) };
+  expect(cut(more, 1.75)).toBe(true);
+  const again = sound(more, samples, 72, SR);
+  for (let i = 0; i < out.length; i += 101) expect(again[i]).toBeCloseTo(out[i], 5);
+  expect(opened(JSON.parse(JSON.stringify(kept([more], () => true))), () => true)[0].pieces).toEqual(more.pieces);
+  const long = { ...t, beats: 4, pieces: resized(t.pieces.slice(0, 2), 4) };
+  expect(opened(JSON.parse(JSON.stringify(kept([long], () => true))), () => true)[0].pieces).toEqual(long.pieces);
+  const on = sound(long, samples, 72, SR);
+  for (let i = 1000; i < beat - 1000; i += 777) expect(on[3 * beat + i]).toBeCloseTo(before[beat - i], 5);
+  turn(t, 1);
   expect(t.pieces).toEqual(was);
 });

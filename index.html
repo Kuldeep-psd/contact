@@ -64,7 +64,7 @@
     </main>
 
     <main id="tape" data-for="tape" hidden>
-      <canvas role="application" aria-label="Loops of tape going round past their heads, each as many beats long as it is wide. Press on the ground for a new loop, and drag a loop's far roller sideways to make it longer or shorter. Hold a tape to stop it, drag along it to slow or hurry it, and swipe across it to cut it. The letter and number keys on your keyboard play an electric piano over it, and the space bar sustains." tabindex="0"></canvas>
+      <canvas role="application" aria-label="Loops of tape going round past their heads, each as many beats long as it is wide. Press on the ground for a new loop, and drag a loop's far roller sideways to make it longer or shorter. Hold a tape to stop it, drag along it to slow or hurry it, and swipe across it to cut it; then tap a piece to play it backwards. The letter and number keys on your keyboard play an electric piano over it, and the space bar sustains." tabindex="0"></canvas>
       <div id="tape-labels"></div>
       <div id="tapes" class="kept"></div>
       <div id="tape-sounds" role="menu" hidden></div>
@@ -94,7 +94,7 @@
         <button id="drip" data-for="ink" hidden class="switch" type="button" aria-pressed="true" title="On: clear drops fall in time, each with a soft note, and push the ink aside.">Drip</button>
         <button id="wash" data-for="ink" hidden class="clears" type="button" title="Wash all the ink out">Clear</button>
         <button id="motor" data-for="gears" hidden class="switch" type="button" aria-pressed="true" title="On: every tooth flicks its ticker, which is what you hear. Off: the tickers swing clear, and the gears turn in silence.">Tick</button>
-        <button id="gears-kit" data-for="gears" hidden type="button" data-kit="classic" title="What the gears sound like: Classic, round and warm, or Heavy, hard and deep, with bells for the keys. Press to change it. Your beat stays as it is.">Classic</button>
+        <button id="gears-kit" data-for="gears" hidden type="button" data-kit="classic" title="What the gears sound and look like: Classic, Crunchy, Heavy or Dark. Press to change it. Your beat stays as it is.">Classic</button>
         <button id="strip" data-for="gears" hidden class="clears" type="button" title="Take every gear off">Clear</button>
         <button id="erase" data-for="tape" hidden class="clears" type="button" title="Take every tape off">Clear</button>
         <button id="ghost" data-for="wire" hidden class="switch" type="button" aria-pressed="true" title="On: a ghost plays along over all your wires, in its own way for each sound: hard and driving on Electric, gentle on Acoustic, slowly building on Raga. Off: it rests."><span class="orb" aria-hidden="true"></span>Ghost</button>
@@ -230,7 +230,7 @@
           <p>Each loop of tape goes round past its head, as many beats long as it is wide, so loops of different lengths drift against each other and meet again. Up to eight.</p>
           <p>The label on the plate beside each loop shows what sound is on its tape. Press it for the list of sounds, and pick one to put it on the whole tape; Undo takes it back. Press the + in an empty lane for a new loop of the sound you pick.</p>
           <p>Tap the ground for a new loop of the last sound you picked, or drag sideways to make it longer. Drag the far roller of a loop sideways to make it longer or shorter: made longer, its last sound carries on.</p>
-          <p>Hold a tape and it stops, like a hand on the reel; let go and it spins back up and catches the beat. Drag along it to hurry or slow it. Swipe across a tape to cut it, and pull a piece away to take it off, or onto another loop to splice it in.</p>
+          <p>Hold a tape and it stops, like a hand on the reel; let go and it spins back up and catches the beat. Drag along it to hurry or slow it. Swipe across a tape to cut it. Tap a piece between two cuts to turn it round, so it plays backwards, and tap it again to turn it back. Pull a piece away to take it off, or onto another loop to splice it in.</p>
           <p class="mouse">The four rows of letter and number keys play an electric piano, an octave apart, lowest at the bottom, and the arrows move them. <kbd>Space</kbd> sustains. With this panel closed, <kbd>Esc</kbd> stops everything and takes the tapes off.</p>
         </div>
         <div data-for="wire" hidden>

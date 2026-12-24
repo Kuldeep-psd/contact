@@ -3,12 +3,16 @@ import { narrow } from '../device';
 import { Pace } from '../pace';
 import { even, view } from '../stage';
 import { LANES } from './deck';
-import { DECK_FRAG, FULL_VERT, GROUND_FRAG, HANDS, PRINT_ROWS, PRINT_WIDTH, SPLICES } from './shaders';
+import type { Piece } from './tapes';
+import { DECK_FRAG, FULL_VERT, GROUND_FRAG, HANDS, PRINT, PRINT_ROWS, PRINT_WIDTH, SPLICES } from './shaders';
 
 /** A loop as it is drawn. `at` is the beat of it at the head; `chosen`, `held` and `pointed` run 0..1. */
 export interface LaneLook { beats: number; at: number; level: number; chosen: number; speed: number; held: number; flutter: number; splices: number[] }
 /** What hands are doing: a piece held up, a loop being made, a knife's stroke. All in stage units. */
 export interface Doing {
+  /** The piece a tap would turn round, and the last one that was: its lane and where it is on the tape. `round` goes from -1, as it was, to 1. */
+  lit?: { lane: number; from: number; beats: number };
+  turned?: { lane: number; from: number; beats: number; round: number };
   piece?: { x: number; y: number; beats: number; there: number };
   ghost?: { lane: number; beats: number; there: number };
   blade?: { ax: number; ay: number; bx: number; by: number; there: number };
@@ -23,8 +27,8 @@ export class Scene {
   private readonly camera = new THREE.Camera();
   private readonly pace = new Pace(narrow);
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
-  private readonly prints = new Uint8Array(PRINT_WIDTH * PRINT_ROWS);
-  private readonly printed = new THREE.DataTexture(this.prints, PRINT_WIDTH, PRINT_ROWS, THREE.RedFormat, THREE.UnsignedByteType);
+  private readonly prints = new Uint8Array(PRINT_WIDTH * PRINT_ROWS * 2);
+  private readonly printed = new THREE.DataTexture(this.prints, PRINT_WIDTH, PRINT_ROWS, THREE.RGFormat, THREE.UnsignedByteType);
   private readonly uniforms = {
     uRes: { value: new THREE.Vector2(1, 1) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uTime: { value: 0 },
     uGround: { value: this.target.texture }, uPrint: { value: this.printed },
@@ -33,6 +37,7 @@ export class Scene {
     uColour: { value: Array.from({ length: LANES }, () => new THREE.Vector3()) },
     uSplice: { value: new Float32Array(LANES * SPLICES) }, uSplices: { value: new Float32Array(LANES) },
     uPiece: { value: new THREE.Vector4() }, uGhost: { value: new THREE.Vector4() },
+    uLit: { value: new THREE.Vector4() }, uTurned: { value: new THREE.Vector4() },
     uBlade: { value: new THREE.Vector4() }, uBladeThere: { value: 0 },
     uHands: { value: Array.from({ length: HANDS }, () => new THREE.Vector4()) },
   };
@@ -65,11 +70,16 @@ export class Scene {
     this.renderer.setRenderTarget(null);
   }
 
-  /** What is printed along a lane's tape, PRINT points a beat; the last row is for a piece in the hand. */
-  print(row: number, loudness: Float32Array) {
-    const at = row * PRINT_WIDTH;
-    this.prints.fill(0, at, at + PRINT_WIDTH);
-    for (let i = 0; i < Math.min(PRINT_WIDTH, loudness.length); i++) this.prints[at + i] = Math.round(loudness[i] * 255);
+  /** What is printed along a lane's tape, PRINT points a beat, and which of its pieces show their back; the last row is for a piece in the hand. */
+  print(row: number, loudness: Float32Array, pieces: Piece[]) {
+    const at = row * PRINT_WIDTH * 2;
+    this.prints.fill(0, at, at + PRINT_WIDTH * 2);
+    for (let i = 0; i < Math.min(PRINT_WIDTH, loudness.length); i++) this.prints[at + i * 2] = Math.round(loudness[i] * 255);
+    let from = 0;
+    for (const { beats, back } of pieces) {
+      if (back) for (let i = from * PRINT; i < Math.min(PRINT_WIDTH, (from + beats) * PRINT); i++) this.prints[at + i * 2 + 1] = 255;
+      from += beats;
+    }
     this.printed.needsUpdate = true;
   }
 
@@ -84,7 +94,9 @@ export class Scene {
       u.uSplices.value[i] = splices.length;
       splices.forEach((s, k) => (u.uSplice.value[i * SPLICES + k] = s));
     }
-    const { piece, ghost, blade, hands } = doing;
+    const { lit, turned, piece, ghost, blade, hands } = doing;
+    u.uLit.value.set(lit?.lane ?? -1, lit?.from ?? 0, lit?.beats ?? 0, 0);
+    u.uTurned.value.set(turned?.lane ?? -1, turned?.from ?? 0, turned?.beats ?? 0, turned?.round ?? 1);
     u.uPiece.value.set(piece?.x ?? 0, piece?.y ?? 0, piece?.beats ?? 0, piece?.there ?? 0);
     u.uGhost.value.set(ghost?.lane ?? 0, ghost?.beats ?? 0, ghost?.there ?? 0, 0);
     u.uBlade.value.set(blade?.ax ?? 0, blade?.ay ?? 0, blade?.bx ?? 0, blade?.by ?? 0);

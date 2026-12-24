@@ -86,8 +86,9 @@ uniform vec4 uMove[${LANES}];
 uniform vec3 uColour[${LANES}];
 uniform float uSplice[${LANES * SPLICES}];
 uniform float uSplices[${LANES}];
-// A piece in the hand: where, how many beats, how much it is there. Then the piece that is chosen: lane, from, to, how much.
-uniform vec4 uPiece;
+// A piece in the hand: where, how many beats, how much it is there. The piece a tap would turn round: lane, from, beats. One that is
+// turning: the same, and how far round it is, from -1 to 1.
+uniform vec4 uPiece, uLit, uTurned;
 // A new loop as it is being made: lane, beats, how much. A knife's stroke, and how fresh it is.
 uniform vec4 uGhost, uBlade;
 uniform float uBladeThere;
@@ -125,9 +126,12 @@ vec3 gloss(float across, vec2 dir, vec2 p, float px) {
 
 // What is on it, as an editor would draw it: mirrored about the middle, a fine peak every couple of units under the loudness that
 // is printed there, brighter at its heart. Bar marks are ticks at the edges.
-vec3 sounding(vec3 c, vec3 tint, float across, float u, float row, float px) {
+// Of a piece that is turned round the back is up: the colour is the tape's, and the print is black.
+vec3 sounding(vec3 c, vec3 tint, float across, float u, float row, float turned, float px) {
   const float FINE = ${f(Math.round(DECK.beat / 1.5))};
-  float loud = texture(uPrint, vec2(u * ${f(PRINT)} / ${f(PRINT_WIDTH)}, (row + .5) / ${f(PRINT_ROWS)})).r;
+  vec2 on = texture(uPrint, vec2(u * ${f(PRINT)} / ${f(PRINT_WIDTH)}, (row + .5) / ${f(PRINT_ROWS)})).rg;
+  float loud = on.r, back = abs(step(.5, on.g) - turned);
+  c += back * tint * .8 * (1. - c);
   float there = smoothstep(.03, .08, loud);
   loud = .9 * pow(loud, .62);
   float at = u * FINE, i = floor(at);
@@ -139,8 +143,8 @@ vec3 sounding(vec3 c, vec3 tint, float across, float u, float row, float px) {
   // How steep its outline is here, so that it is as sharp on a slope as on top.
   float steep = loud * slow * fine * (h1 - h0) * W * FINE / BEAT;
   float off = (peak - abs(across)) * W / sqrt(1. + steep * steep);
-  c = mix(c, tint, smoothstep(-px * .6, px * .6, off) * there);
-  c = mix(c, mix(tint, vec3(1), .35), smoothstep(-px, px, (loud * slow * slow * .36 - abs(across)) * W) * there);
+  c = mix(c, mix(tint, vec3(.05), back), smoothstep(-px * .6, px * .6, off) * there);
+  c = mix(c, mix(mix(tint, vec3(1), .35), vec3(.02), back), smoothstep(-px, px, (loud * slow * slow * .36 - abs(across)) * W) * there);
   float bar = abs(mod(u + 2., 4.) - 2.) * BEAT;
   return mix(c, vec3(.93, .91, .87), smoothstep(.6 + px, .6, bar) * smoothstep(.72, .76, abs(across)) * .6);
 }
@@ -284,7 +288,20 @@ void main() {
       if (a > 0.) {
         float u = mod(l.y - n.y / BEAT, beats);
         vec3 t = gloss(side / W, dir, p, px) + .09 * l.w;
-        t = sounding(t, uColour[lane], side / W, u, float(lane), px);
+        float turned = 0.;
+        // A piece being turned round goes end over end where it is, so it is short in the middle of it, and nothing is beside it.
+        if (int(uTurned.x) == lane && u >= uTurned.y && u < uTurned.y + uTurned.z) {
+          float mid = uTurned.y + uTurned.z * .5, off = (u - mid) / uTurned.w;
+          a *= smoothstep(px, -px, (abs(u - mid) - abs(uTurned.w) * uTurned.z * .5) * BEAT);
+          u = mid + clamp(off, -uTurned.z * .499, uTurned.z * .499);
+          turned = step(uTurned.w, 0.);
+        }
+        t = sounding(t, uColour[lane], side / W, u, float(lane), turned, px);
+        // The piece a tap would turn round, lit and with an edge to it.
+        if (int(uLit.x) == lane && u >= uLit.y && u < uLit.y + uLit.z) {
+          float in_ = min(min(u - uLit.y, uLit.y + uLit.z - u) * BEAT, W - abs(side));
+          t = mix(t + .1, vec3(1., .98, .94), smoothstep(2. + px, 2., in_));
+        }
         t = spliced(t, u, side, beats, lane, px);
         c = mix(c, t, a);
       }
@@ -320,7 +337,7 @@ void main() {
     float a = smoothstep(W + px, W - px, abs(q.y)) * smoothstep(px, -px, abs(q.x) - half_);
     if (a > 0.) {
       float u = (q.x + half_) / (2. * half_) * min(uPiece.z, 4.);
-      vec3 t = sounding(gloss(-q.y / W, vec2(-1, 0), p, px) + .05, vec3(.87, .85, .8), -q.y / W, u, ${f(LANES)}, px);
+      vec3 t = sounding(gloss(-q.y / W, vec2(-1, 0), p, px) + .05, vec3(.87, .85, .8), -q.y / W, u, ${f(LANES)}, 0., px);
       // Its cut ends, square, with a little splicing tape still on them.
       t = mix(t, vec3(.87, .85, .8), smoothstep(px, -px, half_ - abs(q.x) - W * .4));
       c = mix(c, t, a * uPiece.w);
