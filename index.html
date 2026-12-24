@@ -149,8 +149,12 @@
       </div>
     </aside>
     <aside id="pieces" aria-label="Pieces" hidden>
-      <section id="ours"><header><h2>Made with Contact</h2></header><div class="shelf"></div></section>
-      <section id="yours"><header><h2>Yours</h2><div class="acts"><button id="keep-this" type="button">Save this</button><button id="open" type="button" title="Or drop a .contact file anywhere on the page">Open file</button></div></header><div class="shelf"></div></section>
+      <div class="shelf">
+        <div class="new">
+          <button id="keep-this" type="button" title="Keep what you have set up now, in this browser">Save this</button>
+          <button id="open" type="button" title="Open a .contact file. Or drop one anywhere on the page">Open file</button>
+        </div>
+      </div>
       <input id="file" type="file" hidden accept=".contact,application/json" aria-label="Piece to open" />
     </aside>
 

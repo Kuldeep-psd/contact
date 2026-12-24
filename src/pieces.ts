@@ -90,7 +90,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 };
 const base = `${import.meta.env.BASE_URL}pieces`;
 
-/** The panel behind the Pieces tab: ours to start from, for the program on screen, and yours. */
+/** The panel behind the Pieces tab: one list, for the program on screen. How it first opens, those you kept, the last first, and ours. */
 export class Pieces {
   private showing: ProgramId;
   private kept: Kept[] = [];
@@ -114,35 +114,53 @@ export class Pieces {
       if (input.files?.[0]) host.openFile(input.files[0]);
       input.value = '';
     };
-    this.show(this.showing);
-    this.drawYours();
+    this.draw();
   }
 
   /** The program on screen changed: these are its own. */
   follow(p: ProgramId) {
-    this.show(p);
+    this.showing = p;
+    this.draw();
   }
 
-  private show(p: ProgramId) {
-    this.showing = p;
-    const shelf = $('ours').querySelector('.shelf')!;
-    const first = this.card(`${p}/default`, el('img', { src: `${base}/${p}/default.${this.host.stage}.webp`, alt: '', loading: 'lazy', decoding: 'async' }), 'Default', '', () => this.host.fresh(p));
-    first.style.setProperty('--sky', PROGRAMS[p].sky);
-    shelf.replaceChildren(first, ...BUILT[p].map((piece) => {
+  private draw() {
+    const p = this.showing;
+    const picture = (src: string) => el('img', { src, alt: '', loading: 'lazy', decoding: 'async' });
+    const first = this.card(`${p}/default`, picture(`${base}/${p}/default.${this.host.stage}.webp`), 'Default', () => this.host.fresh(p));
+    const mine = this.kept.filter((k) => k.arrangement.program === p && k.arrangement.stage === this.host.stage).map((k) => {
+      const act = (label: string, mark: string, then: () => void) => {
+        const b = el('button', { type: 'button', title: label, ariaLabel: `${label}: ${k.name}`, textContent: mark });
+        b.onclick = then;
+        return b;
+      };
+      return this.card(k.id, el('img', { src: k.picture, alt: '' }), k.name, () => this.host.open(k.arrangement, k.name),
+        act('Rename', '✎', () => this.rename(k)),
+        act('Save as a file', '↓', () => {
+          // Not called JSON, or some browsers would add that to its name.
+          download(new Blob([JSON.stringify(k.arrangement)], { type: 'application/octet-stream' }), `${k.name}.contact`);
+          count('Saved arrangement');
+        }),
+        act('Remove', '×', () => this.remove(k)),
+      );
+    });
+    const ours = BUILT[p].map((piece) => {
       const at = `${base}/${p}/${piece.slug}.${this.host.stage}`;
-      const card = this.card(`${p}/${piece.slug}`, el('img', { src: `${at}.webp`, alt: '', loading: 'lazy', decoding: 'async' }), piece.name, '', async () => {
+      return this.card(`${p}/${piece.slug}`, picture(`${at}.webp`), piece.name, async () => {
         const text = await fetch(`${at}.contact`).then((r) => (r.ok ? r.text() : '')).catch(() => '');
         if (!text) return void tell(`${piece.name} could not be loaded. Check the connection and try again.`);
         count('Opened piece');
         await this.host.open(read(text, PROGRAMS), piece.name);
       });
-      card.style.setProperty('--sky', PROGRAMS[p].sky);
-      return card;
-    }));
+    });
+    const shelf = $('pieces').querySelector<HTMLElement>('.shelf')!;
+    shelf.style.setProperty('--sky', PROGRAMS[p].sky);
+    // Only the cards, so that the buttons before them keep the keys.
+    shelf.querySelectorAll('.card').forEach((c) => c.remove());
+    shelf.append(first, ...mine, ...ours);
   }
 
-  private card(id: string, picture: HTMLElement, name: string, about: string, open: () => Promise<void>, ...acts: HTMLElement[]) {
-    const go = el('button', { type: 'button', className: 'go' }, el('span', { className: 'picture' }, picture), el('b', { textContent: name }), ...(about ? [el('span', { className: 'about', textContent: about })] : []));
+  private card(id: string, picture: HTMLElement, name: string, open: () => Promise<void>, ...acts: HTMLElement[]) {
+    const go = el('button', { type: 'button', className: 'go' }, el('span', { className: 'picture' }, picture), el('b', { textContent: name, title: name }));
     go.onclick = async () => {
       go.classList.add('opening');
       try {
@@ -163,29 +181,6 @@ export class Pieces {
     for (const c of document.querySelectorAll<HTMLElement>('#pieces .card')) c.classList.toggle('now', c.dataset.id === this.now);
   }
 
-  private drawYours() {
-    const shelf = $('yours').querySelector('.shelf')!;
-    const mine = this.kept.filter((k) => k.arrangement.stage === this.host.stage);
-    if (!mine.length) return void shelf.replaceChildren(el('p', { className: 'empty', textContent: 'Save what you have set up to come back to it here. It stays in this browser. Open file brings in a .contact file.' }));
-    shelf.replaceChildren(...mine.map((k) => {
-      const act = (label: string, mark: string, then: () => void) => {
-        const b = el('button', { type: 'button', title: label, ariaLabel: `${label}: ${k.name}`, textContent: mark });
-        b.onclick = then;
-        return b;
-      };
-      const card = this.card(k.id, el('img', { src: k.picture, alt: '' }), k.name, `${PROGRAMS[k.arrangement.program].name}, ${when(k.made)}`, () => this.host.open(k.arrangement, k.name),
-        act('Rename', '✎', () => this.rename(k)),
-        act('Save as a file', '↓', () => {
-          // Not called JSON, or some browsers would add that to its name.
-          download(new Blob([JSON.stringify(k.arrangement)], { type: 'application/octet-stream' }), `${k.name}.contact`);
-          count('Saved arrangement');
-        }),
-        act('Remove', '×', () => this.remove(k)),
-      );
-      return card;
-    }));
-  }
-
   private async keep() {
     const a = this.host.arrangement();
     const { key, scale } = a.settings;
@@ -196,13 +191,14 @@ export class Pieces {
     if (!this.store([k, ...this.kept]))
       return void tell('This browser has no room left to keep it. Remove one of yours, or save this as a file.', 'Save as a file', () => download(new Blob([JSON.stringify(a)], { type: 'application/octet-stream' }), `${name}.contact`));
     this.now = k.id;
-    this.drawYours();
+    this.draw();
+    $('pieces').querySelector('.shelf')!.scrollLeft = 0;
     count('Saved piece');
     tell(`Saved as ${name}.`, 'Rename', () => this.rename(k));
   }
 
   private rename(k: Kept) {
-    const card = document.querySelector<HTMLElement>(`#yours .card[data-id='${k.id}']`);
+    const card = document.querySelector<HTMLElement>(`#pieces .card[data-id='${k.id}']`);
     const shown = card?.querySelector('b');
     if (!card || !shown) return;
     const input = document.createElement('input');
@@ -217,7 +213,7 @@ export class Pieces {
         k.name = name;
         this.store(this.kept);
       }
-      this.drawYours();
+      this.draw();
     };
     input.onkeydown = (e) => {
       e.stopPropagation();
@@ -237,11 +233,11 @@ export class Pieces {
   private remove(k: Kept) {
     const at = this.kept.indexOf(k);
     if (!this.store(this.kept.filter((o) => o !== k))) return;
-    this.drawYours();
+    this.draw();
     tell(`${k.name} removed.`, 'Undo', () => {
       this.kept.splice(Math.min(at, this.kept.length), 0, k);
       this.store(this.kept);
-      this.drawYours();
+      this.draw();
     }).className = 'back';
   }
 
@@ -254,11 +250,4 @@ export class Pieces {
       return false;
     }
   }
-}
-
-function when(t: number) {
-  const days = Math.floor((Date.now() - t) / 864e5);
-  if (days < 1) return 'today';
-  if (days < 2) return 'yesterday';
-  return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
