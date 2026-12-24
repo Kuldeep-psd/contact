@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { narrow } from '../device';
 import { Pace } from '../pace';
 import { even, STAGE, view } from '../stage';
+import { engrave, STRIP, STRIPS } from './stamps';
 import { CHIP_FRAG, CHIP_VERT, FULL_VERT, GEAR_FRAG, GEAR_VERT, PLATE_FRAG, SHOW_FRAG } from './shaders';
 
 /**
@@ -24,6 +25,8 @@ export interface GearLook {
   float: number;
   /** On a ticker, `pointer` is which way it points, in turns. On a link wheel that meshes two gears, `pointer` and `knob` are the ways to them, and `skew` how far its teeth lean, in turns, from the one to the other. */
   pointer: number; knob: number; skew: number;
+  /** What is engraved round its hub, and how plainly, 1 as usual. */
+  name?: string; shine?: number;
 }
 /** A tooth that has snapped off, as it falls: where it is, which way it points, how big, what it was and how much is left. */
 export interface ChipLook { x: number; y: number; angle: number; unit: number; kind: number; there: number }
@@ -41,9 +44,12 @@ export class Scene {
   private readonly camera = new THREE.Camera();
   private readonly pace = new Pace(narrow);
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  /** The names on the gears, one to a strip, and which are there. */
+  private readonly names = new THREE.DataTexture(new Uint8Array(STRIP[0] * STRIPS[0] * STRIP[1] * STRIPS[1]), STRIP[0] * STRIPS[0], STRIP[1] * STRIPS[1], THREE.RedFormat);
+  private stamped: string[] = [];
   private readonly uniforms = {
     uRes: { value: new THREE.Vector2(1, 1) }, uStage: { value: new THREE.Vector2(STAGE.width, STAGE.height) }, uFrom: { value: new THREE.Vector2() }, uRatio: { value: 1 }, uSwing: { value: 0.5 },
-    uPlate: { value: this.target.texture }, uUnit: { value: 1 }, uDusk: { value: 0 },
+    uPlate: { value: this.target.texture }, uUnit: { value: 1 }, uDusk: { value: 0 }, uNames: { value: this.names },
   };
   /** The gears alone, to draw one by itself as a picture. */
   private readonly alone = new THREE.Scene();
@@ -60,6 +66,9 @@ export class Scene {
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // Colours in the shaders are already display values.
     this.uniforms.uUnit.value = unit;
+    Object.assign(this.names, { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true });
+    // Stamped again once the type is there.
+    void document.fonts.load("600 54px 'Instrument Sans Variable'").then(() => (this.stamped = []));
     const look = (vertexShader: string, fragmentShader: string, shadow = 0) =>
       new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: { ...this.uniforms, uShadow: { value: shadow } }, glslVersion: THREE.GLSL3, transparent: true, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
     const full = new THREE.PlaneGeometry(2, 2);
@@ -116,10 +125,29 @@ export class Scene {
     for (const row of rows) row.needsUpdate = true;
     quads.instanceCount = count;
   }
+  /** The strips the gears' names are on, or -1, cutting any that are new over ones no longer worn. */
+  private strips(gears: GearLook[]) {
+    for (const { name } of gears) {
+      if (!name || this.stamped.includes(name)) continue;
+      let at = 0;
+      while (this.stamped[at] !== undefined && this.worn.has(this.stamped[at])) at++;
+      this.stamped[at] = name;
+      const made = engrave(name);
+      const [w, h] = STRIP;
+      const wide = w * STRIPS[0];
+      const from = Math.floor(at / STRIPS[0]) * h * wide + (at % STRIPS[0]) * w;
+      for (let y = 0; y < h; y++) (this.names.image.data as Uint8Array).set(made.subarray(y * w, (y + 1) * w), from + y * wide);
+      this.names.needsUpdate = true;
+    }
+    return gears.map(({ name }) => (name ? this.stamped.indexOf(name) : -1));
+  }
+  /** Every name on a gear now. */
+  private worn = new Set<string>();
   private put(gears: GearLook[], into = this.gears, most = GEARS) {
+    const strips = into === this.gears || into === this.floats ? this.strips(gears) : [];
     this.fill(into, Math.min(most, gears.length), (i) => {
       const g = gears[i];
-      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, 0, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, 0], [0, g.grow, g.age, g.unit], [g.style, 0, g.changed, g.since], [g.held, g.bigger, g.smaller, g.float], [0, g.fine, g.collar, g.light], [0, g.pointer, g.knob, g.skew]];
+      return [[g.x, g.y, g.r, g.kind], [g.turn % 1, g.teeth, 0, g.there], [g.cut, g.over, g.ring, g.hand], [...g.colour, g.shine ?? 1], [0, g.grow, g.age, g.unit], [g.style, 0, g.changed, g.since], [g.held, g.bigger, g.smaller, g.float], [0, g.fine, g.collar, g.light], [strips[i] ?? 0, g.pointer, g.knob, g.skew]];
     });
   }
 
@@ -163,6 +191,7 @@ export class Scene {
     this.uniforms.uSwing.value = swing;
     this.uniforms.uDusk.value = dusk;
     const fill = this.fill.bind(this);
+    this.worn = new Set([...gears, ...floats].map((g) => g.name ?? ''));
     this.put(gears);
     this.put(links, this.links, LINKS);
     this.put(tickers, this.tickers);

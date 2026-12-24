@@ -154,9 +154,9 @@ export class Pieces {
     });
     const shelf = $('pieces').querySelector<HTMLElement>('.shelf')!;
     shelf.style.setProperty('--sky', PROGRAMS[p].sky);
-    // Only the cards, so that the buttons before them keep the keys.
+    // Only the cards, so that the buttons after them keep the keys.
     shelf.querySelectorAll('.card').forEach((c) => c.remove());
-    shelf.append(first, ...mine, ...ours);
+    shelf.prepend(first, ...mine, ...ours);
   }
 
   private card(id: string, picture: HTMLElement, name: string, open: () => Promise<void>, ...acts: HTMLElement[]) {

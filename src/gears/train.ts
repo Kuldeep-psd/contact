@@ -9,9 +9,6 @@ export const SIZES = [2, 3, 4, 6, 8, 12, 16];
 export const BAR = 4;
 /** The most gears there can be. */
 export const MOST = 16;
-/** What a gear's teeth play, by how many there are. */
-export const SIZE_NAMES: Record<number, string> = { 2: 'halves', 3: 'half triplets', 4: 'quarters', 6: 'quarter triplets', 8: 'eighths', 12: 'triplets', 16: 'sixteenths' };
-
 /** Where in the bar, 0 up to 1, tooth `k` of `teeth` passes the top and plays. Sixteenths swing: every second one comes late, and is cut that way. */
 export const place = (teeth: number, k: number, swing: number) => (teeth === 16 && k % 2 ? (k - 1 + 2 * swing) / 16 : k / teeth);
 
@@ -40,14 +37,6 @@ export function nearest(teeth: number, at: number, swing: number) {
  */
 export const angleOf = (teeth: number, k: number, turn: number, swing: number) => (((turn - place(teeth, k, swing)) % 1) + 1) % 1;
 export const slotAt = (teeth: number, turn: number, angle: number, swing: number) => nearest(teeth, (((turn - angle) % 1) + 1) % 1, swing);
-
-/** How a tooth is counted: "2", "2 and", "3 e", "4 a", "1 trip", "1 let". */
-export function count(teeth: number, k: number) {
-  const at = (k / teeth) * BAR;
-  const beat = Math.floor(at + 1e-9);
-  const part = Math.round((at - beat) * 12);
-  return `${beat + 1}${{ 0: '', 3: ' e', 6: ' and', 9: ' a', 4: ' trip', 8: ' let' }[part] ?? ''}`;
-}
 
 /**
  * One gear. `size` is a place in SIZES. `snapped` has a bit for every tooth gone, for each size the gear has
@@ -92,7 +81,7 @@ export function grown(from: number, cut: number, to: number) {
 /** The gears there are, in the order they were put on, all turned once a bar by one drive. */
 export class Train {
   readonly gears: Gear[] = [];
-  /** A beat on which a bar begins. It moves only when the drive is stopped and started again. */
+  /** A beat on which a bar begins. It moves only when a piece is opened or begun. */
   origin = 0;
   swing = 0.5;
 
@@ -174,14 +163,6 @@ export class Train {
   /** Leaves out whatever should have sounded before this beat, while nobody was here to hear it. */
   skip(beat: number) {
     for (const g of this.gears) g.until = beat;
-  }
-
-  /** The drive has been stopped at one beat and started at another: it goes on from where it stood. */
-  restart(stopped: number, beat: number) {
-    this.origin += beat - stopped;
-    // One that was to come in on a downbeat still does, on the same one as the drive sees it.
-    for (const g of this.gears) g.back = g.back > stopped ? g.back + beat - stopped : -Infinity;
-    this.skip(beat);
   }
 
   /** The first bar line at or after a beat: where a gear started again comes in, its first tooth at the top. */

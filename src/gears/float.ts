@@ -13,8 +13,11 @@ const RISE = 8;
 /** The least room between two lifted gears. */
 const APART = 8;
 
-/** The boss in a gear's middle, to its edge, which its name stands on. The shaders draw by the same rule. */
+/** The boss in a gear's middle, to its edge, with its name cut round it. The shaders draw by the same rule. */
 export const boss = (r: number, u: number) => Math.max(30 * u, 0.34 * r);
+
+/** How much shorter the teeth are, in units, on a gear with few. Its links are small too, and full teeth would sweep over their axles and tickers. */
+export const shorter = (teeth: number) => (teeth <= 4 ? 14 : 0);
 
 /**
  * Where gears are drawn, each lifted off its axle at `homes` as far as `floats` says, 0 down to 1 up. Lifted, it grows and

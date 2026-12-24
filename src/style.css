@@ -234,19 +234,13 @@ body[data-program='wire'] #readout.coach { font-size: 18px; color: var(--ink-sof
 /* The readout teaching what is next is quieter than one saying what the hand does. */
 body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-soft); }
 @media (max-width: 700px) { body[data-program='gears'] #readout.coach { font-size: 14px; } }
-/* A gear's name stands on the plate in its hub, with its note, chord or sound under it: a button, to change either. */
+/* A gear's hub, with its name engraved round it, is a button, to change it. */
 #wheels .sign { position: absolute; left: 0; top: 0; width: var(--hub); height: var(--hub); color: #e9dfcb; transition: opacity 0.3s; }
 #wheels .sign button { position: absolute; left: 0; top: 0; transform: none; padding: 0; border-radius: 50%; background: none; box-shadow: none !important; font: inherit; line-height: 1; color: inherit; pointer-events: auto; }
 #wheels .sign button::before, #wheels .sign button::after { content: none; }
-#wheels .sign .name {
-  width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--hub) * 0.05);
-  font-size: min(20px, var(--hub) * 0.24); font-weight: 650; letter-spacing: 0.01em; white-space: nowrap; transition: color 0.12s, background 0.12s, scale 0.12s;
-}
-/* With something to choose under it, that is what reads first. */
-#wheels .sign .name span:not(:only-child):first-child { font-size: max(8.5px, min(13px, var(--hub) * 0.17)); font-weight: 600; opacity: 0.66; }
-#wheels .sign .name span:last-child:not(:only-child) { font-size: min(23px, var(--hub) * 1.45 / var(--long)); }
-#wheels .sign .name:hover, #wheels .sign .name[aria-expanded='true'] { color: #fff8ea; background: radial-gradient(closest-side, #ffe9c226 70%, #ffe9c200 88%); }
-#wheels .sign .name:active { scale: 0.94; }
+#wheels .sign .name { width: 100%; height: 100%; transition: background 0.12s; }
+#wheels .sign .name:hover, #wheels .sign .name[aria-expanded='true'] { background: radial-gradient(closest-side, #ffe9c21f 70%, #ffe9c200 88%); }
+#wheels .sign .name:active { background: radial-gradient(closest-side, #0006 78%, #0000 90%); }
 #wheels .sign .name:focus-visible { outline: 2px solid #e3b86a; outline-offset: 1px; }
 #wheels .sign .take {
   display: grid; place-items: center; width: 22px; height: 22px; margin: -11px 0 0 -11px; font-size: 18px; font-weight: 500; background: #14110ee6; box-shadow: 0 0 0 1px #ffffff24, 0 2px 6px #000a !important;
@@ -256,8 +250,6 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
 #wheels .sign .take:hover { background: #3a3027; color: #fff3dc; }
 #wheels .sign .take:active { scale: 0.88; }
 #wheels .sign .take:focus-visible { outline: 2px solid #e3b86a; }
-/* A muted gear's name is as quiet as it is. */
-#wheels .sign.off .name { opacity: 0.5; }
 /* A stopped gear's beats, numbered round it inside its rim. */
 #wheels .sign .beat {
   position: absolute; left: 0; top: 0; display: none; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none;
@@ -297,9 +289,12 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
 #gear-chooser button:active img { transform: rotate(-20deg) scale(0.96); }
 #gear-chooser button[aria-current='true'] { color: #1a140c; background: #e3b86a; }
 /* For a gear there already, what it plays comes first: every note, chord or sound, each a press. */
-#gear-chooser .options { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(var(--wide), minmax(0, 1fr)); gap: 4px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid #ffffff14; }
+#gear-chooser .options { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid #ffffff14; }
 #gear-chooser .options[hidden] { display: none; }
-#gear-chooser .options button { display: block; height: 42px; padding: 0 2px; border-radius: 9px; font-size: 15px; letter-spacing: 0; color: var(--ink); background: #ffffff0d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background 0.12s, color 0.12s, scale 0.12s; }
+#gear-chooser .options button { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px; height: 46px; padding: 0 4px; border-radius: 9px; font-size: 15px; letter-spacing: 0; color: var(--ink); background: #ffffff0d; white-space: nowrap; overflow: hidden; touch-action: none; transition: background 0.12s, color 0.12s, scale 0.12s; }
+/* Notes and chords: words side by side, on lines of about the same length if there are too many for one. */
+#gear-chooser .options.words { display: block; padding: 4px 0 10px; text-align: center; text-wrap: balance; }
+#gear-chooser .options.words button { display: inline-flex; height: 38px; padding: 0 7px; font-size: 14px; background: none; }
 #gear-chooser .options button:hover, #gear-chooser .options button:focus-visible { background: #ffffff24; }
 #gear-chooser .options button:active { scale: 0.95; }
 #gear-chooser .options button:focus-visible { outline: 2px solid #e3b86a; outline-offset: 1px; }
@@ -754,12 +749,12 @@ kbd { font: inherit; font-weight: 600; color: var(--ink); }
 #help p { margin: 10px 0 0; color: var(--panel-soft); line-height: 1.45; text-wrap: pretty; }
 #help kbd { color: var(--panel-ink); }
 
-/* Pieces: one list, for the program on screen. Keeping and opening come first and stay put while the rest goes by under them. */
-.shelf .new { position: sticky; left: 0; z-index: 2; flex: none; display: grid; grid-template-rows: 1fr 1fr; gap: 8px; width: 118px; height: calc(var(--card, 200px) / (var(--shape, 1920 / 1012))); padding-right: 4px; background: var(--panel); box-shadow: -4px 0 0 var(--panel), 10px 0 10px -2px var(--panel); }
+/* Pieces: one list, for the program on screen. Keeping and opening come last and stay put at the right while the rest goes by under them. */
+.shelf .new { position: sticky; right: 0; margin-left: auto; z-index: 2; flex: none; display: grid; grid-template-rows: 1fr 1fr; gap: 8px; width: 118px; height: calc(var(--card, 200px) / (var(--shape, 1920 / 1012))); padding-left: 4px; background: var(--panel); box-shadow: 4px 0 0 var(--panel), -10px 0 10px -2px var(--panel); }
 .shelf .new button { border-radius: 10px; background: var(--chip); font-weight: 600; white-space: nowrap; transition: background 0.12s, scale 0.12s; }
 .shelf .new button:hover { background: var(--chip-up); }
 .shelf .new button:active { scale: 0.96; }
-.shelf { display: flex; gap: 14px; overflow-x: auto; padding: 2px 2px 6px; margin: -2px -2px 0; scroll-snap-type: x proximity; scroll-padding-left: 134px; }
+.shelf { display: flex; gap: 14px; overflow-x: auto; padding: 2px 2px 6px; margin: -2px -2px 0; scroll-snap-type: x proximity; scroll-padding-right: 134px; }
 .card { position: relative; flex: none; width: calc(var(--card, 200px)); scroll-snap-align: start; }
 .card .go { display: grid; width: 100%; padding: 0; text-align: left; border-radius: 12px; }
 .picture { display: block; aspect-ratio: var(--shape, 1920 / 1012); margin-bottom: 8px; border-radius: 10px; overflow: hidden; background: var(--sky, var(--chip)); transition: scale 0.18s, box-shadow 0.18s, opacity 0.18s; }

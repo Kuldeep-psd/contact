@@ -62,13 +62,27 @@ export function title(kind: Kind, step: number, bass: Tuning, keys: Tuning, note
   }
 }
 
-/** How far from the 808's root a note is, by its semitones above or below, in words: "root", "fifth", "low third", "up an octave". */
-const INTERVALS = ['root', 'second', 'second', 'third', 'third', 'fourth', 'tritone', 'fifth', 'sixth', 'sixth', 'seventh', 'seventh'];
-export function degree(semitones: number) {
-  const s = Math.round(semitones);
-  if (s === 12 || s === -12) return s > 0 ? 'up an octave' : 'down an octave';
-  const word = INTERVALS[((s % 12) + 12) % 12];
-  return s < 0 ? `low ${word}` : word;
+/** How the 808's notes feel, from the first above home to an octave up, and from the first below to an octave down. */
+const UP = ['Nudge', 'Hop', 'Lift', 'Rise', 'Skip', 'Climb', 'Jump', 'Reach', 'Glide', 'Fly', 'Soar', 'Sky'];
+const DOWN = ['Dip', 'Lean', 'Slide', 'Sink', 'Slump', 'Drop', 'Dive', 'Dig', 'Plunge', 'Deep', 'Murky', 'Floor'];
+/** How chords feel, by what they are made of. */
+const MOODS = {
+  minor: ['Moody', 'Smoky', 'Velvet', 'Misty', 'Blue', 'Dusky', 'Rainy', 'Hazy', 'Lonely', 'Sleepy', 'Foggy', 'Secret'],
+  major: ['Sunny', 'Dreamy', 'Golden', 'Warm', 'Breezy', 'Rosy', 'Happy', 'Sweet', 'Bright', 'Honey', 'Comfy', 'Mellow'],
+  soul: ['Soulful', 'Funky', 'Sassy', 'Juicy', 'Spicy', 'Bold', 'Cheeky', 'Slinky', 'Salty', 'Zesty', 'Groovy', 'Jazzy'],
+  tense: ['Spooky', 'Tense', 'Creepy', 'Shady', 'Weird', 'Eerie', 'Uneasy', 'Sneaky', 'Wonky', 'Shaky', 'Twisty', 'Prickly'],
+  open: ['Floaty', 'Airy', 'Spacey', 'Drifty', 'Cosmic', 'Wide', 'Icy', 'Glassy', 'Swirly', 'Calm', 'Clear', 'Faint'],
+};
+function family(tuning: Tuning, step: number): keyof typeof MOODS {
+  const [root, ...rest] = chord(tuning, step).map(Math.round);
+  const has = (s: number) => rest.includes(root + s);
+  if (has(4)) return has(10) ? 'soul' : 'major';
+  if (!has(3)) return 'open';
+  return has(6) ? 'tense' : 'minor';
 }
-/** A chord's step in the scale as players number it: I, II ... */
-export const numeral = (step: number) => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][step] ?? String(step + 1);
+/** What an 808 or a chord at a step is called without its notes: a word for how it feels. No two steps of a scale share one. */
+export function feeling(kind: 'bass' | 'keys', step: number, tuning: Tuning) {
+  if (kind === 'bass') return step ? (step > 0 ? UP : DOWN)[Math.ceil((Math.abs(step) * 12) / tuning.size) - 1] : 'Home';
+  const mine = family(tuning, step);
+  return MOODS[mine][Array.from({ length: step }, (_, i) => family(tuning, i)).filter((f) => f === mine).length];
+}

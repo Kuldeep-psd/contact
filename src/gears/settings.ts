@@ -3,7 +3,7 @@ import { COMMON, type Common } from '../settings';
 import { GEARS_SOUND, type Kind } from './events';
 
 export interface Settings extends Common {
-  /** Whether the drive turns, and with it every gear. */
+  /** Whether the tickers are in, so that the teeth sound. The gears turn either way: it is called this in saved files, from when they did not. */
   turning: boolean;
   /** What the keys play: the kind of gear last touched or chosen. */
   kind: Kind;
