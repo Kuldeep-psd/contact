@@ -296,20 +296,16 @@ body[data-program='gears'] #readout.coach { font-size: 18px; color: var(--ink-so
 #gear-chooser button:hover img { transform: rotate(-12deg) scale(1.08); }
 #gear-chooser button:active img { transform: rotate(-20deg) scale(0.96); }
 #gear-chooser button[aria-current='true'] { color: #1a140c; background: #e3b86a; }
-/* For a gear there already, what it plays comes first: every note, chord or sound, each a press. */
-#gear-chooser .options { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid #ffffff14; }
+/* For a gear there already, what it plays comes first, and when: each a row of buttons alike. */
+#gear-chooser .options { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 4px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid #ffffff14; }
 #gear-chooser .options[hidden] { display: none; }
-#gear-chooser .options button { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px; height: 46px; padding: 0 4px; border-radius: 9px; font-size: 15px; letter-spacing: 0; color: var(--ink); background: #ffffff0d; white-space: nowrap; overflow: hidden; touch-action: none; transition: background 0.12s, color 0.12s, scale 0.12s; }
-/* Notes and chords: words side by side, on lines of about the same length if there are too many for one. */
-#gear-chooser .options.words { display: block; padding: 4px 0 10px; text-align: center; text-wrap: balance; }
-#gear-chooser .options.bars button { height: 34px; font-size: 13px; }
-#gear-chooser .options.words button { display: inline-flex; height: 38px; padding: 0 7px; font-size: 14px; background: none; }
+#gear-chooser .options button { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 4px; border-radius: 9px; font-size: 13px; letter-spacing: 0; color: var(--ink); background: #ffffff0d; white-space: nowrap; overflow: hidden; touch-action: none; transition: background 0.12s, color 0.12s, scale 0.12s; }
 #gear-chooser .options button:hover, #gear-chooser .options button:focus-visible { background: #ffffff24; }
 #gear-chooser .options button:active { scale: 0.95; }
 #gear-chooser .options button:focus-visible { outline: 2px solid #e3b86a; outline-offset: 1px; }
 #gear-chooser .options button[aria-checked='true'] { color: #1a140c; background: #e3b86a; }
 #gear-chooser.beside { grid-template-columns: repeat(2, 88px); }
-@media (max-width: 700px) { #gear-chooser { grid-template-columns: repeat(3, 72px); } #gear-chooser img { width: 44px; height: 44px; } }
+@media (max-width: 700px) { #gear-chooser { grid-template-columns: repeat(3, 72px); } #gear-chooser .options { grid-template-columns: repeat(3, minmax(0, 1fr)); } #gear-chooser img { width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: reduce) { #gear-chooser, #gear-chooser img { transition: none; } }
 #tape canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; cursor: copy; }
 #tape canvas:focus-visible { outline: 3px solid #a3500f; outline-offset: -3px; }

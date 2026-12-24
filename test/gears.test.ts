@@ -8,7 +8,7 @@ import { KINDS, KITS, SOUNDS, type GearsEvent, type GearsParams, type Kit } from
 import { force } from '../src/gears/kits';
 import { apart, cellsFor, closed, compact, fineOf, LARGEST, layout, linksAt, nearest as nearestPlace, onward, PITCH, places, type Cell, type Cluster, type Item } from '../src/gears/cluster';
 import { HALF, LEAN, boss, lifted, partAt, shorter, ticker, turned } from '../src/gears/float';
-import { chord, feeling, HATS, named, rung, sounds, steps, title } from '../src/gears/notes';
+import { chord, feeling, first, HATS, named, offered, rung, sounds, steps, title } from '../src/gears/notes';
 import { pans } from '../src/gears/pan';
 import { snapped, START } from '../src/gears/start';
 import { angleOf, aside, BAR, grown, MOST, nearest, place, SIZES, slotAt, Train, weight, whole } from '../src/gears/train';
@@ -737,6 +737,26 @@ test('the 808 and the keys are stepped through the scale, and Perc through its s
   expect([0, 1, 2].map((i) => sounds('perc', i, bass, keys)[0].sound)).toEqual([CLAP, RIM, SHAKER]);
   expect(sounds('perc', 1, bass, keys)[0].sound).toBe(RIM);
   expect(steps('kick', bass, keys)).toEqual([0, 0]);
+});
+
+test('no gear has more to choose from than fits in a row: each a different sound it can make, lowest first, with home among the notes', () => {
+  for (const scale of SCALES) for (const key of ['C', 'F#', 'Bb']) {
+    const at = (octave: number) => new Tuning({ key, scale, octave, temperament: 'equal' });
+    const [bass, keys] = [at(1), at(3)];
+    for (const kind of KINDS) {
+      const all = offered(kind, bass, keys);
+      const [low, high] = steps(kind, bass, keys);
+      expect(all.length, `${kind} ${scale}`).toBeLessThanOrEqual(7);
+      expect(all).toEqual([...new Set(all)].sort((a, b) => a - b));
+      expect(all[0]).toBeGreaterThanOrEqual(low);
+      expect(all.at(-1)).toBeLessThanOrEqual(high);
+      expect(all, 'what a new one starts on').toContain(first(kind));
+    }
+    expect(offered('bass', bass, keys)).toHaveLength(7);
+    expect(offered('bass', bass, keys)[0], 'the root an octave down').toBe(-bass.size);
+  }
+  const minor = new Tuning({ key: 'A', scale: 'minor', octave: 1, temperament: 'equal' });
+  expect(offered('bass', minor, minor)).toEqual([-7, -3, -1, 0, 2, 3, 4]);
 });
 
 test('the beats are struck hardest and what comes between them softer', () => {

@@ -8,7 +8,7 @@ const sound = (name: (typeof SOUNDS)[number]) => SOUNDS.indexOf(name);
 /** What a chord is built of above its root, each as the semitones wanted, best first: a third, a fifth, a seventh, a ninth, and an eleventh if there is no ninth. */
 const WANT = [[3, 4, 5, 2], [7, 6, 8], [10, 11, 9], [14, 13], [17]];
 /** What Perc can be. */
-export const PERC = ['Clap', 'Rim', 'Shaker', 'Low bell', 'High bell'];
+export const PERC = ['Clap', 'Rim', 'Shaker', 'Bell', 'High bell'];
 /** How a hat can ring: as long as the gap after it, always shut, always open, or struck four times over. */
 export const HATS = ['Auto', 'Closed', 'Open', 'Roll'];
 /** Seconds a hat set to a way rings, and between the strikes of its roll, which fill the time to the next tooth but are never slower than thirty-seconds. `gap` is the beats to its next tooth, `beat` the seconds in one. */
@@ -47,6 +47,30 @@ export function steps(kind: Kind, bass: Tuning, keys: Tuning): [number, number] 
   if (kind === 'extra') return [0, EXTRAS.length - 1];
   return kind === 'perc' ? [0, PERC.length - 1] : kind === 'hat' ? [0, HATS.length - 1] : [0, 0];
 }
+
+/** The most options a gear has, side by side in one row. */
+const ROW = 7;
+/** Of the hat, Perc and Extra, the ones to choose from. The rest are for beats saved with them. */
+const OFFERED: Partial<Record<Kind, number[]>> = { hat: [1, 2, 3], perc: [0, 1, 2, 3], extra: [0, 1, 2, 3, 5, 7, 8] };
+/** The notes and chords to choose from in a scale with more than fit, in semitones over home, home first: whichever steps are nearest. */
+const AIMS = { bass: [0, -12, -5, -2, 3.5, 5, 7], keys: [0, 2, 3.5, 5, 7, 8.5, 10.5] };
+/** The steps to choose from for a gear of a kind, lowest first, seven at most. */
+export function offered(kind: Kind, bass: Tuning, keys: Tuning): number[] {
+  if (OFFERED[kind]) return OFFERED[kind];
+  const [low, high] = steps(kind, bass, keys);
+  const all = Array.from({ length: high - low + 1 }, (_, i) => low + i);
+  if (all.length <= ROW || (kind !== 'bass' && kind !== 'keys')) return all;
+  const pitch = (step: number) => sounds(kind, step, bass, keys)[0].pitch;
+  const home = pitch(0);
+  const found: number[] = [];
+  for (const aim of AIMS[kind]) {
+    const off = (step: number) => Math.abs(pitch(step) - home - aim);
+    found.push(all.filter((s) => !found.includes(s)).reduce((a, s) => (off(s) < off(a) ? s : a)));
+  }
+  return found.sort((a, b) => a - b);
+}
+/** The step a new gear of a kind starts on: a hat shut. */
+export const first = (kind: Kind) => (kind === 'hat' ? 1 : 0);
 
 /**
  * What a gear plays at its step. Each is a sound and a pitch. Heavy's keys are bells, which play a chord's root alone, an octave up.

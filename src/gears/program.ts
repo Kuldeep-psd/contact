@@ -13,7 +13,7 @@ import { KINDS, KITS, SOUNDS, type GearsEvent, type Kind, type Kit } from './eve
 import { boss, HALF, LEAN, lifted, partAt, shorter, ticker, turned, type Spot } from './float';
 import { force } from './kits';
 import { EXTRAS } from './extras';
-import { chord, columns, feeling, HATS, PERC, rung, sounds, steps, title, VOICED } from './notes';
+import { chord, columns, feeling, first, HATS, offered, PERC, rung, sounds, steps, title, VOICED } from './notes';
 import { pans } from './pan';
 import { Scene, type ChipLook, type GearLook } from './scene';
 import { DEFAULTS, GROUPS, STORE } from './settings';
@@ -232,15 +232,15 @@ export function gears(shell: Shell): Program {
   const option = (kind: Kind, step: number) => {
     if (kind === 'perc') return PERC[step];
     if (kind === 'extra') return EXTRAS[step];
-    if (kind === 'hat') return HATS[step];
+    if (kind === 'hat') return HATS[step || 1];
     if (kind !== 'bass' && kind !== 'keys') return KIND_NAMES[kind];
     // In a scale with fewer notes than it was set in, it plays the last there is.
     step = turned(step, 0, ...steps(kind, bass, keys));
     const notes = settings.names === 'all' && title(kind, step, bass, keys, true, settings.kit).slice(title(kind, step, bass, keys, false).length + 1);
     return notes || feeling(kind, step, kind === 'bass' ? bass : keys);
   };
-  /** Whether what it is set to is said beside its name: a note, a chord, or a hat that is not left to itself. */
-  const says = (g: Gear) => kindOf(g) === 'bass' || kindOf(g) === 'keys' || (kindOf(g) === 'hat' && g.step > 0);
+  /** Whether what it is set to is said beside its name: a note, a chord, or a hat that opens or rolls. */
+  const says = (g: Gear) => kindOf(g) === 'bass' || kindOf(g) === 'keys' || (kindOf(g) === 'hat' && g.step > 1);
   /** What is engraved on it, in capitals but for its notes, as an "m" is minor: its name, and what it is set to, if anything; a chord without what is added over it, which there is no room for: "Dm7add11" is "Dm7". */
   const engraved = (g: Gear) => {
     const kind = kindOf(g);
@@ -255,6 +255,16 @@ export function gears(shell: Shell): Program {
   const sized = (g: Gear) => `${teethOf(g)} beats a turn`;
   /** Left and right in the room, a little. */
   const pan = (g: Gear) => 0.5 + (pans(train.gears.map((o) => RADII[o.size]), MOST, narrow)[train.gears.indexOf(g)] - 0.5) * 0.6;
+  /** The step it counts as. A hat left to itself, as the opening's and older ones are, counts as shut: on eighths it all but is. */
+  const stepOf = (g: Gear) => (kindOf(g) === 'hat' && !g.step ? 1 : turned(g.step, 0, ...steps(kindOf(g), bass, keys)));
+  /** What it can be set to in the chooser. What it is set to is always among them, though it may be one that is no longer offered. */
+  const choosable = (g: Gear) => [...new Set([...offered(kindOf(g), bass, keys), stepOf(g)])].sort((a, b) => a - b);
+  /** The step `by` on from its own: for an 808 or keys through every note or chord of the scale, for the others through what there is to choose. */
+  const stepOn = (g: Gear, by: number) => {
+    if (says(g) && kindOf(g) !== 'hat') return turned(g.step, by, ...steps(kindOf(g), bass, keys));
+    const all = choosable(g);
+    return all[turned(all.indexOf(stepOf(g)), by, 0, all.length - 1)];
+  };
   const stepped = (g: Gear) => steps(kindOf(g), bass, keys)[1] > steps(kindOf(g), bass, keys)[0];
 
   // ---- Sound ----
@@ -385,13 +395,11 @@ export function gears(shell: Shell): Program {
     // The arrow keys, and a wheel, step an 808 up or down its scale, the keys through their chords, and Perc through its sounds.
     name.onkeydown = (e) => {
       if (!stepped(g)) return;
-      const [low, high] = steps(kindOf(g), bass, keys);
-      const by = ({ ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 } as Record<string, number>)[e.key];
-      const to = e.key === 'Home' ? low : e.key === 'End' ? high : by === undefined ? undefined : turned(g.step, by, low, high);
-      if (to === undefined) return;
+      const by = ({ ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, Home: -99, End: 99 } as Record<string, number>)[e.key];
+      if (!by) return;
       e.preventDefault();
       e.stopPropagation();
-      setStep(g, to);
+      setStep(g, stepOn(g, by));
     };
     name.onwheel = (e) => {
       if (!stepped(g)) return;
@@ -399,7 +407,7 @@ export function gears(shell: Shell): Program {
       // A trackpad sends many small ones: a step for each notch's worth.
       wheeled += e.deltaY;
       if (Math.abs(wheeled) < 40) return;
-      setStep(g, g.step + (wheeled < 0 ? 1 : -1));
+      setStep(g, stepOn(g, wheeled < 0 ? 1 : -1));
       wheeled = 0;
     };
     // The four beats, numbered round a stopped gear, so that its teeth read in order.
@@ -432,7 +440,7 @@ export function gears(shell: Shell): Program {
     shell.note('bars', train.gears.indexOf(g), to);
     g.bars = to;
     redo(g.kind);
-    if (chosen?.gear === g) listOptions(g);
+    if (chosen?.gear === g) markOptions(g);
     tell(`${called(g)} · ${BARS[to]}`);
     shell.touched();
   }
@@ -488,7 +496,8 @@ export function gears(shell: Shell): Program {
   const choices = new Map<Kind, HTMLButtonElement>();
   /** Draws the pictures in it again, as the metals have changed. */
   const paints: (() => void)[] = [];
-  /** Over the kinds, while it is open for an 808, keys or Perc: every note, chord or sound it can be, to press. */
+  /** Over the kinds, while it is open for a gear with any: the notes, chords or sounds to choose from, in one row, and the step of each. */
+  let offers: number[] = [];
   const optionsEl = Object.assign(document.createElement('div'), { className: 'options', hidden: true });
   optionsEl.setAttribute('role', 'group');
   /** Under them, for any gear: whether it plays every bar, or only the first or the second of every two. */
@@ -510,23 +519,22 @@ export function gears(shell: Shell): Program {
   });
   /** Lights the one it is set to, and says so. */
   function markOptions(g: Gear) {
-    const [low, high] = steps(kindOf(g), bass, keys);
-    const at = turned(g.step, 0, low, high);
-    [...optionsEl.children].forEach((b, i) => (b.ariaChecked = String(i + low === at)));
+    const at = stepOf(g);
+    // Turned with the wheel or the keys to one that is not there.
+    if (stepped(g) && !offers.includes(at)) return listOptions(g);
+    [...optionsEl.children].forEach((b, i) => (b.ariaChecked = String(offers[i] === at)));
+    [...barsEl.children].forEach((b, i) => (b.ariaChecked = String(i === g.bars)));
     optionsEl.ariaLabel = `What the ${label(g)} plays`;
     chooserEl.ariaLabel = `Change the ${lower(g)}`;
   }
   function listOptions(g?: Gear) {
     barsEl.hidden = !g;
-    if (g) [...barsEl.children].forEach((b, i) => (b.ariaChecked = String(i === g.bars)));
     optionsEl.hidden = !g || !stepped(g);
-    if (!g || !stepped(g)) return optionsEl.replaceChildren();
+    if (!g) return;
     const kind = kindOf(g);
-    const [low, high] = steps(kind, bass, keys);
-    // Notes and chords stand as words from the lowest to the highest, on as many lines as they need, and so do a hat's ways.
-    optionsEl.classList.toggle('words', kind !== 'perc');
-    optionsEl.replaceChildren(...Array.from({ length: high - low + 1 }, (_, i) => {
-      const step = low + i;
+    offers = stepped(g) ? choosable(g) : [];
+    optionsEl.style.setProperty('--n', String(offers.length));
+    optionsEl.replaceChildren(...offers.map((step) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', textContent: option(kind, step) });
       b.setAttribute('role', 'menuitemradio');
       const pick = () => {
@@ -669,7 +677,7 @@ export function gears(shell: Shell): Program {
   /** Puts a new gear of a kind on where its outline was. It comes in at once, in time, meshed. */
   function put(kind: Kind, cell?: Cell) {
     const { size, teeth } = FRESH[kind];
-    const g = train.add(KINDS.indexOf(kind), size, teeth ? snapped(teeth, size) : 0, beatNow(), 0, beatNow());
+    const g = train.add(KINDS.indexOf(kind), size, teeth ? snapped(teeth, size) : 0, beatNow(), first(kind), beatNow());
     if (!g) return;
     g.cell = cell;
     const m = motion(g);
@@ -688,7 +696,7 @@ export function gears(shell: Shell): Program {
     const was = g.kind;
     if (was === KINDS.indexOf(kind)) return;
     g.kind = KINDS.indexOf(kind);
-    g.step = 0;
+    g.step = first(kind);
     redo(was);
     redo(g.kind);
     prefer(kind);
