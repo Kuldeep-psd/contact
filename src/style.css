@@ -421,6 +421,10 @@ h1 button::after { content: ''; position: absolute; right: 2px; top: 50%; width:
 }
 #programs button { display: grid; width: 100%; padding: 9px 12px; border-radius: 9px; text-align: left; }
 #programs b { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+#programs small {
+  margin-left: 3px; padding: 2px 6px; border-radius: 9px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; vertical-align: 2px;
+  color: var(--haze); background: var(--ink-soft);
+}
 #programs span { color: var(--ink-soft); font-size: 14px; }
 #programs button:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
 #programs button[aria-checked='true'] { background: color-mix(in srgb, var(--ink) 14%, transparent); }

@@ -9,14 +9,14 @@ import { tape } from './tape/program';
 import type { ProgramId } from './synth/worklet';
 import { wire } from './wire/program';
 
-/** Every program there is. Each is made the first time it is chosen. */
-export const PROGRAMS: Record<ProgramId, { name: string; about: string; sky: string; make: (shell: Shell) => Program }> = {
+/** Every program there is, `fresh` if it has only just come out. Each is made the first time it is chosen. */
+export const PROGRAMS: Record<ProgramId, { name: string; about: string; sky: string; fresh?: true; make: (shell: Shell) => Program }> = {
   grass: { name: 'Grass', about: 'Brush it. Soft and airy', sky: '#a3b0aa', make: grass },
   ice: { name: 'Ice', about: 'Rub it. Glass and low bows', sky: '#17323b', make: ice },
   silk: { name: 'Silk', about: 'Pull it. Long, sung chords', sky: '#3a1230', make: silk },
   beads: { name: 'Beads', about: 'Draw for it. Falling beats and bells', sky: '#4f5f7c', make: beads },
   ink: { name: 'Ink', about: 'Drop it and stir. Tones that blend', sky: '#dfe6ea', make: ink },
-  gears: { name: 'Gears', about: 'Snap its teeth. Beats that turn', sky: '#101012', make: gears },
-  tape: { name: 'Tape', about: 'Cut it. Loops that drift', sky: '#1c130e', make: tape },
-  wire: { name: 'Wire', about: 'Draw it. Strum it. It keeps strumming', sky: '#0e1013', make: wire },
+  gears: { name: 'Gears', about: 'Snap its teeth. Beats that turn', sky: '#101012', fresh: true, make: gears },
+  tape: { name: 'Tape', about: 'Cut it. Loops that drift', sky: '#1c130e', fresh: true, make: tape },
+  wire: { name: 'Wire', about: 'Draw it. Strum it. It keeps strumming', sky: '#0e1013', fresh: true, make: wire },
 };

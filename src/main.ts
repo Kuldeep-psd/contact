@@ -162,10 +162,12 @@ async function choose(next: ProgramId) {
 }
 
 const programs = $('programs');
-for (const [key, { name, about }] of Object.entries(PROGRAMS)) {
+for (const [key, { name, about, fresh }] of Object.entries(PROGRAMS)) {
   const b = Object.assign(document.createElement('button'), { type: 'button', role: 'menuitemradio' });
   b.dataset.program = key;
-  b.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: about }));
+  const title = Object.assign(document.createElement('b'), { textContent: name });
+  if (fresh) title.append(' ', Object.assign(document.createElement('small'), { textContent: 'New' }));
+  b.append(title, Object.assign(document.createElement('span'), { textContent: about }));
   b.onclick = (e) => {
     showMenu(false);
     // After the mouse, the space bar sustains and does not open this again.
