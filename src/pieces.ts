@@ -62,6 +62,7 @@ export const BUILT: Record<ProgramId, Built[]> = {
     { slug: 'long-way-round', name: 'Long way round' },
   ],
   wire: [
+    { slug: 'star', name: 'Star' },
     { slug: 'twelve-spokes', name: 'Twelve spokes' },
     { slug: 'feedback-choir', name: 'Feedback choir' },
     { slug: 'glass-rain', name: 'Glass rain' },

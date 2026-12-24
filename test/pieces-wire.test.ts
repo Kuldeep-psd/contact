@@ -13,6 +13,7 @@ const PROGRAMS = { grass: 1, ice: 1, silk: 1, beads: 1, ink: 1, gears: 1, tape: 
 const STAGES = { wide: { root: 1600, least: 84, width: 1920, height: 1012 }, tall: { root: 560, least: 52, width: 390, height: 720 } };
 /** The notes each piece's wires sound, on both stages. */
 const NOTES: Record<string, string[]> = {
+  star: ['D2', 'D2', 'D2', 'D2', 'D2', 'A2', 'A2', 'A2', 'A2', 'A2', 'D3', 'D3'],
   'twelve-spokes': ['A2', 'B2', 'C3', 'D3', 'E3', 'F3', 'G#3', 'A3', 'C4', 'D4', 'E4', 'F4'],
   'feedback-choir': ['E1', 'B1', 'E2', 'F2', 'G2', 'B2'],
   'raga-rising': ['D3', 'A3', 'B3', 'C#4', 'D4', 'E4', 'F#4', 'G#4', 'A4', 'B4', 'D5'],

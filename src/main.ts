@@ -158,6 +158,8 @@ async function choose(next: ProgramId) {
 
 const programs = $('programs');
 document.documentElement.toggleAttribute('data-public', !LAB);
+// A phone has only what is quick to try.
+document.documentElement.toggleAttribute('data-phone', narrow);
 for (const [key, { name, about, fresh }] of Object.entries(PROGRAMS)) {
   const b = Object.assign(document.createElement('button'), { type: 'button', role: 'menuitemradio' });
   b.dataset.program = key;

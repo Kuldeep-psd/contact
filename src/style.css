@@ -449,6 +449,7 @@ nav { display: flex; justify-content: flex-end; gap: 4px; grid-row: 1; grid-colu
 @media (min-width: 701px) and (max-width: 900px) { nav { flex-wrap: wrap; } }
 nav button { white-space: nowrap; min-height: 40px; padding: 0 14px; border-radius: 20px; font-weight: 550; font-variant-numeric: tabular-nums; }
 nav button:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+[data-phone] :is(#pieces-tab, #strum-kind) { display: none; }
 nav button:disabled { opacity: 0.45; cursor: default; background: none; }
 /* What is on has a filled dot; what is off, an empty one. Record and Tune do something, so they have none. */
 .switch::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; border: 1.5px solid currentColor; }
