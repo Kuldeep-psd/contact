@@ -3,18 +3,18 @@
   "program": "gears",
   "stage": "tall",
   "settings": {
-    "key": "C",
-    "scale": "harmonic minor",
+    "key": "F",
+    "scale": "minor",
     "temperament": "equal",
     "a4": 440,
     "volume": 0.8,
     "bpm": 140,
-    "tone": 0.62,
-    "space": 0.22,
+    "tone": 0.55,
+    "space": 0.3,
     "turning": true,
     "kind": "kick",
     "names": "none",
-    "swing": 0.52
+    "swing": 0.5
   },
   "kept": {
     "kind": "kick",
@@ -30,7 +30,7 @@
           -1,
           -1,
           -1,
-          49086
+          64502
         ]
       },
       {
@@ -69,20 +69,7 @@
           -1,
           -1,
           -1,
-          240
-        ]
-      },
-      {
-        "kind": "hat",
-        "teeth": 12,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          4039,
-          -1
+          2730
         ]
       },
       {
@@ -95,36 +82,8 @@
           -1,
           -1,
           -1,
-          65534
+          64502
         ]
-      },
-      {
-        "kind": "bass",
-        "teeth": 16,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          65471
-        ],
-        "step": 7
-      },
-      {
-        "kind": "bass",
-        "teeth": 16,
-        "snapped": [
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          -1,
-          49151
-        ],
-        "step": -1
       },
       {
         "kind": "keys",

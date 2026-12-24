@@ -261,7 +261,8 @@ export function gears(shell: Shell): Program {
   /** A tooth is struck. Every gear of a kind plays through that kind's part. */
   function strike(g: Gear, k: number, beat: number) {
     const vel = weight(teethOf(g), k);
-    for (const { sound, pitch } of voice(g)) send(sound, pitch, vel, seconds(train.gap(g, k)), pan(g), g.kind + 2, beat);
+    const beats = kindOf(g) === 'keys' ? train.rings(g, k) : train.gap(g, k);
+    for (const { sound, pitch } of voice(g)) send(sound, pitch, vel, seconds(beats), pan(g), g.kind + 2, beat);
   }
   /** The click of a tooth breaking off or going back, or of a gear finding its next size. */
   const tick = (g: Gear | undefined, up = 0) => send(SOUNDS.indexOf('tick'), up, 0.8, 0.1, g ? pan(g) : 0.5);

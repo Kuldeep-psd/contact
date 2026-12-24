@@ -105,6 +105,13 @@ test('a snapped tooth is a rest, and comes back when put back', () => {
   train.resize(g, SIZES.indexOf(4));
   g.snapped[g.size] = 0b1110;
   expect(train.gap(g, 0)).toBe(BAR);
+  // A chord gives way to one on another gear, but not to one on a stopped gear, nor to one struck with it.
+  const [one, two] = [0, 0].map(() => train.add(KINDS.indexOf('keys'), 2, 0b10, 0)!);
+  expect(train.rings(one, 0)).toBe(BAR);
+  two.snapped[two.size] = 0b01;
+  expect([train.rings(one, 0), train.rings(two, 1)]).toEqual([BAR / 2, BAR / 2]);
+  two.held = true;
+  expect(train.rings(one, 0)).toBe(BAR);
 });
 
 test('a gear made bigger or smaller keeps its groove, and is as it was when it comes back to a size', () => {

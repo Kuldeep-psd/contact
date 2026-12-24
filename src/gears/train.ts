@@ -145,6 +145,19 @@ export class Train {
     return BAR;
   }
 
+  /** Beats a chord rings: until the next one on any turning gear of its kind, as one player's hands move from one to the other. */
+  rings(g: Gear, k: number) {
+    const at = place(teethOf(g), k, this.swing);
+    let least = BAR;
+    for (const o of this.gears)
+      if (o.kind === g.kind && !o.held)
+        for (let n = 0; n < teethOf(o); n++) {
+          const on = ((place(teethOf(o), n, this.swing) - at + 1) % 1) * BAR;
+          if (whole(o, n) && on > 1e-6) least = Math.min(least, on);
+        }
+    return least;
+  }
+
   /** Sends every tooth due up to a beat, with the gear it is on, and remembers that it has. A gear held still sends nothing. */
   due(to: number, play: (g: Gear, k: number, beat: number) => void) {
     for (const g of this.gears) {
