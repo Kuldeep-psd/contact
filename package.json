@@ -2,6 +2,8 @@
   "name": "contact",
   "private": true,
   "version": "0.1.0",
+  "description": "Seven instruments you play by touch, in your browser",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=20.19"
